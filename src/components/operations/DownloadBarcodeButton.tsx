@@ -65,7 +65,7 @@ export default function DownloadBarcodeButton({
       {feedback && (
         <p
           role="status"
-          className={`mt-1 text-xs ${feedback.success ? "text-emerald-800" : "text-red-700"}`}
+          className={`mt-1 text-xs ${feedback.success ? "text-green-800" : "text-red-700"}`}
         >
           {feedback.message}
         </p>

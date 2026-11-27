@@ -1,0 +1,202 @@
+/** Urutan varian hasil produksi yang ditampilkan pada laporan Tapioka. */
+export const tapiocaProductTypes = [
+  "Tepung Tapioka 1 kg",
+  "Tepung Tapioka 2 kg",
+  "Tepung Tapioka 200 gr",
+  "Tepung Tapioka 500 gr",
+] as const;
+
+/** Varian yang dipakai untuk mencatat counter mesin berdasarkan ukuran kemasan. */
+export const tapiocaCounterProductTypes = [
+  "Tepung Tapioka 200 gr",
+  "Tepung Tapioka 500 gr",
+  "Tepung Tapioka 1 kg",
+  "Tepung Tapioka 2 kg",
+] as const;
+
+export const tapiocaRawMaterialTypes = ["Tapioka", "Tereos"] as const;
+
+export const tapiocaStaffTaskOptions = [
+  { value: "packing", label: "Packing" },
+  { value: "tumpah", label: "Tumpah" },
+  { value: "sack_folding", label: "Lipat karung" },
+  { value: "forklift", label: "Fork lift" },
+  { value: "cleaning", label: "Cleaning" },
+] as const;
+
+export type TapiocaProductType = (typeof tapiocaProductTypes)[number];
+export type TapiocaRawMaterialType = (typeof tapiocaRawMaterialTypes)[number];
+export type TapiocaStaffTask =
+  (typeof tapiocaStaffTaskOptions)[number]["value"];
+
+export interface TapiocaMachineCounter {
+  productType: TapiocaProductType;
+  machineNumber: number | null;
+  counter: number | null;
+}
+
+export interface TapiocaStaffAssignment {
+  name: string;
+  task: TapiocaStaffTask;
+  machineNumber: number | null;
+  sewingMachineNumber: number | null;
+  color: string | null;
+}
+
+export interface TapiocaWasteRecord {
+  machineNumber: number | null;
+  usedLeavesKg: number | null;
+  peSheets: number | null;
+}
+
+export interface TapiocaWasteTotals {
+  rejectSheets: number | null;
+  wastePeKg: number | null;
+  wasteCoverRollKg: number | null;
+  wasteCardboardRollKg: number | null;
+}
+
+export interface TapiocaProduction {
+  selectedProductTypes: TapiocaProductType[];
+  operatorNames: string[];
+  technicianNames: string[];
+  machineCounters: TapiocaMachineCounter[];
+  staffAssignments: TapiocaStaffAssignment[];
+  conveyorCounter: number | null;
+  counterDifference: number | null;
+  plasticRollKilograms: number | null;
+  wasteTotals: TapiocaWasteTotals;
+  wasteRecords: TapiocaWasteRecord[];
+  products: {
+    productType: TapiocaProductType;
+    sacks: number | null;
+  }[];
+  rawMaterials: {
+    materialType: TapiocaRawMaterialType;
+    kilograms: number | null;
+    sacks: number | null;
+  }[];
+}
+
+/** Bentuk string yang dipakai input supaya kolom angka tetap bisa dikosongkan saat mengetik. */
+export interface TapiocaProductionFormValues {
+  selectedProductTypes: TapiocaProductType[];
+  operatorNames: string[];
+  technicianNames: string[];
+  machineCounters: {
+    productType: TapiocaProductType;
+    machineNumber: string;
+    counter: string;
+  }[];
+  staffAssignments: {
+    name: string;
+    task: TapiocaStaffTask;
+    machineNumber: string;
+    sewingMachineNumber: string;
+    color: string;
+  }[];
+  conveyorCounter: string;
+  counterDifference: string;
+  plasticRollKilograms: string;
+  wasteTotals: {
+    rejectSheets: string;
+    wastePeKg: string;
+    wasteCoverRollKg: string;
+    wasteCardboardRollKg: string;
+  };
+  wasteRecords: {
+    machineNumber: string;
+    usedLeavesKg: string;
+    peSheets: string;
+  }[];
+  products: {
+    productType: TapiocaProductType;
+    sacks: string;
+  }[];
+  rawMaterials: {
+    materialType: TapiocaRawMaterialType;
+    kilograms: string;
+    sacks: string;
+  }[];
+}
+
+/** Mengubah laporan tersimpan menjadi nilai input untuk form edit atau form baru. */
+export function createTapiocaProductionFormValues(
+  saved?: TapiocaProduction,
+): TapiocaProductionFormValues {
+  const toInput = (value: number | null | undefined) =>
+    value === null || value === undefined ? "" : String(value);
+  const selectedProductTypes = saved
+    ? [...saved.selectedProductTypes]
+    : [];
+
+  return {
+    selectedProductTypes,
+    operatorNames: saved?.operatorNames.length ? [...saved.operatorNames] : [""],
+    technicianNames: saved?.technicianNames.length
+      ? [...saved.technicianNames]
+      : [""],
+    machineCounters: saved?.machineCounters.length
+      ? saved.machineCounters.map((row) => ({
+          productType: row.productType,
+          machineNumber: toInput(row.machineNumber),
+          counter: toInput(row.counter),
+        }))
+      : [],
+    staffAssignments: saved?.staffAssignments.length
+      ? saved.staffAssignments.map((row) => ({
+          name: row.name,
+          task: row.task,
+          machineNumber: toInput(row.machineNumber),
+          sewingMachineNumber: toInput(row.sewingMachineNumber),
+          color: row.color ?? "",
+        }))
+      : [
+          {
+            name: "",
+            task: "packing",
+            machineNumber: "",
+            sewingMachineNumber: "",
+            color: "",
+          },
+        ],
+    conveyorCounter: toInput(saved?.conveyorCounter),
+    counterDifference: toInput(saved?.counterDifference),
+    plasticRollKilograms: toInput(saved?.plasticRollKilograms),
+    wasteTotals: {
+      rejectSheets: toInput(saved?.wasteTotals.rejectSheets),
+      wastePeKg: toInput(saved?.wasteTotals.wastePeKg),
+      wasteCoverRollKg: toInput(saved?.wasteTotals.wasteCoverRollKg),
+      wasteCardboardRollKg: toInput(saved?.wasteTotals.wasteCardboardRollKg),
+    },
+    wasteRecords: saved?.wasteRecords.length
+      ? saved.wasteRecords.map((row) => ({
+          machineNumber: toInput(row.machineNumber),
+          usedLeavesKg: toInput(row.usedLeavesKg),
+          peSheets: toInput(row.peSheets),
+        }))
+      : [
+          {
+            machineNumber: "",
+            usedLeavesKg: "",
+            peSheets: "",
+          },
+        ],
+    products: selectedProductTypes.map((productType) => ({
+      productType,
+      sacks: toInput(
+        saved?.products.find((row) => row.productType === productType)?.sacks,
+      ),
+    })),
+    rawMaterials: tapiocaRawMaterialTypes.map((materialType) => {
+      const savedMaterial = saved?.rawMaterials.find(
+        (row) => row.materialType === materialType,
+      );
+      return {
+        materialType,
+        kilograms: toInput(savedMaterial?.kilograms),
+        sacks: toInput(savedMaterial?.sacks),
+      };
+    }),
+  };
+}

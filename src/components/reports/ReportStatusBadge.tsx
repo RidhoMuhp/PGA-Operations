@@ -5,7 +5,7 @@ const styles: Record<ReportStatus,string> = {
   submitted:"bg-blue-50 text-blue-700",
   under_review:"bg-amber-50 text-amber-700",
   revision_requested:"bg-red-50 text-red-700",
-  approved:"bg-emerald-50 text-emerald-700",
+  approved:"bg-green-50 text-green-700",
   collected:"bg-violet-50 text-violet-700",
 };
 const labels: Record<ReportStatus,string> = {

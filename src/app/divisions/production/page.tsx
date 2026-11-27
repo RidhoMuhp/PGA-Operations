@@ -1,10 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, ClipboardList, Users } from "lucide-react";
+import { ArrowLeft, ClipboardList, FilePlus2, Users } from "lucide-react";
 import ProductionTypeCard from "@/components/operations/ProductionTypeCard";
 import { useOperations } from "@/components/operations/OperationsProvider";
-import { getLocalDateString, productionTypes } from "@/data/mockOperations";
+import {
+  getLocalDateString,
+  isTapiocaProductionTypeId,
+  productionCardTypes,
+} from "@/data/mockOperations";
 
 export default function ProductionWorkspacePage() {
   const { data, ready } = useOperations();
@@ -58,30 +62,76 @@ export default function ProductionWorkspacePage() {
         <div className="mb-4">
           <h3 className="font-bold text-slate-900">Tipe Produksi</h3>
           <p className="mt-1 text-sm text-slate-500">
-            Absensi dan laporan setiap tipe dikelola terpisah.
+            Varian Tapioka dikelola melalui satu workspace dan satu form laporan.
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {productionTypes.map((type) => (
-            <ProductionTypeCard
-              key={type.id}
-              type={type}
-              attendanceCount={
-                ready
-                  ? new Set(
-                      todayAttendance
-                        .filter((record) => record.productionTypeId === type.id)
-                        .map((record) => record.employeeId),
-                    ).size
-                  : "—"
-              }
-              reportCount={
-                ready
-                  ? data.reports.filter((report) => report.productionTypeId === type.id).length
-                  : "—"
-              }
-            />
-          ))}
+          {productionCardTypes.map((type) => {
+            const isTapioca = isTapiocaProductionTypeId(type.id);
+            const matchesProductionType = (productionTypeId?: string) =>
+              isTapioca
+                ? isTapiocaProductionTypeId(productionTypeId)
+                : productionTypeId === type.id;
+
+            return (
+              <ProductionTypeCard
+                key={type.id}
+                type={type}
+                attendanceCount={
+                  ready
+                    ? new Set(
+                        todayAttendance
+                          .filter((record) =>
+                            matchesProductionType(record.productionTypeId),
+                          )
+                          .map((record) => record.employeeId),
+                      ).size
+                    : "—"
+                }
+                reportCount={
+                  ready
+                    ? data.reports.filter((report) =>
+                        matchesProductionType(report.productionTypeId),
+                      ).length
+                    : "—"
+                }
+              />
+            );
+          })}
+          <Link
+            href="/reports/pemakaian-bahan-baku-produksi"
+            className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-blue-300 hover:shadow-md"
+          >
+            <span className="grid h-11 w-11 place-items-center rounded-xl bg-blue-100 text-blue-800">
+              <FilePlus2 size={21} />
+            </span>
+            <h3 className="mt-4 font-bold text-slate-900">
+              Catatan Pemakaian Bahan Baku
+            </h3>
+            <p className="mt-1 text-sm text-slate-500">
+              Catat stok awal, Palet 1–20, terpakai, dan sisa untuk mesin M1–M12.
+            </p>
+            <p className="mt-4 text-xs font-bold text-blue-800">
+              Buka form harian →
+            </p>
+          </Link>
+          <Link
+            href="/reports/timbangan-hasil-produksi"
+            className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-violet-300 hover:shadow-md"
+          >
+            <span className="grid h-11 w-11 place-items-center rounded-xl bg-violet-100 text-violet-800">
+              <FilePlus2 size={21} />
+            </span>
+            <h3 className="mt-4 font-bold text-slate-900">
+              Timbangan Hasil Produksi
+            </h3>
+            <p className="mt-1 text-sm text-slate-500">
+              Catat jumlah zak per palet untuk setiap varian produk produksi.
+            </p>
+            <p className="mt-4 text-xs font-bold text-violet-800">
+              Buka form harian →
+            </p>
+          </Link>
         </div>
       </section>
     </div>

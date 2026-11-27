@@ -1,15 +1,22 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { Barcode, Download, Search, Users } from "lucide-react";
-import BarcodeGraphic from "@/components/operations/BarcodeGraphic";
-import DownloadBarcodeButton from "@/components/operations/DownloadBarcodeButton";
+import { useEffect, useMemo, useState } from "react";
+import { Download, Pencil, Search, Trash2, Users } from "lucide-react";
+import AttendanceBarcodeScanner from "@/components/operations/AttendanceBarcodeScanner";
+import AttendanceRecordDialog from "@/components/operations/AttendanceRecordDialog";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import {
+  divisionName,
   getLocalDateString,
   productionTypes,
 } from "@/data/mockOperations";
-import type { AttendanceRecord, AttendanceTerminal } from "@/types/operations";
+import {
+  attendanceRoleOptions,
+  usesAttendanceRole,
+  type AttendanceRecord,
+  type AttendanceRole,
+  type AttendanceTerminal,
+} from "@/types/operations";
 
 function formatTime(value: string) {
   return new Intl.DateTimeFormat("id-ID", {
@@ -35,27 +42,37 @@ function csvCell(value: string) {
   return `"${value.replaceAll('"', '""')}"`;
 }
 
+function getAttendanceRoleLabel(role?: AttendanceRole) {
+  return attendanceRoleOptions.find((option) => option.value === role)?.label ?? "—";
+}
+
 export default function TerminalAttendanceScreen({
   terminal,
 }: {
   terminal: AttendanceTerminal;
 }) {
-  const { data, ready, persistenceError, recordAttendance } = useOperations();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const {
+    data,
+    ready,
+    updateAttendanceRecord,
+    deleteAttendanceRecord,
+  } = useOperations();
   const [now, setNow] = useState<Date | null>(null);
-  const [barcode, setBarcode] = useState("");
-  const [scanning, setScanning] = useState(false);
   const [summaryDate, setSummaryDate] = useState("");
   const [search, setSearch] = useState("");
-  const [feedback, setFeedback] = useState<{
+  const [editingRecord, setEditingRecord] = useState<AttendanceRecord | null>(null);
+  const [deletingRecordId, setDeletingRecordId] = useState("");
+  const [actionFeedback, setActionFeedback] = useState<{
     success: boolean;
     message: string;
-    record?: AttendanceRecord;
   } | null>(null);
+  const categorizedAttendance = usesAttendanceRole(terminal.productionTypeId);
 
   const productionType = productionTypes.find(
     (type) => type.id === terminal.productionTypeId,
   );
+  const terminalTitle =
+    productionType?.name ?? `Absensi ${divisionName[terminal.divisionId]}`;
   const today = now ? getLocalDateString(now) : summaryDate;
   const todayRecords = useMemo(
     () =>
@@ -102,28 +119,37 @@ export default function TerminalAttendanceScreen({
     return () => window.clearInterval(timer);
   }, []);
 
-  const submitScan = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!barcode.trim() || scanning) {
-      setFeedback({ success: false, message: "Pindai barcode pegawai terlebih dahulu." });
-      inputRef.current?.focus();
+  const removeAttendanceRecord = async (record: AttendanceRecord) => {
+    if (
+      record.reviewedAt ||
+      deletingRecordId ||
+      !window.confirm("Hapus catatan absensi ini? Data yang dihapus tidak dapat dikembalikan.")
+    ) {
       return;
     }
 
-    setScanning(true);
+    setDeletingRecordId(record.id);
     try {
-      const result = await recordAttendance(barcode, terminal.id);
-      setFeedback(result);
-      if (result.success) setBarcode("");
+      await deleteAttendanceRecord(record.id);
+      setActionFeedback({ success: true, message: "Catatan absensi berhasil dihapus." });
+    } catch (error) {
+      setActionFeedback({
+        success: false,
+        message: error instanceof Error ? error.message : "Catatan absensi gagal dihapus.",
+      });
     } finally {
-      setScanning(false);
-      inputRef.current?.focus();
+      setDeletingRecordId("");
     }
   };
 
   const exportDailySummary = () => {
+    const header = ["Tanggal", "Terminal", "Divisi / Tipe Produksi"];
+    if (categorizedAttendance) {
+      header.push("Kategori Absensi");
+    }
+    header.push("ID Pegawai", "Nama Pegawai", "Waktu Scan", "Sumber");
     const rows = [
-      ["Tanggal", "Terminal", "Tipe Produksi", "ID Pegawai", "Nama Pegawai", "Waktu Scan", "Sumber"],
+      header,
       ...data.attendance
         .filter(
           (record) =>
@@ -133,10 +159,15 @@ export default function TerminalAttendanceScreen({
         .sort((a, b) => a.scannedAt.localeCompare(b.scannedAt))
         .map((record) => {
           const employee = data.employees.find((item) => item.id === record.employeeId);
-          return [
+          const row = [
             record.workDate,
             terminal.id,
-            productionType?.name ?? terminal.productionTypeId,
+            terminalTitle,
+          ];
+          if (categorizedAttendance) {
+            row.push(getAttendanceRoleLabel(record.attendanceRole));
+          }
+          row.push(
             employee?.id ?? record.employeeId,
             employee?.name ?? "Pegawai",
             new Intl.DateTimeFormat("id-ID", {
@@ -144,8 +175,9 @@ export default function TerminalAttendanceScreen({
               minute: "2-digit",
               second: "2-digit",
             }).format(new Date(record.scannedAt)),
-            record.method === "manual" ? "Catatan manual lama" : "Barcode",
-          ];
+            record.method === "manual" ? "Form manual" : "Barcode",
+          );
+          return row;
         }),
     ];
     const csv = `\uFEFF${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}`;
@@ -160,10 +192,6 @@ export default function TerminalAttendanceScreen({
     window.setTimeout(() => window.URL.revokeObjectURL(url), 0);
   };
 
-  if (!productionType) {
-    return <p className="rounded-xl bg-white p-6 text-sm text-slate-600">Tipe produksi terminal tidak ditemukan.</p>;
-  }
-
   const latestEmployee = latestSuccessfulScan
     ? data.employees.find((employee) => employee.id === latestSuccessfulScan.employeeId)
     : undefined;
@@ -177,7 +205,7 @@ export default function TerminalAttendanceScreen({
         </p>
         <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">{productionType.name}</h2>
+            <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">{terminalTitle}</h2>
             <p className="mt-1 text-sm text-slate-300">{terminal.location}</p>
           </div>
           <p aria-live="off" className="text-sm font-medium text-slate-200">
@@ -187,87 +215,11 @@ export default function TerminalAttendanceScreen({
       </header>
 
       <section className="grid gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(290px,.7fr)]">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-          <div className="flex items-start gap-4">
-            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-800">
-              <Barcode size={25} />
-            </span>
-            <div>
-              <h3 className="text-lg font-bold text-slate-900">Pindai barcode pegawai</h3>
-              <p className="mt-1 text-sm leading-6 text-slate-500">
-                Arahkan barcode unik pegawai ke scanner USB. Data akan tercatat saat scanner mengirim Enter.
-              </p>
-            </div>
-          </div>
-          <form onSubmit={submitScan} className="mt-6 space-y-3">
-            <input
-              ref={inputRef}
-              autoFocus
-              autoComplete="off"
-              value={barcode}
-              onChange={(event) => setBarcode(event.target.value)}
-              disabled={!ready || Boolean(persistenceError) || scanning}
-              placeholder="Siap menerima barcode..."
-              aria-label="Input barcode pegawai"
-              className="w-full rounded-2xl border-2 border-emerald-300 px-5 py-5 text-xl font-semibold tracking-wide text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-100 disabled:bg-slate-50 sm:text-2xl"
-            />
-            <button
-              type="submit"
-              disabled={!ready || Boolean(persistenceError) || scanning}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 py-3.5 text-sm font-bold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Barcode size={18} /> {scanning ? "Menyimpan scan..." : "Catat hasil scan"}
-            </button>
-          </form>
-
-          {persistenceError && (
-            <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-              {persistenceError}
-            </div>
-          )}
-
-          {feedback && (
-            <div
-              role={feedback.success ? "status" : "alert"}
-              className={`mt-4 rounded-xl border px-4 py-3 text-sm ${
-                feedback.success
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-950"
-                  : "border-amber-200 bg-amber-50 text-amber-950"
-              }`}
-            >
-              <p className="font-semibold">{feedback.message}</p>
-              {feedback.record && (
-                <p className="mt-1 text-xs">
-                  {feedback.record.workDate} · {formatTime(feedback.record.scannedAt)} · {terminal.id}
-                </p>
-              )}
-            </div>
-          )}
-          <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-500">
-            Terminal tidak memerlukan login pegawai dan hanya mencatat barcode yang dipindai. Pemindaian bukan verifikasi identitas fisik.
-          </p>
-          {testEmployee && (
-            <div className="mt-4 rounded-xl border border-dashed border-emerald-300 bg-emerald-50 p-4">
-              <p className="text-xs font-bold uppercase tracking-wide text-emerald-900">Barcode uji coba</p>
-              <p className="mt-1 text-sm font-semibold text-slate-800">
-                {testEmployee.name} · {testEmployee.barcode}
-              </p>
-              <div className="mt-3 rounded-lg bg-white p-3">
-                <BarcodeGraphic value={testEmployee.barcode} />
-              </div>
-              <div className="mt-3">
-                <DownloadBarcodeButton
-                  value={testEmployee.barcode}
-                  fileName={`${testEmployee.id}-${testEmployee.barcode}`}
-                />
-              </div>
-              <p className="mt-2 text-xs text-slate-600">
-                Unduh PNG untuk memindainya dengan aplikasi HP yang mendukung Code 128. Jika file ada di HP yang sama,
-                gunakan fitur scan dari galeri. Pemindai HP hanya membaca kode; untuk mencatat absensi gunakan kolom scan terminal ini.
-              </p>
-            </div>
-          )}
-        </div>
+        <AttendanceBarcodeScanner
+          key={terminal.id}
+          terminal={terminal}
+          testEmployee={testEmployee}
+        />
 
         <div className="space-y-5">
           <article className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
@@ -294,6 +246,11 @@ export default function TerminalAttendanceScreen({
                 <p className="mt-3 text-sm font-semibold text-emerald-800">
                   {formatTime(latestSuccessfulScan.scannedAt)}
                 </p>
+                {latestSuccessfulScan.attendanceRole && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    {getAttendanceRoleLabel(latestSuccessfulScan.attendanceRole)}
+                  </p>
+                )}
               </>
             ) : (
               <p className="mt-3 text-sm text-slate-500">
@@ -304,6 +261,19 @@ export default function TerminalAttendanceScreen({
         </div>
       </section>
 
+      {actionFeedback && (
+        <p
+          role={actionFeedback.success ? "status" : "alert"}
+          className={`rounded-xl border p-4 text-sm ${
+            actionFeedback.success
+              ? "border-green-200 bg-green-50 text-green-900"
+              : "border-red-200 bg-red-50 text-red-800"
+          }`}
+        >
+          {actionFeedback.message}
+        </p>
+      )}
+
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-4 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-end lg:justify-between">
           <div>
@@ -311,7 +281,7 @@ export default function TerminalAttendanceScreen({
             <p className="mt-1 text-xs text-slate-500">
               {ready
                 ? `${summaryRecords.length} catatan · terminal ${terminal.id}`
-                : "Memuat data Supabase..."}
+                : "Memuat data..."}
             </p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -344,14 +314,22 @@ export default function TerminalAttendanceScreen({
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[700px] text-left text-sm">
+          <table
+            className={`w-full ${categorizedAttendance ? "min-w-[780px]" : "min-w-[700px]"} text-left text-sm`}
+          >
             <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-5 py-3">Pegawai</th>
-                <th className="px-5 py-3">Tipe produksi</th>
+                {categorizedAttendance && (
+                  <th className="px-5 py-3">Kategori absensi</th>
+                )}
+                <th className="px-5 py-3">
+                  {terminal.divisionId === "production" ? "Tipe produksi" : "Divisi"}
+                </th>
                 <th className="px-5 py-3">Terminal</th>
                 <th className="px-5 py-3">Tanggal dan waktu scan</th>
                 <th className="px-5 py-3">Sumber</th>
+                <th className="px-5 py-3">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -363,27 +341,63 @@ export default function TerminalAttendanceScreen({
                       <p className="font-semibold text-slate-800">{employee?.name ?? "Pegawai"}</p>
                       <p className="mt-0.5 text-xs text-slate-400">{employee?.id ?? record.employeeId}</p>
                     </td>
-                    <td className="px-5 py-3.5 text-slate-600">{productionType.name}</td>
+                    {categorizedAttendance && (
+                      <td className="px-5 py-3.5 text-slate-600">
+                        {getAttendanceRoleLabel(record.attendanceRole)}
+                      </td>
+                    )}
+                    <td className="px-5 py-3.5 text-slate-600">{terminalTitle}</td>
                     <td className="px-5 py-3.5 text-slate-600">{terminal.id}</td>
                     <td className="px-5 py-3.5 text-slate-600">
                       {record.workDate} · {formatTime(record.scannedAt)}
                     </td>
                     <td className="px-5 py-3.5 text-slate-600">
-                      {record.method === "manual" ? "Catatan manual lama" : "Barcode"}
+                      {record.method === "manual" ? "Form manual" : "Barcode"}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      {record.reviewedAt ? (
+                        <span className="text-xs text-slate-500">Sudah ditinjau</span>
+                      ) : (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setEditingRecord(record)}
+                            aria-label={`Edit absensi ${employee?.name ?? record.employeeId}`}
+                            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingRecordId === record.id}
+                            onClick={() => void removeAttendanceRecord(record)}
+                            aria-label={`Hapus absensi ${employee?.name ?? record.employeeId}`}
+                            className="rounded-lg p-2 text-red-600 hover:bg-red-50 disabled:opacity-50"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 );
               })}
               {ready && !summaryRecords.length && (
                 <tr>
-                  <td colSpan={5} className="px-5 py-12 text-center text-sm text-slate-500">
+                  <td
+                    colSpan={categorizedAttendance ? 7 : 6}
+                    className="px-5 py-12 text-center text-sm text-slate-500"
+                  >
                     Tidak ada catatan scan untuk filter ini.
                   </td>
                 </tr>
               )}
               {!ready && (
                 <tr>
-                  <td colSpan={5} className="px-5 py-12 text-center text-sm text-slate-500">
+                  <td
+                    colSpan={categorizedAttendance ? 7 : 6}
+                    className="px-5 py-12 text-center text-sm text-slate-500"
+                  >
                     Memuat data absensi...
                   </td>
                 </tr>
@@ -392,6 +406,15 @@ export default function TerminalAttendanceScreen({
           </table>
         </div>
       </section>
+      {editingRecord && (
+        <AttendanceRecordDialog
+          record={editingRecord}
+          employees={data.employees}
+          onClose={() => setEditingRecord(null)}
+          onSave={updateAttendanceRecord}
+          onDelete={deleteAttendanceRecord}
+        />
+      )}
     </div>
   );
 }

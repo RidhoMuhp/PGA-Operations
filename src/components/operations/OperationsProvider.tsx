@@ -9,15 +9,29 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
+import { attendanceStatusOptions } from "@/types/operations";
 import type {
+  AttendanceRole,
   AttendanceRecord,
   AttendanceTerminal,
   Employee,
+  ManualAttendanceSubmission,
   OperationsData,
   OperationsReport,
   ReportStatusAction,
 } from "@/types/operations";
+import type { WasteMaterialSubmission } from "@/types/wasteMaterial";
 import { getLocalDateString } from "@/data/mockOperations";
+import type { MachineStockUsage } from "@/types/threadUsage";
+import {
+  parseKanjiReworkHandover,
+  parseMaizenaProduction,
+  parseProductionHandover,
+  parseProductionMaterialUsage,
+  parseProductionWeighing,
+  parseSaguProduction,
+  parseTapiocaProduction,
+} from "@/lib/operationsValidation";
 
 interface AttendanceResult {
   success: boolean;
@@ -31,17 +45,61 @@ interface ReportUpdateResult {
   report?: OperationsReport;
 }
 
+export interface ReportNotification {
+  id: string;
+  reportName: string;
+  message: string;
+  createdAt: string;
+  isRead: boolean;
+}
+
 interface OperationsContextValue {
   data: OperationsData;
   ready: boolean;
   persistenceError: string;
+  notifications: ReportNotification[];
+  toastNotification: ReportNotification | null;
+  dismissToastNotification: () => void;
+  markNotificationsRead: () => void;
+  registerEmployee: (name: string) => Promise<Employee>;
+  updateEmployee: (employeeId: string, name: string) => Promise<Employee>;
+  deleteEmployee: (employeeId: string) => Promise<void>;
   recordAttendance: (
     barcode: string,
     terminalId: string,
+    attendanceRole?: AttendanceRole,
   ) => Promise<AttendanceResult>;
+  createManualAttendance: (
+    record: ManualAttendanceSubmission,
+  ) => Promise<AttendanceRecord>;
+  updateAttendanceRecord: (
+    recordId: string,
+    record: Pick<
+      AttendanceRecord,
+      | "employeeId"
+      | "workDate"
+      | "scannedAt"
+      | "attendanceRole"
+      | "attendanceStatus"
+      | "notes"
+    >,
+  ) => Promise<AttendanceRecord>;
+  deleteAttendanceRecord: (recordId: string) => Promise<void>;
   saveReport: (
     report: Omit<OperationsReport, "id" | "reportNumber" | "createdAt">,
   ) => Promise<OperationsReport>;
+  updateReport: (
+    reportId: string,
+    report: Omit<OperationsReport, "id" | "reportNumber" | "createdAt">,
+  ) => Promise<OperationsReport>;
+  deleteReport: (reportId: string) => Promise<void>;
+  restoreDeletedReport: (vaultEntryId: string) => Promise<OperationsReport>;
+  createWasteReport: (report: WasteMaterialSubmission) => Promise<OperationsReport>;
+  updateWasteReport: (
+    reportId: string,
+    report: WasteMaterialSubmission,
+  ) => Promise<OperationsReport>;
+  deleteWasteReport: (reportId: string) => Promise<void>;
   updateReportStatus: (
     reportId: string,
     action: ReportStatusAction,
@@ -75,15 +133,44 @@ function isEmployee(value: unknown): value is Employee {
 
 function isTerminal(value: unknown): value is AttendanceTerminal {
   if (!isRecord(value)) return false;
+  const validDivisions = ["production", "warehouse", "cleaning"];
+  const isProductionTerminal = value.divisionId === "production";
   return (
     typeof value.id === "string" &&
-    typeof value.productionTypeId === "string" &&
+    typeof value.divisionId === "string" &&
+    validDivisions.includes(value.divisionId) &&
+    (isProductionTerminal
+      ? typeof value.productionTypeId === "string"
+      : value.productionTypeId === null) &&
     typeof value.location === "string"
+  );
+}
+
+function isMachineStockUsage(value: unknown): value is MachineStockUsage[] {
+  return (
+    Array.isArray(value) &&
+    value.length === 11 &&
+    value.every(
+      (row, index) =>
+        isRecord(row) &&
+        row.machine === index + 1 &&
+        Number.isInteger(row.openingStock) &&
+        Number.isInteger(row.added) &&
+        Number.isInteger(row.used) &&
+        Number.isInteger(row.remaining) &&
+        Number(row.openingStock) >= 0 &&
+        Number(row.added) >= 0 &&
+        Number(row.used) >= 0 &&
+        Number(row.remaining) === Number(row.openingStock) + Number(row.added) - Number(row.used),
+    )
   );
 }
 
 function isAttendanceRecord(value: unknown): value is AttendanceRecord {
   if (!isRecord(value)) return false;
+  const validAttendanceStatus = attendanceStatusOptions.some(
+    (option) => option.value === value.attendanceStatus,
+  );
   return (
     typeof value.id === "string" &&
     typeof value.employeeId === "string" &&
@@ -93,6 +180,12 @@ function isAttendanceRecord(value: unknown): value is AttendanceRecord {
     (value.method === "barcode" || value.method === "manual") &&
     (value.productionTypeId === undefined || typeof value.productionTypeId === "string") &&
     (value.terminalId === undefined || typeof value.terminalId === "string") &&
+    (value.attendanceRole === undefined ||
+      ["machine_operator", "technician", "production_staff"].includes(
+        String(value.attendanceRole),
+      )) &&
+    (value.attendanceStatus === undefined || validAttendanceStatus) &&
+    (value.notes === undefined || typeof value.notes === "string") &&
     (value.sessionId === undefined || typeof value.sessionId === "string") &&
     (value.reviewedAt === undefined || typeof value.reviewedAt === "string")
   );
@@ -100,6 +193,42 @@ function isAttendanceRecord(value: unknown): value is AttendanceRecord {
 
 function isOperationsReport(value: unknown): value is OperationsReport {
   if (!isRecord(value)) return false;
+  const materialsValid =
+    value.materials === undefined ||
+    (Array.isArray(value.materials) &&
+      value.materials.every(
+        (item) =>
+          isRecord(item) &&
+          typeof item.itemName === "string" &&
+          typeof item.quantity === "number" &&
+          Number.isFinite(item.quantity) &&
+          item.quantity > 0 &&
+          (item.quantityUnit === "kg" || item.quantityUnit === "bal") &&
+          (item.weightKg === undefined || typeof item.weightKg === "number"),
+      ));
+  const bagUsageValid =
+    value.bagUsage === undefined || isMachineStockUsage(value.bagUsage);
+  const productionHandoverValid =
+    value.productionHandover === undefined ||
+    parseProductionHandover(value.productionHandover) !== null;
+  const kanjiReworkHandoverValid =
+    value.kanjiReworkHandover === undefined ||
+    parseKanjiReworkHandover(value.kanjiReworkHandover) !== null;
+  const maizenaProductionValid =
+    value.maizenaProduction === undefined ||
+    parseMaizenaProduction(value.maizenaProduction) !== null;
+  const saguProductionValid =
+    value.saguProduction === undefined ||
+    parseSaguProduction(value.saguProduction) !== null;
+  const tapiocaProductionValid =
+    value.tapiocaProduction === undefined ||
+    parseTapiocaProduction(value.tapiocaProduction) !== null;
+  const productionMaterialUsageValid =
+    value.productionMaterialUsage === undefined ||
+    parseProductionMaterialUsage(value.productionMaterialUsage) !== null;
+  const productionWeighingValid =
+    value.productionWeighing === undefined ||
+    parseProductionWeighing(value.productionWeighing) !== null;
   return (
     typeof value.id === "string" &&
     typeof value.reportNumber === "string" &&
@@ -111,7 +240,16 @@ function isOperationsReport(value: unknown): value is OperationsReport {
     typeof value.createdAt === "string" &&
     ["draft", "submitted", "under_review", "revision_requested", "approved", "collected"].includes(
       String(value.status),
-    )
+    ) &&
+    materialsValid &&
+    bagUsageValid &&
+    productionHandoverValid &&
+    kanjiReworkHandoverValid &&
+    maizenaProductionValid &&
+    saguProductionValid &&
+    tapiocaProductionValid &&
+    productionMaterialUsageValid &&
+    productionWeighingValid
   );
 }
 
@@ -151,8 +289,44 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<OperationsData>(emptyData);
   const [ready, setReady] = useState(false);
   const [persistenceError, setPersistenceError] = useState("");
+  const [notifications, setNotifications] = useState<ReportNotification[]>([]);
+  const [toastNotification, setToastNotification] =
+    useState<ReportNotification | null>(null);
+
+  const notifyReportSubmitted = useCallback((report: OperationsReport) => {
+    if (report.status !== "submitted") return;
+
+    const notification: ReportNotification = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      reportName: report.reportName,
+      message: "Laporan berhasil disubmit.",
+      createdAt: new Date().toISOString(),
+      isRead: false,
+    };
+    setNotifications((current) => [notification, ...current].slice(0, 20));
+    setToastNotification(notification);
+    window.setTimeout(() => {
+      setToastNotification((current) =>
+        current?.id === notification.id ? null : current,
+      );
+    }, 5000);
+  }, []);
+
+  const dismissToastNotification = useCallback(() => {
+    setToastNotification(null);
+  }, []);
+
+  const markNotificationsRead = useCallback(() => {
+    setNotifications((current) =>
+      current.map((notification) =>
+        notification.isRead ? notification : { ...notification, isRead: true },
+      ),
+    );
+  }, []);
 
   useEffect(() => {
+    if (window.location.pathname === "/login") return;
+
     let active = true;
     void (async () => {
       try {
@@ -180,8 +354,101 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const registerEmployee = useCallback<OperationsContextValue["registerEmployee"]>(
+    async (name) => {
+      try {
+        const response = await fetch("/api/operations/employees", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name }),
+        });
+        const payload = await responseJson(response);
+        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!isRecord(payload) || !isEmployee(payload.employee)) {
+          throw new Error("Respons pendaftaran pegawai tidak valid.");
+        }
+        const employee = payload.employee;
+        setData((current) => ({
+          ...current,
+          employees: [...current.employees, employee].sort((a, b) =>
+            a.id.localeCompare(b.id),
+          ),
+        }));
+        setPersistenceError("");
+        return employee;
+      } catch (error) {
+        const message = errorText(error, "Pendaftaran pegawai gagal disimpan.");
+        setPersistenceError(message);
+        throw new Error(message);
+      }
+    },
+    [],
+  );
+
+  const updateEmployee = useCallback<OperationsContextValue["updateEmployee"]>(
+    async (employeeId, name) => {
+      try {
+        const response = await fetch(
+          `/api/operations/employees/${encodeURIComponent(employeeId)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name }),
+          },
+        );
+        const payload = await responseJson(response);
+        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!isRecord(payload) || !isEmployee(payload.employee)) {
+          throw new Error("Respons perubahan pegawai dari database tidak valid.");
+        }
+
+        const updatedEmployee = payload.employee;
+        setData((current) => ({
+          ...current,
+          employees: current.employees.map((employee) =>
+            employee.id === updatedEmployee.id ? updatedEmployee : employee,
+          ),
+        }));
+        setPersistenceError("");
+        return updatedEmployee;
+      } catch (error) {
+        const message = errorText(error, "Pegawai gagal diperbarui.");
+        setPersistenceError(message);
+        throw new Error(message);
+      }
+    },
+    [],
+  );
+
+  const deleteEmployee = useCallback<OperationsContextValue["deleteEmployee"]>(
+    async (employeeId) => {
+      try {
+        const response = await fetch(
+          `/api/operations/employees/${encodeURIComponent(employeeId)}`,
+          { method: "DELETE" },
+        );
+        const payload = await responseJson(response);
+        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!isRecord(payload) || payload.success !== true) {
+          throw new Error("Respons penghapusan pegawai tidak valid.");
+        }
+
+        setData((current) => ({
+          ...current,
+          employees: current.employees.filter((employee) => employee.id !== employeeId),
+        }));
+        setPersistenceError("");
+      } catch (error) {
+        const message = errorText(error, "Pegawai gagal dihapus.");
+        setPersistenceError(message);
+        throw new Error(message);
+      }
+    },
+    [],
+  );
+
   const recordAttendance = useCallback<OperationsContextValue["recordAttendance"]>(
-    async (barcode, terminalId) => {
+    async (barcode, terminalId, attendanceRole) => {
       try {
         const response = await fetch("/api/operations/attendance", {
           method: "POST",
@@ -189,6 +456,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           body: JSON.stringify({
             barcode,
             terminalId,
+            ...(attendanceRole ? { attendanceRole } : {}),
             workDate: getLocalDateString(),
           }),
         });
@@ -226,6 +494,104 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const createManualAttendance = useCallback<
+    OperationsContextValue["createManualAttendance"]
+  >(
+    async (record) => {
+      try {
+        const response = await fetch("/api/operations/attendance/manual", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(record),
+        });
+        const payload = await responseJson(response);
+        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!isRecord(payload) || !isAttendanceRecord(payload.record)) {
+          throw new Error("Respons absensi manual dari database tidak valid.");
+        }
+
+        const savedRecord = payload.record;
+        setData((current) => ({
+          ...current,
+          attendance: [savedRecord, ...current.attendance],
+        }));
+        setPersistenceError("");
+        return savedRecord;
+      } catch (error) {
+        const message = errorText(error, "Absensi manual gagal disimpan.");
+        setPersistenceError(message);
+        throw new Error(message);
+      }
+    },
+    [],
+  );
+
+  const updateAttendanceRecord = useCallback<
+    OperationsContextValue["updateAttendanceRecord"]
+  >(
+    async (recordId, record) => {
+      try {
+        const response = await fetch(
+          `/api/operations/attendance/${encodeURIComponent(recordId)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(record),
+          },
+        );
+        const payload = await responseJson(response);
+        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!isRecord(payload) || !isAttendanceRecord(payload.record)) {
+          throw new Error("Respons perubahan absensi tidak valid.");
+        }
+
+        const updatedRecord = payload.record;
+        setData((current) => ({
+          ...current,
+          attendance: current.attendance.map((currentRecord) =>
+            currentRecord.id === updatedRecord.id ? updatedRecord : currentRecord,
+          ),
+        }));
+        setPersistenceError("");
+        return updatedRecord;
+      } catch (error) {
+        const message = errorText(error, "Catatan absensi gagal diperbarui.");
+        setPersistenceError(message);
+        throw new Error(message);
+      }
+    },
+    [],
+  );
+
+  const deleteAttendanceRecord = useCallback<
+    OperationsContextValue["deleteAttendanceRecord"]
+  >(
+    async (recordId) => {
+      try {
+        const response = await fetch(
+          `/api/operations/attendance/${encodeURIComponent(recordId)}`,
+          { method: "DELETE" },
+        );
+        const payload = await responseJson(response);
+        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!isRecord(payload) || payload.success !== true) {
+          throw new Error("Respons penghapusan absensi tidak valid.");
+        }
+
+        setData((current) => ({
+          ...current,
+          attendance: current.attendance.filter((record) => record.id !== recordId),
+        }));
+        setPersistenceError("");
+      } catch (error) {
+        const message = errorText(error, "Catatan absensi gagal dihapus.");
+        setPersistenceError(message);
+        throw new Error(message);
+      }
+    },
+    [],
+  );
+
   const saveReport = useCallback<OperationsContextValue["saveReport"]>(
     async (report) => {
       try {
@@ -244,10 +610,204 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           ...current,
           reports: [savedReport, ...current.reports],
         }));
+        notifyReportSubmitted(savedReport);
         setPersistenceError("");
         return savedReport;
       } catch (error) {
         const message = errorText(error, "Laporan gagal disimpan ke database.");
+        setPersistenceError(message);
+        throw new Error(message);
+      }
+    },
+    [notifyReportSubmitted],
+  );
+
+  const updateReport = useCallback<OperationsContextValue["updateReport"]>(
+    async (reportId, report) => {
+      try {
+        const response = await fetch(
+          `/api/operations/reports/${encodeURIComponent(reportId)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(report),
+          },
+        );
+        const payload = await responseJson(response);
+        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!isRecord(payload) || !isOperationsReport(payload.report)) {
+          throw new Error("Respons perubahan laporan dari database tidak valid.");
+        }
+
+        const updatedReport = payload.report;
+        setData((current) => ({
+          ...current,
+          reports: current.reports.map((currentReport) =>
+            currentReport.id === updatedReport.id ? updatedReport : currentReport,
+          ),
+        }));
+        notifyReportSubmitted(updatedReport);
+        setPersistenceError("");
+        return updatedReport;
+      } catch (error) {
+        const message = errorText(error, "Laporan gagal diperbarui.");
+        setPersistenceError(message);
+        throw new Error(message);
+      }
+    },
+    [notifyReportSubmitted],
+  );
+
+  const deleteReport = useCallback<OperationsContextValue["deleteReport"]>(
+    async (reportId) => {
+      try {
+        const response = await fetch(
+          `/api/operations/reports/${encodeURIComponent(reportId)}`,
+          { method: "DELETE" },
+        );
+        const payload = await responseJson(response);
+        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!isRecord(payload) || payload.success !== true) {
+          throw new Error("Respons penghapusan laporan tidak valid.");
+        }
+
+        setData((current) => ({
+          ...current,
+          reports: current.reports.filter((report) => report.id !== reportId),
+        }));
+        setPersistenceError("");
+      } catch (error) {
+        const message = errorText(error, "Laporan gagal dihapus.");
+        setPersistenceError(message);
+        throw new Error(message);
+      }
+    },
+    [],
+  );
+
+  const restoreDeletedReport = useCallback<
+    OperationsContextValue["restoreDeletedReport"]
+  >(async (vaultEntryId) => {
+    try {
+      const response = await fetch(
+        `/api/operations/vault/${encodeURIComponent(vaultEntryId)}/restore`,
+        { method: "POST" },
+      );
+      const payload = await responseJson(response);
+      if (!response.ok) throw new Error(errorMessage(payload, response.status));
+      if (!isRecord(payload) || !isOperationsReport(payload.report)) {
+        throw new Error("Respons pemulihan laporan dari Vault tidak valid.");
+      }
+
+      const restoredReport = payload.report;
+      setData((current) => ({
+        ...current,
+        reports: [
+          restoredReport,
+          ...current.reports.filter((report) => report.id !== restoredReport.id),
+        ].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      }));
+      setPersistenceError("");
+      return restoredReport;
+    } catch (error) {
+      const message = errorText(error, "Laporan gagal dipulihkan dari Vault.");
+      setPersistenceError(message);
+      throw new Error(message);
+    }
+  }, []);
+
+  const createWasteReport = useCallback<OperationsContextValue["createWasteReport"]>(
+    async (report) => {
+      try {
+        const response = await fetch("/api/operations/waste-reports", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(report),
+        });
+        const payload = await responseJson(response);
+        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!isRecord(payload) || !isOperationsReport(payload.report)) {
+          throw new Error("Respons laporan barang bekas dari database tidak valid.");
+        }
+        const savedReport = payload.report;
+        setData((current) => ({
+          ...current,
+          reports: [savedReport, ...current.reports],
+        }));
+        notifyReportSubmitted(savedReport);
+        setPersistenceError("");
+        return savedReport;
+      } catch (error) {
+        const message = errorText(error, "Laporan barang bekas gagal disimpan.");
+        setPersistenceError(message);
+        throw new Error(message);
+      }
+    },
+    [notifyReportSubmitted],
+  );
+
+  const updateWasteReport = useCallback<OperationsContextValue["updateWasteReport"]>(
+    async (reportId, report) => {
+      try {
+        const legacyId = reportId.startsWith("legacy-waste-")
+          ? reportId.slice("legacy-waste-".length)
+          : "";
+        if (!legacyId) throw new Error("ID laporan barang bekas tidak valid.");
+
+        const response = await fetch(`/api/operations/waste-reports/${encodeURIComponent(legacyId)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(report),
+        });
+        const payload = await responseJson(response);
+        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!isRecord(payload) || !isOperationsReport(payload.report)) {
+          throw new Error("Respons perubahan laporan barang bekas tidak valid.");
+        }
+        const updatedReport = payload.report;
+        setData((current) => ({
+          ...current,
+          reports: current.reports.map((currentReport) =>
+            currentReport.id === updatedReport.id ? updatedReport : currentReport,
+          ),
+        }));
+        notifyReportSubmitted(updatedReport);
+        setPersistenceError("");
+        return updatedReport;
+      } catch (error) {
+        const message = errorText(error, "Laporan barang bekas gagal diperbarui.");
+        setPersistenceError(message);
+        throw new Error(message);
+      }
+    },
+    [notifyReportSubmitted],
+  );
+
+  const deleteWasteReport = useCallback<OperationsContextValue["deleteWasteReport"]>(
+    async (reportId) => {
+      try {
+        const legacyId = reportId.startsWith("legacy-waste-")
+          ? reportId.slice("legacy-waste-".length)
+          : "";
+        if (!legacyId) throw new Error("ID laporan barang bekas tidak valid.");
+
+        const response = await fetch(
+          `/api/operations/waste-reports/${encodeURIComponent(legacyId)}`,
+          { method: "DELETE" },
+        );
+        const payload = await responseJson(response);
+        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!isRecord(payload) || payload.success !== true) {
+          throw new Error("Respons penghapusan laporan barang bekas tidak valid.");
+        }
+
+        setData((current) => ({
+          ...current,
+          reports: current.reports.filter((report) => report.id !== reportId),
+        }));
+        setPersistenceError("");
+      } catch (error) {
+        const message = errorText(error, "Laporan barang bekas gagal dihapus.");
         setPersistenceError(message);
         throw new Error(message);
       }
@@ -296,11 +856,50 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
       data,
       ready,
       persistenceError,
+      notifications,
+      toastNotification,
+      dismissToastNotification,
+      markNotificationsRead,
+      registerEmployee,
+      updateEmployee,
+      deleteEmployee,
       recordAttendance,
+      createManualAttendance,
+      updateAttendanceRecord,
+      deleteAttendanceRecord,
       saveReport,
+      updateReport,
+      deleteReport,
+      restoreDeletedReport,
+      createWasteReport,
+      updateWasteReport,
+      deleteWasteReport,
       updateReportStatus,
     }),
-    [data, ready, persistenceError, recordAttendance, saveReport, updateReportStatus],
+    [
+      data,
+      ready,
+      persistenceError,
+      notifications,
+      toastNotification,
+      dismissToastNotification,
+      markNotificationsRead,
+      registerEmployee,
+      updateEmployee,
+      deleteEmployee,
+      recordAttendance,
+      createManualAttendance,
+      updateAttendanceRecord,
+      deleteAttendanceRecord,
+      saveReport,
+      updateReport,
+      deleteReport,
+      restoreDeletedReport,
+      createWasteReport,
+      updateWasteReport,
+      deleteWasteReport,
+      updateReportStatus,
+    ],
   );
 
   return <OperationsContext.Provider value={value}>{children}</OperationsContext.Provider>;

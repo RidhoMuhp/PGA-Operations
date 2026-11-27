@@ -1,4 +1,3 @@
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import {
   mapAttendanceRow,
@@ -6,58 +5,61 @@ import {
   mapOperationsReportRow,
   mapTerminalRow,
 } from "@/lib/operationsMappers";
+import { query } from "@/lib/postgres/db";
+import type {
+  AttendanceRow,
+  EmployeeRow,
+  OperationsReportRow,
+  TerminalRow,
+} from "@/lib/postgres/database.types";
+import { listWasteReports } from "@/lib/wasteReports";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  const unavailable = getOperationsApiUnavailableResponse();
+export async function GET(request: Request) {
+  const unavailable = getOperationsApiUnavailableResponse(request);
   if (unavailable) return unavailable;
 
   try {
-    const supabase = getSupabaseAdmin();
-    const [employees, terminals, attendance, reports] = await Promise.all([
-      supabase.from("operations_employees").select("*").order("employee_id"),
-      supabase
-        .from("operations_attendance_terminals")
-        .select("*")
-        .eq("is_active", true)
-        .order("id"),
-      supabase
-        .from("operations_attendance_records")
-        .select("*")
-        .order("scanned_at", { ascending: false }),
-      supabase.from("operations_reports").select("*").order("created_at", { ascending: false }),
+    const [employees, terminals, attendance, reports, wasteReports] = await Promise.all([
+      query<EmployeeRow>("select * from public.operations_employees order by employee_id"),
+      query<TerminalRow>(
+        "select * from public.operations_attendance_terminals where is_active = true order by id",
+      ),
+      query<AttendanceRow>(
+        "select * from public.operations_attendance_records order by scanned_at desc",
+      ),
+      query<OperationsReportRow>(
+        "select * from public.operations_reports order by created_at desc",
+      ),
+      listWasteReports(),
     ]);
 
-    const failure = employees.error ?? terminals.error ?? attendance.error ?? reports.error;
-    if (failure) {
-      console.error("Supabase operations read failed", failure.code, failure.message);
+    if (wasteReports.error || !wasteReports.reports) {
+      console.error("PostgreSQL waste report read failed", wasteReports.error);
       return Response.json(
-        { error: "Data operasi gagal dimuat dari Supabase." },
+        { error: "Data laporan barang bekas gagal dimuat dari PostgreSQL." },
         { status: 503, headers: { "Cache-Control": "no-store" } },
       );
     }
 
-    if (!employees.data || !terminals.data || !attendance.data || !reports.data) {
-      console.error("Supabase returned an empty operations query result.");
-      return Response.json(
-        { error: "Respons database operasi tidak lengkap." },
-        { status: 503, headers: { "Cache-Control": "no-store" } },
-      );
-    }
+    const mappedReports = [
+      ...reports.rows.map(mapOperationsReportRow),
+      ...wasteReports.reports,
+    ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
     return Response.json(
       {
-        employees: employees.data.map(mapEmployeeRow),
-        terminals: terminals.data.map(mapTerminalRow),
-        attendance: attendance.data.map(mapAttendanceRow),
-        reports: reports.data.map(mapOperationsReportRow),
+        employees: employees.rows.map(mapEmployeeRow),
+        terminals: terminals.rows.map(mapTerminalRow),
+        attendance: attendance.rows.map(mapAttendanceRow),
+        reports: mappedReports,
       },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
-    console.error("Supabase operations read failed", error);
+    console.error("PostgreSQL operations read failed", error);
     return Response.json(
       { error: "Koneksi ke database operasi gagal." },
       { status: 503, headers: { "Cache-Control": "no-store" } },

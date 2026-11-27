@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
   Bell,
+  ArchiveRestore,
   ClipboardCheck,
   Database,
   FileClock,
   Files,
   LayoutDashboard,
+  LogOut,
   Menu,
   PackageOpen,
   Settings,
@@ -17,6 +19,7 @@ import {
 } from "lucide-react";
 import {
   attendanceTerminals,
+  divisionName,
   divisions,
   productionTypes,
 } from "@/data/mockOperations";
@@ -28,14 +31,34 @@ const navigation = [
   { label: "Approval", href: "/approvals", icon: ClipboardCheck },
   { label: "Riwayat Laporan", href: "/reports/history", icon: FileClock },
   { label: "Master Data", href: "/master-data", icon: Database },
+  { label: "Vault Laporan", href: "/vault", icon: ArchiveRestore },
   { label: "Pengaturan", href: "/settings", icon: Settings },
 ];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [currentDate, setCurrentDate] = useState("");
-  const { persistenceError } = useOperations();
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const {
+    persistenceError,
+    notifications,
+    toastNotification,
+    dismissToastNotification,
+    markNotificationsRead,
+  } = useOperations();
+  const unreadCount = notifications.filter((notification) => !notification.isRead).length;
+
+  async function handleLogout() {
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Sesi gagal ditutup.");
+      router.push("/login");
+    } catch {
+      window.alert("Tidak dapat keluar. Coba muat ulang halaman.");
+    }
+  }
 
   useEffect(() => {
     setCurrentDate(
@@ -48,18 +71,27 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
+  function toggleNotifications() {
+    if (!notificationsOpen) markNotificationsRead();
+    setNotificationsOpen(!notificationsOpen);
+  }
+
   const title = useMemo(() => {
     if (pathname === "/dashboard") return "Dashboard";
     if (pathname === "/reports") return "Semua Laporan";
     if (pathname === "/reports/history") return "Riwayat Laporan";
     if (pathname === "/approvals") return "Approval Laporan";
     if (pathname === "/master-data") return "Master Data";
+    if (pathname === "/vault") return "Vault Laporan";
     if (pathname === "/settings") return "Pengaturan";
     if (pathname.startsWith("/terminals/")) {
       const terminalId = pathname.split("/")[2];
       const terminal = attendanceTerminals.find((item) => item.id === terminalId);
-      return productionTypes.find((type) => type.id === terminal?.productionTypeId)?.name
-        ?? "Terminal Absensi";
+      const productionName = productionTypes.find(
+        (type) => type.id === terminal?.productionTypeId,
+      )?.name;
+      return productionName
+        ?? (terminal ? `Absensi ${divisionName[terminal.divisionId]}` : "Terminal Absensi");
     }
     if (pathname.startsWith("/divisions/production")) {
       const typeId = pathname.split("/")[3];
@@ -75,6 +107,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
     return "PGA Operations System";
   }, [pathname]);
+
+  if (pathname === "/login") return <>{children}</>;
 
   const sidebar = (
     <aside className="flex h-full w-[272px] flex-col bg-[#10233f] text-white">
@@ -115,8 +149,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       <div className="border-t border-white/10 px-5 py-4">
-        <p className="text-xs font-semibold text-slate-300">Mode demonstrasi</p>
-        <p className="mt-1 text-[11px] text-slate-500">Data mock tersimpan di browser</p>
+        <p className="text-xs font-semibold text-slate-300">Akses internal</p>
+        <p className="mt-1 text-[11px] text-slate-500">Sesi login terproteksi</p>
       </div>
     </aside>
   );
@@ -166,19 +200,75 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
           <div className="flex items-center gap-2 sm:gap-4">
-            <button
-              type="button"
-              aria-label="Notifikasi demo"
-              title="Notifikasi demo"
-              className="relative grid h-10 w-10 place-items-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
-            >
-              <Bell size={18} />
-              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white" />
-            </button>
-            <div className="hidden text-right sm:block">
-              <p className="text-sm font-semibold text-slate-800">Administrator Demo</p>
-              <p className="text-[11px] text-slate-500">Profil tampilan</p>
+            <div className="relative">
+              <button
+                type="button"
+                aria-label={`Notifikasi${unreadCount ? `, ${unreadCount} belum dibaca` : ""}`}
+                aria-expanded={notificationsOpen}
+                aria-controls="notification-list"
+                title="Notifikasi"
+                onClick={toggleNotifications}
+                className="relative grid h-10 w-10 place-items-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+              >
+                <Bell size={18} />
+                {unreadCount > 0 && (
+                  <span className="absolute -right-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </span>
+                )}
+              </button>
+              {notificationsOpen && (
+                <section
+                  id="notification-list"
+                  aria-label="Daftar notifikasi"
+                  className="absolute right-0 top-12 z-30 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
+                >
+                  <div className="border-b border-slate-100 px-4 py-3">
+                    <h2 className="text-sm font-bold text-slate-900">Notifikasi</h2>
+                  </div>
+                  {notifications.length === 0 ? (
+                    <p className="px-4 py-6 text-center text-sm text-slate-500">
+                      Belum ada notifikasi.
+                    </p>
+                  ) : (
+                    <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
+                      {notifications.slice(0, 10).map((notification) => (
+                        <li key={notification.id} className="px-4 py-3">
+                          <p className="text-sm font-semibold text-slate-900">
+                            {notification.message}
+                          </p>
+                          <p className="mt-1 truncate text-xs text-slate-600">
+                            {notification.reportName}
+                          </p>
+                          <time
+                            dateTime={notification.createdAt}
+                            className="mt-1 block text-[11px] text-slate-400"
+                          >
+                            {new Intl.DateTimeFormat("id-ID", {
+                              dateStyle: "short",
+                              timeStyle: "short",
+                            }).format(new Date(notification.createdAt))}
+                          </time>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
             </div>
+            <div className="hidden text-right sm:block">
+              <p className="text-sm font-semibold text-slate-800">Akun Bersama</p>
+              <p className="text-[11px] text-slate-500">Sesi login terproteksi</p>
+            </div>
+            <button
+              aria-label="Keluar"
+              className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+              onClick={handleLogout}
+              title="Keluar"
+              type="button"
+            >
+              <LogOut size={18} />
+            </button>
             <div className="grid h-10 w-10 place-items-center rounded-full bg-[#10233f] text-xs font-bold text-white ring-2 ring-emerald-100">
               AD
             </div>
@@ -196,6 +286,33 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
+      {toastNotification && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-[60] flex max-w-[calc(100vw-2.5rem)] items-start gap-3 rounded-xl border border-emerald-200 bg-white px-4 py-3 shadow-xl"
+        >
+          <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700">
+            <Bell size={16} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-slate-900">
+              {toastNotification.message}
+            </p>
+            <p className="mt-0.5 truncate text-xs text-slate-600">
+              {toastNotification.reportName}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Tutup notifikasi"
+            onClick={dismissToastNotification}
+            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

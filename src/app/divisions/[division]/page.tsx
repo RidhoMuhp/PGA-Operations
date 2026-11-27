@@ -18,6 +18,7 @@ const reportLinks: Record<Exclude<DivisionId, "production">, { label: string; sl
     { label: "Pemakaian Benang", slug: "pemakaian-benang", description: "Catatan pemakaian benang per mesin." },
     { label: "Pemakaian Karung", slug: "pemakaian-karung", description: "Riwayat pemakaian karung gudang." },
     { label: "Serah Terima Hasil Produksi", slug: "serah-terima-hasil-produksi", description: "Laporan serah terima hasil produksi." },
+    { label: "Serah Terima Kanji Perbaikan", slug: "perbaikan-kanji", description: "Serah terima kanji perbaikan dari produksi ke gudang barang jadi." },
   ],
   operations: [
     { label: "Plastik/Kardus Bekas", slug: "laporan-plastik-kardus-bekas", description: "Laporan material bekas operasional." },

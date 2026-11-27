@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Activity,
   ArrowUpRight,
@@ -30,14 +31,16 @@ function formatTime(value: string) {
 }
 
 function formatDate(value: string) {
+  const dateOnly = value.slice(0, 10);
   return new Intl.DateTimeFormat("id-ID", {
     day: "numeric",
     month: "short",
-  }).format(new Date(`${value}T00:00:00`));
+  }).format(new Date(`${dateOnly}T00:00:00`));
 }
 
 export default function DashboardPage() {
-  const { data, ready } = useOperations();
+  const router = useRouter();
+  const { data, ready, deleteReport, deleteWasteReport } = useOperations();
   const [selectedReport, setSelectedReport] = useState<OperationsReport | null>(null);
   const today = getLocalDateString();
 
@@ -256,7 +259,7 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-slate-900">Aktivitas Operasional</h3>
-                <p className="mt-0.5 text-xs text-slate-500">Aktivitas terbaru dari Supabase</p>
+                <p className="mt-0.5 text-xs text-slate-500">Aktivitas terbaru dari PostgreSQL</p>
               </div>
               <span className="grid h-9 w-9 place-items-center rounded-xl bg-slate-100 text-slate-600">
                 <Activity size={18} />
@@ -322,7 +325,44 @@ export default function DashboardPage() {
         </section>
       </section>
 
-      <ReportDetail report={selectedReport} onClose={() => setSelectedReport(null)} />
+      <ReportDetail
+        report={selectedReport}
+        onClose={() => setSelectedReport(null)}
+        onEdit={
+          selectedReport &&
+          ["draft", "revision_requested"].includes(selectedReport.status) &&
+          (selectedReport.productionTypeId !== undefined ||
+            [
+              "pemakaian-benang",
+              "pemakaian-karung",
+              "serah-terima-hasil-produksi",
+              "perbaikan-kanji",
+              "laporan-plastik-kardus-bekas",
+            ].includes(selectedReport.reportTypeSlug ?? ""))
+            ? () => {
+                if (!selectedReport) return;
+                const editQuery = `edit=${encodeURIComponent(selectedReport.id)}`;
+                const path = selectedReport.productionTypeId
+                  ? `/divisions/production/${encodeURIComponent(selectedReport.productionTypeId)}/reports`
+                  : `/reports/${encodeURIComponent(selectedReport.reportTypeSlug ?? "")}`;
+                router.push(`${path}?${editQuery}`);
+              }
+            : undefined
+        }
+        onDelete={
+          selectedReport &&
+          ["draft", "revision_requested"].includes(selectedReport.status)
+            ? async () => {
+                if (selectedReport.id.startsWith("legacy-waste-")) {
+                  await deleteWasteReport(selectedReport.id);
+                } else {
+                  await deleteReport(selectedReport.id);
+                }
+                setSelectedReport(null);
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

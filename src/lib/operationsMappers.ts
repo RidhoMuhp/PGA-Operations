@@ -1,4 +1,8 @@
-import type { MachineThreadUsage } from "@/types/threadUsage";
+import {
+  threadColors,
+  type MachineStockUsage,
+  type MachineThreadUsage,
+} from "@/types/threadUsage";
 import type { WasteMaterialItem } from "@/types/wasteMaterial";
 import {
   AttendanceRecord,
@@ -6,13 +10,25 @@ import {
   Employee,
   OperationsReport,
 } from "@/types/operations";
-import type { Json } from "@/types/supabase";
+import { wasteMaterialTypes } from "@/types/wasteMaterial";
+import type { Json } from "@/types/database";
+import {
+  parseKanjiReworkHandover,
+  parseMaizenaProduction,
+  parseProductionHandover,
+  parseProductionMaterialUsage,
+  parseProductionWeighing,
+  parseSaguProduction,
+  parseTapiocaProduction,
+} from "@/lib/operationsValidation";
 import {
   AttendanceRow,
   EmployeeRow,
+  LegacyReportRow,
   OperationsReportRow,
   TerminalRow,
-} from "@/lib/supabase/database.types";
+  WasteMaterialItemRow,
+} from "@/lib/postgres/database.types";
 
 export function mapEmployeeRow(row: EmployeeRow): Employee {
   return {
@@ -27,6 +43,7 @@ export function mapEmployeeRow(row: EmployeeRow): Employee {
 export function mapTerminalRow(row: TerminalRow): AttendanceTerminal {
   return {
     id: row.id,
+    divisionId: row.division_id,
     productionTypeId: row.production_type_id,
     location: row.location,
   };
@@ -39,6 +56,11 @@ export function mapAttendanceRow(row: AttendanceRow): AttendanceRecord {
     divisionId: row.division_id,
     ...(row.production_type_id ? { productionTypeId: row.production_type_id } : {}),
     ...(row.terminal_id ? { terminalId: row.terminal_id } : {}),
+    ...(row.attendance_role ? { attendanceRole: row.attendance_role } : {}),
+    ...(row.attendance_status
+      ? { attendanceStatus: row.attendance_status }
+      : {}),
+    ...(row.notes ? { notes: row.notes } : {}),
     ...(row.session_id ? { sessionId: row.session_id } : {}),
     workDate: row.work_date,
     scannedAt: row.scanned_at,
@@ -57,15 +79,55 @@ function parseMachineUsage(value: Json | undefined): MachineThreadUsage[] | unde
 
   return value.map((item) => {
     if (!isRecord(item)) throw new Error("Baris machineUsage laporan tidak valid.");
-    const { machine, openingStock, added, used, remaining } = item;
+    const { machine, color, openingStock, added, used, remaining } = item;
+    const threadColor = threadColors.find((allowedColor) => allowedColor === color);
     if (
       typeof machine !== "number" ||
+      (color !== undefined && !threadColor) ||
       typeof openingStock !== "number" ||
       typeof added !== "number" ||
       typeof used !== "number" ||
       typeof remaining !== "number"
     ) {
       throw new Error("Kolom machineUsage laporan tidak valid.");
+    }
+    return {
+      machine,
+      ...(threadColor ? { color: threadColor } : {}),
+      openingStock,
+      added,
+      used,
+      remaining,
+    };
+  });
+}
+
+function parseBagUsage(value: Json | undefined): MachineStockUsage[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error("Payload bagUsage laporan tidak valid.");
+
+  return value.map((item) => {
+    if (!isRecord(item)) throw new Error("Baris bagUsage laporan tidak valid.");
+    const { machine, openingStock, added, used, remaining } = item;
+    if (
+      typeof machine !== "number" ||
+      typeof openingStock !== "number" ||
+      typeof added !== "number" ||
+      typeof used !== "number" ||
+      typeof remaining !== "number" ||
+      !Number.isInteger(machine) ||
+      machine < 1 ||
+      machine > 11 ||
+      !Number.isInteger(openingStock) ||
+      openingStock < 0 ||
+      !Number.isInteger(added) ||
+      added < 0 ||
+      !Number.isInteger(used) ||
+      used < 0 ||
+      !Number.isInteger(remaining) ||
+      remaining !== openingStock + added - used
+    ) {
+      throw new Error("Kolom bagUsage laporan tidak valid.");
     }
     return { machine, openingStock, added, used, remaining };
   });
@@ -78,21 +140,63 @@ function parseMaterials(value: Json | undefined): WasteMaterialItem[] | undefine
   return value.map((item) => {
     if (!isRecord(item)) throw new Error("Baris materials laporan tidak valid.");
     const { itemName, weightKg, quantity, quantityUnit } = item;
+    const materialType = wasteMaterialTypes.find((type) => type === itemName);
     if (
-      typeof itemName !== "string" ||
-      typeof weightKg !== "number" ||
+      !materialType ||
+      (weightKg !== undefined && typeof weightKg !== "number") ||
       typeof quantity !== "number" ||
       (quantityUnit !== "kg" && quantityUnit !== "bal")
     ) {
       throw new Error("Kolom materials laporan tidak valid.");
     }
-    return { itemName, weightKg, quantity, quantityUnit };
+    return {
+      itemName: materialType,
+      ...(typeof weightKg === "number" ? { weightKg } : {}),
+      quantity,
+      quantityUnit,
+    };
   });
 }
 
 export function mapOperationsReportRow(row: OperationsReportRow): OperationsReport {
   const payload = isRecord(row.payload) ? row.payload : {};
   const machineUsage = parseMachineUsage(payload.machineUsage);
+  const bagUsage = parseBagUsage(payload.bagUsage);
+  const productionHandover = parseProductionHandover(payload.productionHandover);
+  const kanjiReworkHandover = parseKanjiReworkHandover(payload.kanjiReworkHandover);
+  const maizenaProduction = parseMaizenaProduction(payload.maizenaProduction);
+  const saguProduction = parseSaguProduction(payload.saguProduction);
+  const tapiocaProduction = parseTapiocaProduction(payload.tapiocaProduction);
+  const productionMaterialUsage = parseProductionMaterialUsage(
+    payload.productionMaterialUsage,
+  );
+  const productionWeighing = parseProductionWeighing(
+    payload.productionWeighing,
+  );
+  if (payload.productionHandover !== undefined && !productionHandover) {
+    throw new Error("Payload productionHandover laporan tidak valid.");
+  }
+  if (payload.kanjiReworkHandover !== undefined && !kanjiReworkHandover) {
+    throw new Error("Payload kanjiReworkHandover laporan tidak valid.");
+  }
+  if (payload.maizenaProduction !== undefined && !maizenaProduction) {
+    throw new Error("Payload maizenaProduction laporan tidak valid.");
+  }
+  if (payload.saguProduction !== undefined && !saguProduction) {
+    throw new Error("Payload saguProduction laporan tidak valid.");
+  }
+  if (payload.tapiocaProduction !== undefined && !tapiocaProduction) {
+    throw new Error("Payload tapiocaProduction laporan tidak valid.");
+  }
+  if (
+    payload.productionMaterialUsage !== undefined &&
+    !productionMaterialUsage
+  ) {
+    throw new Error("Payload productionMaterialUsage laporan tidak valid.");
+  }
+  if (payload.productionWeighing !== undefined && !productionWeighing) {
+    throw new Error("Payload productionWeighing laporan tidak valid.");
+  }
   const materials = parseMaterials(payload.materials);
 
   return {
@@ -111,7 +215,49 @@ export function mapOperationsReportRow(row: OperationsReportRow): OperationsRepo
     createdAt: row.created_at,
     ...(row.notes ? { notes: row.notes } : {}),
     ...(machineUsage ? { machineUsage } : {}),
+    ...(bagUsage ? { bagUsage } : {}),
+    ...(productionHandover ? { productionHandover } : {}),
+    ...(kanjiReworkHandover ? { kanjiReworkHandover } : {}),
+    ...(maizenaProduction ? { maizenaProduction } : {}),
+    ...(saguProduction ? { saguProduction } : {}),
+    ...(tapiocaProduction ? { tapiocaProduction } : {}),
+    ...(productionMaterialUsage ? { productionMaterialUsage } : {}),
+    ...(productionWeighing ? { productionWeighing } : {}),
     ...(materials ? { materials } : {}),
+  };
+}
+
+export function mapWasteMaterialItemRow(row: WasteMaterialItemRow): WasteMaterialItem {
+  const itemName = wasteMaterialTypes.find((type) => type === row.item_name);
+  if (!itemName) {
+    throw new Error(`Jenis barang bekas pada detail laporan tidak dikenal: ${row.item_name}`);
+  }
+
+  return {
+    itemName,
+    quantity: row.quantity,
+    quantityUnit: row.quantity_unit,
+    ...(row.weight_kg === null ? {} : { weightKg: row.weight_kg }),
+  };
+}
+
+export function mapLegacyWasteReportRow(
+  row: LegacyReportRow,
+  items: WasteMaterialItemRow[],
+): OperationsReport {
+  return {
+    id: `legacy-waste-${row.id}`,
+    reportNumber: row.report_number,
+    reportName: row.report_name,
+    department: row.department,
+    divisionId: "operations",
+    reportTypeSlug: "laporan-plastik-kardus-bekas",
+    reportDate: row.report_date,
+    submittedBy: row.submitted_by,
+    status: row.status,
+    createdAt: row.created_at,
+    ...(row.notes ? { notes: row.notes } : {}),
+    materials: items.map(mapWasteMaterialItemRow),
   };
 }
 
@@ -120,16 +266,173 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
   if (report.machineUsage) {
     payload.machineUsage = report.machineUsage.map((usage) => ({
       machine: usage.machine,
+      ...(usage.color ? { color: usage.color } : {}),
       openingStock: usage.openingStock,
       added: usage.added,
       used: usage.used,
       remaining: usage.remaining,
     }));
   }
+  if (report.bagUsage) {
+    payload.bagUsage = report.bagUsage.map((usage) => ({
+      machine: usage.machine,
+      openingStock: usage.openingStock,
+      added: usage.added,
+      used: usage.used,
+      remaining: usage.remaining,
+    }));
+  }
+  if (report.productionHandover) {
+    payload.productionHandover = {
+      giver: report.productionHandover.giver,
+      receiver: report.productionHandover.receiver,
+      quantityColumnCount: report.productionHandover.quantityColumnCount,
+      ...(report.productionHandover.recordings
+        ? {
+            recordings: report.productionHandover.recordings.map((recording) => ({
+              time: recording.time,
+              giver: recording.giver,
+              receiver: recording.receiver,
+            })),
+          }
+        : {}),
+      items: report.productionHandover.items.map((item) => ({
+        productType: item.productType,
+        quantities: item.quantities,
+        notes: item.notes,
+      })),
+    };
+  }
+  if (report.maizenaProduction) {
+    payload.maizenaProduction = {
+      operatorName: report.maizenaProduction.operatorName,
+      technicianName: report.maizenaProduction.technicianName,
+      machineCounters: report.maizenaProduction.machineCounters.map((row) => ({
+        machineNumber: row.machineNumber,
+        counter: row.counter,
+      })),
+      productionStaffNames: report.maizenaProduction.productionStaffNames,
+      maizenaRoll: report.maizenaProduction.maizenaRoll,
+      products: report.maizenaProduction.products.map((product) => ({
+        productType: product.productType,
+        kilograms: product.kilograms,
+        dus: product.dus,
+      })),
+      rawMaterials: report.maizenaProduction.rawMaterials.map((material) => ({
+        materialType: material.materialType,
+        kilograms: material.kilograms,
+        sacks: material.sacks,
+      })),
+    };
+  }
+  if (report.saguProduction) {
+    payload.saguProduction = {
+      operatorNames: report.saguProduction.operatorNames,
+      technicianNames: report.saguProduction.technicianNames,
+      machineCounters: report.saguProduction.machineCounters.map((row) => ({
+        machineNumber: row.machineNumber,
+        counter: row.counter,
+      })),
+      productionStaffNames: report.saguProduction.productionStaffNames,
+      rollCounts: report.saguProduction.rollCounts,
+      responsibleName: report.saguProduction.responsibleName,
+      products: report.saguProduction.products.map((product) => ({
+        productType: product.productType,
+        dus: product.dus,
+      })),
+      rawMaterials: report.saguProduction.rawMaterials.map((material) => ({
+        materialType: material.materialType,
+        kilograms: material.kilograms,
+        sacks: material.sacks,
+      })),
+    };
+  }
+  if (report.tapiocaProduction) {
+    payload.tapiocaProduction = {
+      selectedProductTypes: report.tapiocaProduction.selectedProductTypes,
+      operatorNames: report.tapiocaProduction.operatorNames,
+      technicianNames: report.tapiocaProduction.technicianNames,
+      machineCounters: report.tapiocaProduction.machineCounters.map((row) => ({
+        productType: row.productType,
+        machineNumber: row.machineNumber,
+        counter: row.counter,
+      })),
+      staffAssignments: report.tapiocaProduction.staffAssignments.map((row) => ({
+        name: row.name,
+        task: row.task,
+        machineNumber: row.machineNumber,
+        sewingMachineNumber: row.sewingMachineNumber,
+        color: row.color,
+      })),
+      conveyorCounter: report.tapiocaProduction.conveyorCounter,
+      counterDifference: report.tapiocaProduction.counterDifference,
+      plasticRollKilograms: report.tapiocaProduction.plasticRollKilograms,
+      wasteTotals: {
+        rejectSheets: report.tapiocaProduction.wasteTotals.rejectSheets,
+        wastePeKg: report.tapiocaProduction.wasteTotals.wastePeKg,
+        wasteCoverRollKg: report.tapiocaProduction.wasteTotals.wasteCoverRollKg,
+        wasteCardboardRollKg:
+          report.tapiocaProduction.wasteTotals.wasteCardboardRollKg,
+      },
+      wasteRecords: report.tapiocaProduction.wasteRecords.map((row) => ({
+        machineNumber: row.machineNumber,
+        usedLeavesKg: row.usedLeavesKg,
+        peSheets: row.peSheets,
+      })),
+      products: report.tapiocaProduction.products.map((row) => ({
+        productType: row.productType,
+        sacks: row.sacks,
+      })),
+      rawMaterials: report.tapiocaProduction.rawMaterials.map((row) => ({
+        materialType: row.materialType,
+        kilograms: row.kilograms,
+        sacks: row.sacks,
+      })),
+    };
+  }
+  if (report.productionMaterialUsage) {
+    payload.productionMaterialUsage = {
+      materials: report.productionMaterialUsage.materials.map((material) => ({
+        materialType: material.materialType,
+        machines: material.machines.map((machine) => ({
+          machineNumber: machine.machineNumber,
+          openingStock: machine.openingStock,
+          palletQuantities: machine.palletQuantities,
+          used: machine.used,
+          remaining: machine.remaining,
+        })),
+      })),
+    };
+  }
+  if (report.productionWeighing) {
+    payload.productionWeighing = {
+      products: report.productionWeighing.products.map((product) => ({
+        productType: product.productType,
+        palletRecords: product.palletRecords.map((record) => ({
+          palletLabel: record.palletLabel,
+          quantityZak: record.quantityZak,
+        })),
+      })),
+    };
+  }
+  if (report.kanjiReworkHandover) {
+    payload.kanjiReworkHandover = {
+      giver: report.kanjiReworkHandover.giver,
+      receiver: report.kanjiReworkHandover.receiver,
+      receiverConfirmed: report.kanjiReworkHandover.receiverConfirmed,
+      items: report.kanjiReworkHandover.items.map((item) => ({
+        itemName: item.itemName,
+        quantity: item.quantity,
+        quantityUnit: item.quantityUnit,
+        notes: item.notes,
+      })),
+      notes: report.kanjiReworkHandover.notes,
+    };
+  }
   if (report.materials) {
     payload.materials = report.materials.map((material) => ({
       itemName: material.itemName,
-      weightKg: material.weightKg,
+      ...(material.weightKg !== undefined ? { weightKg: material.weightKg } : {}),
       quantity: material.quantity,
       quantityUnit: material.quantityUnit,
     }));

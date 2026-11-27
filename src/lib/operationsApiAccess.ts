@@ -1,6 +1,16 @@
 import "server-only";
 
-export function getOperationsApiUnavailableResponse(): Response | null {
+import { getOperationsAuthenticationRequiredResponse } from "@/lib/operationsAuth";
+
+export function getOperationsApiUnavailableResponse(
+  request: Request,
+): Response | null {
+  if (process.env.NODE_ENV === "production") {
+    const authenticationError =
+      getOperationsAuthenticationRequiredResponse(request);
+    if (authenticationError) return authenticationError;
+  }
+
   const isLocalDevelopment = process.env.NODE_ENV !== "production";
   const isAllowedDeployPreview =
     process.env.OPERATIONS_API_ALLOW_DEPLOY_PREVIEW === "true";

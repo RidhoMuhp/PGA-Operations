@@ -19,9 +19,9 @@ export default function SettingsPage() {
             <Database size={20} />
           </span>
           <div>
-            <h3 className="font-bold text-slate-900">Database Supabase staging</h3>
+            <h3 className="font-bold text-slate-900">Database PostgreSQL</h3>
             <p className="mt-1 text-sm leading-6 text-slate-500">
-              Absensi dan laporan disimpan di database staging. Kunci database hanya digunakan oleh server aplikasi.
+              Absensi dan laporan disimpan di PostgreSQL. Kredensial database hanya digunakan oleh server aplikasi.
             </p>
             <p
               role={persistenceError ? "alert" : "status"}

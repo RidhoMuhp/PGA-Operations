@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Eye, Search } from "lucide-react";
 import ReportDetail from "@/components/reports/ReportDetail";
 import ReportStatusBadge from "@/components/reports/ReportStatusBadge";
@@ -8,13 +9,27 @@ import { useOperations } from "@/components/operations/OperationsProvider";
 import { divisions } from "@/data/mockOperations";
 import { OperationsReport } from "@/types/operations";
 
+const formReportSlugs = [
+  "pemakaian-benang",
+  "pemakaian-karung",
+  "serah-terima-hasil-produksi",
+  "perbaikan-kanji",
+  "laporan-plastik-kardus-bekas",
+];
+
 export default function ReportsIndex({ history = false }: { history?: boolean }) {
-  const { data, ready } = useOperations();
+  const router = useRouter();
+  const { data, ready, deleteReport, deleteWasteReport } = useOperations();
   const [search, setSearch] = useState("");
   const [division, setDivision] = useState("all");
   const [status, setStatus] = useState("all");
   const [date, setDate] = useState("");
   const [selected, setSelected] = useState<OperationsReport | null>(null);
+  const selectedIsEditable =
+    !!selected &&
+    ["draft", "revision_requested"].includes(selected.status) &&
+    (selected.productionTypeId !== undefined ||
+      formReportSlugs.includes(selected.reportTypeSlug ?? ""));
 
   const reports = useMemo(
     () =>
@@ -75,7 +90,7 @@ export default function ReportsIndex({ history = false }: { history?: boolean })
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
           <div>
             <h3 className="font-bold text-slate-900">{history ? "Arsip Laporan" : "Daftar Laporan"}</h3>
-            <p className="mt-1 text-xs text-slate-500">{ready ? `${reports.length} laporan ditemukan` : "Memuat data Supabase..."}</p>
+            <p className="mt-1 text-xs text-slate-500">{ready ? `${reports.length} laporan ditemukan` : "Memuat data..."}</p>
           </div>
         </div>
         <div className="overflow-x-auto">
@@ -95,12 +110,40 @@ export default function ReportsIndex({ history = false }: { history?: boolean })
                 </tr>
               ))}
               {ready && !reports.length && <tr><td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-500">Tidak ada laporan sesuai filter.</td></tr>}
-              {!ready && <tr><td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-500">Memuat data Supabase...</td></tr>}
+              {!ready && <tr><td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-500">Memuat data...</td></tr>}
             </tbody>
           </table>
         </div>
       </section>
-      <ReportDetail report={selected} onClose={() => setSelected(null)} />
+      <ReportDetail
+        report={selected}
+        onClose={() => setSelected(null)}
+        onEdit={
+          selectedIsEditable
+            ? () => {
+                if (!selected) return;
+                const editQuery = `edit=${encodeURIComponent(selected.id)}`;
+                const path = selected.productionTypeId
+                  ? `/divisions/production/${encodeURIComponent(selected.productionTypeId)}/reports`
+                  : `/reports/${encodeURIComponent(selected.reportTypeSlug ?? "")}`;
+                router.push(`${path}?${editQuery}`);
+              }
+            : undefined
+        }
+        onDelete={
+          selected &&
+          ["draft", "revision_requested"].includes(selected.status)
+            ? async () => {
+                if (selected.id.startsWith("legacy-waste-")) {
+                  await deleteWasteReport(selected.id);
+                } else {
+                  await deleteReport(selected.id);
+                }
+                setSelected(null);
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

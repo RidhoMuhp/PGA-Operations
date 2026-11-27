@@ -1,6 +1,7 @@
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import { mapOperationsReportRow, reportPayload } from "@/lib/operationsMappers";
+import { isPostgresErrorCode, query } from "@/lib/postgres/db";
+import type { OperationsReportRow } from "@/lib/postgres/database.types";
 import { parseReportSubmission } from "@/lib/operationsValidation";
 
 export const runtime = "nodejs";
@@ -13,7 +14,7 @@ function reportPrefix(divisionId: string): string {
 }
 
 export async function POST(request: Request) {
-  const unavailable = getOperationsApiUnavailableResponse();
+  const unavailable = getOperationsApiUnavailableResponse(request);
   if (unavailable) return unavailable;
 
   let body: unknown;
@@ -33,32 +34,53 @@ export async function POST(request: Request) {
   const reportNumber = `${reportPrefix(report.divisionId)}-${datePart}-${uniquePart}`;
 
   try {
-    const { data: row, error } = await getSupabaseAdmin()
-      .from("operations_reports")
-      .insert({
-        report_number: reportNumber,
-        report_name: report.reportName,
-        department: report.department,
-        division_id: report.divisionId,
-        report_type_slug: report.reportTypeSlug ?? null,
-        production_type_id: report.productionTypeId ?? null,
-        report_date: report.reportDate,
-        submitted_by: report.submittedBy,
-        status: report.status,
-        notes: report.notes ?? null,
-        payload: reportPayload(report),
-      })
-      .select("*")
-      .single();
-
-    if (error || !row) {
-      if (error) console.error("Supabase report insert failed", error.code, error.message);
+    const { rows } = await query<OperationsReportRow>(
+      `insert into public.operations_reports (
+        report_number, report_name, department, division_id, report_type_slug,
+        production_type_id, report_date, submitted_by, status, notes, payload
+      ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
+      returning *`,
+      [
+        reportNumber,
+        report.reportName,
+        report.department,
+        report.divisionId,
+        report.reportTypeSlug ?? null,
+        report.productionTypeId ?? null,
+        report.reportDate,
+        report.submittedBy,
+        report.status,
+        report.notes ?? null,
+        JSON.stringify(reportPayload(report)),
+      ],
+    );
+    const row = rows[0];
+    if (!row) {
+      console.error("PostgreSQL report insert returned no row.");
       return Response.json({ error: "Laporan gagal disimpan ke database." }, { status: 503 });
     }
 
     return Response.json({ report: mapOperationsReportRow(row) }, { status: 201 });
   } catch (error) {
-    console.error("Supabase report request failed", error);
-    return Response.json({ error: "Koneksi database laporan gagal." }, { status: 503 });
+    console.error("PostgreSQL report insert failed", error);
+    if (
+      isPostgresErrorCode(error, "23505") &&
+      report.reportTypeSlug === "pemakaian-bahan-baku-produksi"
+    ) {
+      return Response.json(
+        { error: "Laporan pemakaian bahan baku untuk tanggal ini sudah ada." },
+        { status: 409 },
+      );
+    }
+    if (
+      isPostgresErrorCode(error, "23505") &&
+      report.reportTypeSlug === "timbangan-hasil-produksi"
+    ) {
+      return Response.json(
+        { error: "Laporan timbangan hasil produksi untuk tanggal ini sudah ada." },
+        { status: 409 },
+      );
+    }
+    return Response.json({ error: "Laporan gagal disimpan ke database." }, { status: 503 });
   }
 }

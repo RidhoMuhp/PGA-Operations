@@ -57,7 +57,7 @@ export default function ApprovalsPage() {
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
           <div>
             <h3 className="font-bold text-slate-900">Laporan untuk Ditinjau</h3>
-            <p className="mt-1 text-xs text-slate-500">{ready ? `${eligible.length} laporan dalam alur review` : "Memuat data Supabase..."}</p>
+            <p className="mt-1 text-xs text-slate-500">{ready ? `${eligible.length} laporan dalam alur review` : "Memuat data..."}</p>
           </div>
           <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-emerald-800"><CheckCircle2 size={18} /></span>
         </div>
@@ -91,7 +91,7 @@ export default function ApprovalsPage() {
                 </tr>
               ))}
               {ready && !eligible.length && <tr><td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-500">Tidak ada laporan dalam antrean approval.</td></tr>}
-              {!ready && <tr><td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-500">Memuat data Supabase...</td></tr>}
+              {!ready && <tr><td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-500">Memuat data...</td></tr>}
             </tbody>
           </table>
         </div>

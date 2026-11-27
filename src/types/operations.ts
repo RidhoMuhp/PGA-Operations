@@ -1,8 +1,16 @@
-import { MachineThreadUsage } from "@/types/threadUsage";
+import { MachineStockUsage, MachineThreadUsage } from "@/types/threadUsage";
 import { WasteMaterialItem } from "@/types/wasteMaterial";
 import { Report } from "@/types/report";
+import { ProductionHandover } from "@/types/productionHandover";
+import { KanjiReworkHandover } from "@/types/kanjiReworkHandover";
+import { MaizenaProduction } from "@/types/maizenaProduction";
+import { SaguProduction } from "@/types/saguProduction";
+import { TapiocaProduction } from "@/types/tapiocaProduction";
+import { ProductionMaterialUsage } from "@/types/productionMaterialUsage";
+import { ProductionWeighing } from "@/types/productionWeighing";
 
 export type DivisionId = "production" | "warehouse" | "operations" | "cleaning";
+export type StaffAttendanceDivision = Extract<DivisionId, "warehouse" | "cleaning">;
 
 export type ProductionTypeId =
   | "sagu"
@@ -12,6 +20,30 @@ export type ProductionTypeId =
   | "tapioka-2kg"
   | "maizena"
   | "maizena-rk";
+
+export function usesAttendanceRole(
+  productionTypeId: ProductionTypeId | null | undefined,
+) {
+  return productionTypeId === "maizena-rk" || productionTypeId === "sagu";
+}
+
+export const attendanceStatusOptions = [
+  { value: "present", label: "Hadir" },
+  { value: "permission", label: "Izin" },
+  { value: "sick", label: "Sakit" },
+  { value: "absent", label: "Alpa" },
+] as const;
+
+export type AttendanceStatus =
+  (typeof attendanceStatusOptions)[number]["value"];
+
+export const attendanceRoleOptions = [
+  { value: "machine_operator", label: "Operator mesin" },
+  { value: "technician", label: "Teknisi" },
+  { value: "production_staff", label: "Staf produksi" },
+] as const;
+
+export type AttendanceRole = (typeof attendanceRoleOptions)[number]["value"];
 
 export interface Employee {
   id: string;
@@ -23,7 +55,8 @@ export interface Employee {
 
 export interface AttendanceTerminal {
   id: string;
-  productionTypeId: ProductionTypeId;
+  divisionId: DivisionId;
+  productionTypeId: ProductionTypeId | null;
   location: string;
 }
 
@@ -33,6 +66,9 @@ export interface AttendanceRecord {
   divisionId: DivisionId;
   productionTypeId?: ProductionTypeId;
   terminalId?: string;
+  attendanceRole?: AttendanceRole;
+  attendanceStatus?: AttendanceStatus;
+  notes?: string;
   sessionId?: string;
   workDate: string;
   scannedAt: string;
@@ -40,11 +76,27 @@ export interface AttendanceRecord {
   reviewedAt?: string;
 }
 
+export interface ManualAttendanceSubmission {
+  employeeId: string;
+  divisionId: StaffAttendanceDivision;
+  workDate: string;
+  attendanceStatus: AttendanceStatus;
+  notes?: string;
+}
+
 export interface OperationsReport extends Report {
   divisionId: DivisionId;
   reportTypeSlug?: string;
   productionTypeId?: ProductionTypeId;
   machineUsage?: MachineThreadUsage[];
+  bagUsage?: MachineStockUsage[];
+  productionHandover?: ProductionHandover;
+  kanjiReworkHandover?: KanjiReworkHandover;
+  maizenaProduction?: MaizenaProduction;
+  saguProduction?: SaguProduction;
+  tapiocaProduction?: TapiocaProduction;
+  productionMaterialUsage?: ProductionMaterialUsage;
+  productionWeighing?: ProductionWeighing;
   materials?: WasteMaterialItem[];
 }
 
@@ -53,6 +105,19 @@ export interface OperationsData {
   terminals: AttendanceTerminal[];
   attendance: AttendanceRecord[];
   reports: OperationsReport[];
+}
+
+export interface DeletedReportVaultEntry {
+  id: string;
+  source: "operations" | "legacy_waste";
+  reportType: string;
+  reportName: string;
+  reportNumber: string;
+  reportDate: string;
+  submittedBy: string;
+  status: Report["status"];
+  deletedAt: string;
+  expiresAt: string;
 }
 
 export type ReportStatusAction = "approve" | "request-revision" | "collect";

@@ -72,9 +72,9 @@ export const productionTypes: ProductionType[] = [
   },
   {
     id: "tapioka-1kg",
-    name: "Produksi Tapioka 1 kg",
-    product: "Tapioka 1 kg",
-    description: "Kegiatan produksi kemasan 1 kg.",
+    name: "Produksi Tepung Tapioka",
+    product: "Tepung Tapioka",
+    description: "Satu laporan harian untuk semua varian kemasan Tapioka.",
     icon: "package",
     tone: "blue",
   },
@@ -120,14 +120,32 @@ export const productionTypes: ProductionType[] = [
   },
 ];
 
+/** Hides obsolete Maizena and Tapioka cards while retaining their IDs for existing records. */
+export const productionCardTypes = productionTypes.filter(
+  (type) =>
+    type.id !== "maizena" &&
+    type.id !== "tapioka-200gr" &&
+    type.id !== "tapioka-500gr" &&
+    type.id !== "tapioka-2kg",
+);
+
+/** Identifies the legacy Tapioka production IDs that share one combined report form. */
+export function isTapiocaProductionTypeId(
+  productionTypeId: string | null | undefined,
+): boolean {
+  return productionTypeId?.startsWith("tapioka-") ?? false;
+}
+
 export const attendanceTerminals: AttendanceTerminal[] = [
-  { id: "TERM-SAGU-01", productionTypeId: "sagu", location: "Area Produksi Sagu" },
-  { id: "TERM-TAPIOKA-1KG-01", productionTypeId: "tapioka-1kg", location: "Area Produksi Tapioka 1 kg" },
-  { id: "TERM-TAPIOKA-200G-01", productionTypeId: "tapioka-200gr", location: "Area Produksi Tapioka 200 gr" },
-  { id: "TERM-TAPIOKA-500G-01", productionTypeId: "tapioka-500gr", location: "Area Produksi Tapioka 500 gr" },
-  { id: "TERM-TAPIOKA-2KG-01", productionTypeId: "tapioka-2kg", location: "Area Produksi Tapioka 2 kg" },
-  { id: "TERM-MAIZENA-01", productionTypeId: "maizena", location: "Area Produksi Maizena" },
-  { id: "TERM-MAIZENA-RK-01", productionTypeId: "maizena-rk", location: "Area Produksi Maizena RK" },
+  { id: "TERM-SAGU-01", divisionId: "production", productionTypeId: "sagu", location: "Area Produksi Sagu" },
+  { id: "TERM-TAPIOKA-1KG-01", divisionId: "production", productionTypeId: "tapioka-1kg", location: "Area Produksi Tapioka 1 kg" },
+  { id: "TERM-TAPIOKA-200G-01", divisionId: "production", productionTypeId: "tapioka-200gr", location: "Area Produksi Tapioka 200 gr" },
+  { id: "TERM-TAPIOKA-500G-01", divisionId: "production", productionTypeId: "tapioka-500gr", location: "Area Produksi Tapioka 500 gr" },
+  { id: "TERM-TAPIOKA-2KG-01", divisionId: "production", productionTypeId: "tapioka-2kg", location: "Area Produksi Tapioka 2 kg" },
+  { id: "TERM-MAIZENA-01", divisionId: "production", productionTypeId: "maizena", location: "Area Produksi Maizena" },
+  { id: "TERM-MAIZENA-RK-01", divisionId: "production", productionTypeId: "maizena-rk", location: "Area Produksi Maizena RK" },
+  { id: "TERM-WAREHOUSE-01", divisionId: "warehouse", productionTypeId: null, location: "Area Gudang" },
+  { id: "TERM-CLEANING-01", divisionId: "cleaning", productionTypeId: null, location: "Area Kebersihan" },
 ];
 
 export function getAttendanceTerminal(terminalId: string): AttendanceTerminal | undefined {

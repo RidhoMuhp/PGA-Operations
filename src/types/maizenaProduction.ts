@@ -1,0 +1,39 @@
+export const maizenaProductTypes = [
+  "Maizena Rumah Kelinci 200 gr",
+  "Maizena Rumah Kelinci 500 gr",
+  "Maizena Rumah Kelinci 1 kg",
+] as const;
+
+export const maizenaRawMaterialTypes = ["Mekar Mas", "Tereos"] as const;
+
+export type MaizenaProductType = (typeof maizenaProductTypes)[number];
+export type MaizenaRawMaterialType = (typeof maizenaRawMaterialTypes)[number];
+
+export interface MaizenaProductionOutput {
+  productType: MaizenaProductType;
+  kilograms: number | null;
+  dus: number | null;
+}
+
+export interface MaizenaRawMaterialUsage {
+  materialType: MaizenaRawMaterialType;
+  kilograms: number | null;
+  sacks: number | null;
+}
+
+export interface MaizenaMachineCounter {
+  machineNumber: number | null;
+  counter: number | null;
+}
+
+export interface MaizenaProduction {
+  operatorName: string;
+  technicianName: string;
+  machineCounters: MaizenaMachineCounter[];
+  productionStaffNames: string[];
+  maizenaRoll: number | null;
+  products: MaizenaProductionOutput[];
+  rawMaterials: MaizenaRawMaterialUsage[];
+  machineCounter?: number | null;
+  productionStaffName?: string;
+}

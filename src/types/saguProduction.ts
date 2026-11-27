@@ -1,0 +1,33 @@
+export const saguProductTypes = [
+  "Sagu Merpati 88",
+  "Sagu Merpati 200 gr",
+  "Sagu Merpati 500 gr",
+  "Sagu Merpati 1 kg",
+] as const;
+
+export const saguRawMaterialTypes = ["Tepung Sagu"] as const;
+
+export type SaguProductType = (typeof saguProductTypes)[number];
+
+export interface SaguMachineCounter {
+  machineNumber: number | null;
+  counter: number | null;
+}
+
+export interface SaguProduction {
+  operatorNames: string[];
+  technicianNames: string[];
+  machineCounters: SaguMachineCounter[];
+  productionStaffNames: string[];
+  rollCounts: number[];
+  responsibleName: string;
+  products: {
+    productType: SaguProductType;
+    dus: number | null;
+  }[];
+  rawMaterials: {
+    materialType: (typeof saguRawMaterialTypes)[number];
+    kilograms: number | null;
+    sacks: number | null;
+  }[];
+}

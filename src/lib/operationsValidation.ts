@@ -1,5 +1,45 @@
+/**
+ * Parses untrusted API bodies and JSONB report payloads into validated domain data.
+ * Parsers return `null` for invalid input and normalize supported legacy shapes.
+ */
 import type { DivisionId, OperationsReport, ProductionTypeId } from "@/types/operations";
 import type { Report } from "@/types/report";
+import {
+  wasteMaterialTypes,
+  type WasteMaterialSubmission,
+} from "@/types/wasteMaterial";
+import { threadColors, type MachineStockUsage } from "@/types/threadUsage";
+import {
+  handoverProductTypes,
+  type ProductionHandover,
+} from "@/types/productionHandover";
+import type { KanjiReworkHandover } from "@/types/kanjiReworkHandover";
+import {
+  maizenaProductTypes,
+  maizenaRawMaterialTypes,
+  type MaizenaProduction,
+} from "@/types/maizenaProduction";
+import {
+  saguProductTypes,
+  saguRawMaterialTypes,
+  type SaguProduction,
+} from "@/types/saguProduction";
+import {
+  tapiocaCounterProductTypes,
+  tapiocaProductTypes,
+  tapiocaRawMaterialTypes,
+  tapiocaStaffTaskOptions,
+  type TapiocaProduction,
+  type TapiocaWasteTotals,
+} from "@/types/tapiocaProduction";
+import {
+  productionMaterialTypes,
+  type ProductionMaterialUsage,
+} from "@/types/productionMaterialUsage";
+import {
+  productionWeighingProductTypes,
+  type ProductionWeighing,
+} from "@/types/productionWeighing";
 
 const divisionIds: DivisionId[] = ["production", "warehouse", "operations", "cleaning"];
 const productionTypeIds: ProductionTypeId[] = [
@@ -19,11 +59,17 @@ const departments: Report["department"][] = [
   "Absensi",
 ];
 
+/** Narrows JSON input to a plain object before its properties are inspected. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isMachineUsage(value: unknown): value is NonNullable<OperationsReport["machineUsage"]> {
+type ProductionMachineCounter = {
+  machineNumber: number | null;
+  counter: number | null;
+};
+
+function isMachineStockUsage(value: unknown): value is MachineStockUsage[] {
   return (
     Array.isArray(value) &&
     value.every(
@@ -41,6 +87,45 @@ function isMachineUsage(value: unknown): value is NonNullable<OperationsReport["
         Number(row.used) >= 0 &&
         Number(row.remaining) === Number(row.openingStock) + Number(row.added) - Number(row.used),
     )
+  );
+}
+
+function isMachineUsage(value: unknown): value is NonNullable<OperationsReport["machineUsage"]> {
+  return (
+    isMachineStockUsage(value) &&
+    value.every(
+      (row) =>
+        isRecord(row) &&
+        (row.color === undefined ||
+          threadColors.some((color) => color === row.color)),
+    )
+  );
+}
+
+function isCompleteThreadUsage(
+  value: unknown,
+): value is NonNullable<OperationsReport["machineUsage"]> {
+  return (
+    isMachineUsage(value) &&
+    value.length === 11 &&
+    value.every(
+      (row, index) => {
+        const hasStock =
+          row.openingStock > 0 || row.added > 0 || row.used > 0;
+        return (
+          row.machine === index + 1 &&
+          (!hasStock || threadColors.some((color) => color === row.color))
+        );
+      },
+    )
+  );
+}
+
+function isCompleteBagUsage(value: unknown): value is MachineStockUsage[] {
+  return (
+    isMachineStockUsage(value) &&
+    value.length === 11 &&
+    value.every((row, index) => row.machine === index + 1)
   );
 }
 
@@ -63,12 +148,1095 @@ function isMaterials(value: unknown): value is NonNullable<OperationsReport["mat
   );
 }
 
+/**
+ * Returns `null` for an omitted amount and `undefined` for invalid input.
+ * The distinction lets draft payloads keep optional values without accepting malformed numbers.
+ */
+function parseNonNegativeAmount(
+  value: unknown,
+  mustBeInteger: boolean,
+): number | null | undefined {
+  if (value === null) return null;
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    value < 0 ||
+    (mustBeInteger && !Number.isSafeInteger(value))
+  ) {
+    return undefined;
+  }
+  return value;
+}
+
+/** Parses a signed finite amount for counter differences. */
+function parseSignedAmount(
+  value: unknown,
+  mustBeInteger: boolean,
+): number | null | undefined {
+  if (value === null) return null;
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    (mustBeInteger && !Number.isSafeInteger(value))
+  ) {
+    return undefined;
+  }
+  return value;
+}
+
+/** Validates the five material matrices, including each machine's pallet balance. */
+export function parseProductionMaterialUsage(
+  value: unknown,
+): ProductionMaterialUsage | null {
+  if (!isRecord(value) || !Array.isArray(value.materials)) return null;
+  if (value.materials.length !== productionMaterialTypes.length) return null;
+
+  const parsedMaterials: ProductionMaterialUsage["materials"] = [];
+  for (const [materialIndex, material] of value.materials.entries()) {
+    if (
+      !isRecord(material) ||
+      material.materialType !== productionMaterialTypes[materialIndex] ||
+      !Array.isArray(material.machines) ||
+      material.machines.length !== 12
+    ) {
+      return null;
+    }
+
+    const parsedMachines: ProductionMaterialUsage["materials"][number]["machines"] =
+      [];
+    for (const [machineIndex, machine] of material.machines.entries()) {
+      if (!isRecord(machine) || machine.machineNumber !== machineIndex + 1) {
+        return null;
+      }
+
+      const openingStock = parseNonNegativeAmount(machine.openingStock, true);
+      const used = parseNonNegativeAmount(machine.used, true);
+      const remaining = parseNonNegativeAmount(machine.remaining, true);
+      if (
+        openingStock === null ||
+        openingStock === undefined ||
+        used === null ||
+        used === undefined ||
+        remaining === null ||
+        remaining === undefined ||
+        !Array.isArray(machine.palletQuantities) ||
+        machine.palletQuantities.length !== 20
+      ) {
+        return null;
+      }
+
+      const palletQuantities: number[] = [];
+      for (const palletQuantity of machine.palletQuantities) {
+        const quantity = parseNonNegativeAmount(palletQuantity, true);
+        if (quantity === null || quantity === undefined) return null;
+        palletQuantities.push(quantity);
+      }
+
+      const availableStock =
+        openingStock + palletQuantities.reduce((total, quantity) => total + quantity, 0);
+      if (
+        !Number.isSafeInteger(availableStock) ||
+        used > availableStock ||
+        remaining !== availableStock - used
+      ) {
+        return null;
+      }
+
+      parsedMachines.push({
+        machineNumber: machineIndex + 1,
+        openingStock,
+        palletQuantities,
+        used,
+        remaining,
+      });
+    }
+
+    parsedMaterials.push({
+      materialType: productionMaterialTypes[materialIndex],
+      machines: parsedMachines,
+    });
+  }
+
+  return { materials: parsedMaterials };
+}
+
+/** Validates the daily weighing entries and unique pallet labels for each product. */
+export function parseProductionWeighing(
+  value: unknown,
+): ProductionWeighing | null {
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.products) ||
+    value.products.length !== productionWeighingProductTypes.length
+  ) {
+    return null;
+  }
+
+  const parsedProducts: ProductionWeighing["products"] = [];
+  for (const [productIndex, product] of value.products.entries()) {
+    if (
+      !isRecord(product) ||
+      product.productType !== productionWeighingProductTypes[productIndex] ||
+      !Array.isArray(product.palletRecords) ||
+      product.palletRecords.length > 200
+    ) {
+      return null;
+    }
+
+    const palletLabels = new Set<string>();
+    const palletRecords: ProductionWeighing["products"][number]["palletRecords"] =
+      [];
+    for (const palletRecord of product.palletRecords) {
+      if (!isRecord(palletRecord)) return null;
+      const palletLabel = palletRecord.palletLabel;
+      const quantityZak = palletRecord.quantityZak;
+      if (
+        typeof palletLabel !== "string" ||
+        !palletLabel.trim() ||
+        palletLabel.trim().length > 80 ||
+        typeof quantityZak !== "number" ||
+        !Number.isSafeInteger(quantityZak) ||
+        quantityZak < 1 ||
+        quantityZak > 9_999_999
+      ) {
+        return null;
+      }
+
+      const normalizedLabel = palletLabel.trim().toLocaleLowerCase();
+      if (palletLabels.has(normalizedLabel)) return null;
+      palletLabels.add(normalizedLabel);
+      palletRecords.push({ palletLabel: palletLabel.trim(), quantityZak });
+    }
+
+    parsedProducts.push({
+      productType: productionWeighingProductTypes[productIndex],
+      palletRecords,
+    });
+  }
+
+  return { products: parsedProducts };
+}
+
+/** Validates M1–M12 readings and rejects repeated machine selections. */
+function parseProductionMachineCounters(
+  value: unknown,
+): ProductionMachineCounter[] | null {
+  if (!Array.isArray(value) || value.length > 12) return null;
+
+  const parsed: ProductionMachineCounter[] = [];
+  for (const row of value) {
+    if (!isRecord(row)) return null;
+    const { machineNumber, counter } = row;
+    if (
+      machineNumber !== null &&
+      (!Number.isSafeInteger(machineNumber) ||
+        Number(machineNumber) < 1 ||
+        Number(machineNumber) > 12)
+    ) {
+      return null;
+    }
+    const parsedCounter = parseNonNegativeAmount(counter, true);
+    if (parsedCounter === undefined) return null;
+    parsed.push({
+      machineNumber: machineNumber === null ? null : Number(machineNumber),
+      counter: parsedCounter,
+    });
+  }
+
+  const selectedMachines = parsed
+    .map((row) => row.machineNumber)
+    .filter((machineNumber): machineNumber is number => machineNumber !== null);
+  return new Set(selectedMachines).size === selectedMachines.length ? parsed : null;
+}
+
+/**
+ * Validates and normalizes Maizena RK report data, including older staff and counter fields.
+ */
+export function parseMaizenaProduction(value: unknown): MaizenaProduction | null {
+  if (!isRecord(value)) return null;
+  const {
+    operatorName,
+    technicianName,
+    machineCounter,
+    machineCounters,
+    productionStaffName,
+    productionStaffNames,
+    maizenaRoll,
+    products,
+    rawMaterials,
+  } = value;
+
+  if (
+    typeof operatorName !== "string" ||
+    operatorName.length > 120 ||
+    typeof technicianName !== "string" ||
+    technicianName.length > 120 ||
+    !Array.isArray(products) ||
+    products.length !== maizenaProductTypes.length ||
+    !Array.isArray(rawMaterials) ||
+    rawMaterials.length !== maizenaRawMaterialTypes.length
+  ) {
+    return null;
+  }
+
+  let parsedMachineCounters: MaizenaProduction["machineCounters"];
+  if (Array.isArray(machineCounters)) {
+    const parsedCounters = parseProductionMachineCounters(machineCounters);
+    if (!parsedCounters) return null;
+    parsedMachineCounters = parsedCounters;
+  } else if ("machineCounter" in value) {
+    const parsedLegacyCounter = parseNonNegativeAmount(machineCounter, true);
+    if (parsedLegacyCounter === undefined) return null;
+    parsedMachineCounters =
+      parsedLegacyCounter === null
+        ? []
+        : [{ machineNumber: null, counter: parsedLegacyCounter }];
+  } else {
+    return null;
+  }
+
+  let parsedProductionStaffNames: string[];
+  if (Array.isArray(productionStaffNames)) {
+    if (
+      !productionStaffNames.every(
+        (name) => typeof name === "string" && name.length <= 120,
+      )
+    ) {
+      return null;
+    }
+    parsedProductionStaffNames = productionStaffNames
+      .map((name) => String(name).trim())
+      .filter(Boolean);
+  } else if (typeof productionStaffName === "string" && productionStaffName.length <= 120) {
+    parsedProductionStaffNames = productionStaffName.trim()
+      ? [productionStaffName.trim()]
+      : [];
+  } else {
+    return null;
+  }
+
+  const parsedMaizenaRoll = parseNonNegativeAmount(maizenaRoll, true);
+  if (parsedMaizenaRoll === undefined) return null;
+
+  const parsedProducts: MaizenaProduction["products"] = [];
+  for (const [index, product] of products.entries()) {
+    if (!isRecord(product) || product.productType !== maizenaProductTypes[index]) {
+      return null;
+    }
+
+    const kilograms = parseNonNegativeAmount(product.kilograms, false);
+    const dus = parseNonNegativeAmount(product.dus, true);
+    if (kilograms === undefined || dus === undefined) return null;
+    parsedProducts.push({
+      productType: maizenaProductTypes[index],
+      kilograms,
+      dus,
+    });
+  }
+
+  const parsedRawMaterials: MaizenaProduction["rawMaterials"] = [];
+  for (const [index, material] of rawMaterials.entries()) {
+    if (
+      !isRecord(material) ||
+      material.materialType !== maizenaRawMaterialTypes[index]
+    ) {
+      return null;
+    }
+
+    const kilograms = parseNonNegativeAmount(material.kilograms, false);
+    const sacks = parseNonNegativeAmount(material.sacks, true);
+    if (kilograms === undefined || sacks === undefined) return null;
+    parsedRawMaterials.push({
+      materialType: maizenaRawMaterialTypes[index],
+      kilograms,
+      sacks,
+    });
+  }
+
+  return {
+    operatorName: operatorName.trim(),
+    technicianName: technicianName.trim(),
+    machineCounters: parsedMachineCounters,
+    productionStaffNames: parsedProductionStaffNames,
+    maizenaRoll: parsedMaizenaRoll,
+    products: parsedProducts,
+    rawMaterials: parsedRawMaterials,
+  };
+}
+
+/**
+ * Validates Sagu report data. Supports up to five roll entries and legacy `rollCount` payloads.
+ */
+export function parseSaguProduction(value: unknown): SaguProduction | null {
+  if (!isRecord(value)) return null;
+  const {
+    operatorNames,
+    technicianNames,
+    machineCounters,
+    productionStaffNames,
+    rollCounts,
+    rollCount,
+    responsibleName,
+    products,
+    rawMaterials,
+  } = value;
+  const parseNames = (names: unknown): string[] | null => {
+    if (
+      !Array.isArray(names) ||
+      !names.every((name) => typeof name === "string" && name.length <= 120)
+    ) {
+      return null;
+    }
+    return names.map((name) => name.trim()).filter(Boolean);
+  };
+  const parsedOperatorNames = parseNames(operatorNames);
+  const parsedTechnicianNames = parseNames(technicianNames);
+  const parsedStaffNames = parseNames(productionStaffNames);
+  const parsedMachineCounters = parseProductionMachineCounters(machineCounters);
+  let parsedRollCounts: number[];
+  if (Array.isArray(rollCounts)) {
+    if (rollCounts.length > 5) return null;
+    const parsedValues = rollCounts.map((count) =>
+      parseNonNegativeAmount(count, true),
+    );
+    parsedRollCounts = parsedValues.filter(
+      (count): count is number => count !== undefined && count !== null,
+    );
+    if (parsedRollCounts.length !== parsedValues.length) {
+      return null;
+    }
+  } else {
+    const parsedLegacyRollCount = parseNonNegativeAmount(rollCount, true);
+    if (parsedLegacyRollCount === undefined) return null;
+    parsedRollCounts =
+      parsedLegacyRollCount === null ? [] : [parsedLegacyRollCount];
+  }
+  const totalRollCount = parsedRollCounts.reduce(
+    (total, count) => total + count,
+    0,
+  );
+  if (!Number.isSafeInteger(totalRollCount)) {
+    return null;
+  }
+
+  if (
+    !parsedOperatorNames ||
+    !parsedTechnicianNames ||
+    !parsedStaffNames ||
+    !parsedMachineCounters ||
+    typeof responsibleName !== "string" ||
+    responsibleName.length > 120 ||
+    !Array.isArray(products) ||
+    products.length !== saguProductTypes.length ||
+    !Array.isArray(rawMaterials) ||
+    rawMaterials.length !== saguRawMaterialTypes.length
+  ) {
+    return null;
+  }
+
+  const parsedProducts: SaguProduction["products"] = [];
+  for (const [index, product] of products.entries()) {
+    if (!isRecord(product) || product.productType !== saguProductTypes[index]) {
+      return null;
+    }
+    const dus = parseNonNegativeAmount(product.dus, true);
+    if (dus === undefined) return null;
+    parsedProducts.push({ productType: saguProductTypes[index], dus });
+  }
+
+  const parsedRawMaterials: SaguProduction["rawMaterials"] = [];
+  for (const [index, material] of rawMaterials.entries()) {
+    if (
+      !isRecord(material) ||
+      material.materialType !== saguRawMaterialTypes[index]
+    ) {
+      return null;
+    }
+    const kilograms = parseNonNegativeAmount(material.kilograms, false);
+    const sacks = parseNonNegativeAmount(material.sacks, true);
+    if (kilograms === undefined || sacks === undefined) return null;
+    parsedRawMaterials.push({
+      materialType: saguRawMaterialTypes[index],
+      kilograms,
+      sacks,
+    });
+  }
+
+  return {
+    operatorNames: parsedOperatorNames,
+    technicianNames: parsedTechnicianNames,
+    machineCounters: parsedMachineCounters,
+    productionStaffNames: parsedStaffNames,
+    rollCounts: parsedRollCounts,
+    responsibleName: responsibleName.trim(),
+    products: parsedProducts,
+    rawMaterials: parsedRawMaterials,
+  };
+}
+
+/** Validates Tapioka production data, including task-specific equipment and waste units. */
+export function parseTapiocaProduction(
+  value: unknown,
+): TapiocaProduction | null {
+  if (!isRecord(value)) return null;
+  const {
+    selectedProductTypes,
+    operatorNames,
+    technicianNames,
+    machineCounters,
+    staffAssignments,
+    conveyorCounter,
+    counterDifference,
+    plasticRollKilograms,
+    wasteTotals,
+    wasteRecords,
+    products,
+    rawMaterials,
+  } = value;
+  const parseNames = (names: unknown): string[] | null => {
+    if (
+      !Array.isArray(names) ||
+      names.length > 100 ||
+      !names.every((name) => typeof name === "string" && name.length <= 120)
+    ) {
+      return null;
+    }
+    return names.map((name) => name.trim()).filter(Boolean);
+  };
+  const parsedOperatorNames = parseNames(operatorNames);
+  const parsedTechnicianNames = parseNames(technicianNames);
+  const parsedSelectedProductTypes: TapiocaProduction["selectedProductTypes"] =
+    selectedProductTypes === undefined
+      ? [...tapiocaProductTypes]
+      : Array.isArray(selectedProductTypes)
+        ? selectedProductTypes.flatMap((productType) => {
+            const allowedType = tapiocaProductTypes.find(
+              (candidate) => candidate === productType,
+            );
+            return allowedType ? [allowedType] : [];
+          })
+        : [];
+  const parsedConveyorCounter = parseNonNegativeAmount(conveyorCounter, true);
+  const parsedCounterDifference = parseSignedAmount(counterDifference, true);
+  const parsedPlasticRollKilograms = parseNonNegativeAmount(
+    plasticRollKilograms,
+    false,
+  );
+
+  if (
+    !parsedOperatorNames ||
+    !parsedTechnicianNames ||
+    parsedSelectedProductTypes.length === 0 ||
+    !Array.isArray(selectedProductTypes) &&
+      selectedProductTypes !== undefined ||
+    (Array.isArray(selectedProductTypes) &&
+      parsedSelectedProductTypes.length !== selectedProductTypes.length) ||
+    new Set(parsedSelectedProductTypes).size !== parsedSelectedProductTypes.length ||
+    parsedConveyorCounter === undefined ||
+    parsedCounterDifference === undefined ||
+    parsedPlasticRollKilograms === undefined ||
+    !Array.isArray(machineCounters) ||
+    machineCounters.length > parsedSelectedProductTypes.length * 12 ||
+    !Array.isArray(staffAssignments) ||
+    staffAssignments.length > 100 ||
+    !Array.isArray(wasteRecords) ||
+    wasteRecords.length > 12 ||
+    !Array.isArray(products) ||
+    products.length !== parsedSelectedProductTypes.length ||
+    !Array.isArray(rawMaterials) ||
+    rawMaterials.length !== tapiocaRawMaterialTypes.length
+  ) {
+    return null;
+  }
+
+  const parsedMachineCounters: TapiocaProduction["machineCounters"] = [];
+  for (const row of machineCounters) {
+    if (!isRecord(row)) return null;
+    const productType = tapiocaCounterProductTypes.find(
+      (allowedType) => allowedType === row.productType,
+    );
+    const machineNumber = row.machineNumber;
+    const counter = parseNonNegativeAmount(row.counter, true);
+    if (
+      !productType ||
+      !parsedSelectedProductTypes.includes(productType) ||
+      (machineNumber !== null &&
+        (!Number.isSafeInteger(machineNumber) ||
+          Number(machineNumber) < 1 ||
+          Number(machineNumber) > 12)) ||
+      counter === undefined
+    ) {
+      return null;
+    }
+    parsedMachineCounters.push({
+      productType,
+      machineNumber:
+        machineNumber === null ? null : Number(machineNumber),
+      counter,
+    });
+  }
+  const counterKeys = parsedMachineCounters
+    .filter((row) => row.machineNumber !== null)
+    .map((row) => `${row.productType}:${row.machineNumber}`);
+  if (new Set(counterKeys).size !== counterKeys.length) return null;
+
+  const parsedStaffAssignments: TapiocaProduction["staffAssignments"] = [];
+  for (const row of staffAssignments) {
+    if (!isRecord(row)) return null;
+    const task = tapiocaStaffTaskOptions.find(
+      (option) => option.value === row.task,
+    )?.value;
+    const machineNumber = row.machineNumber;
+    const sewingMachineNumber = row.sewingMachineNumber;
+    const color = row.color;
+    if (
+      typeof row.name !== "string" ||
+      row.name.length > 120 ||
+      !task ||
+      (machineNumber !== null &&
+        (!Number.isSafeInteger(machineNumber) ||
+          Number(machineNumber) < 1 ||
+          Number(machineNumber) > 12)) ||
+      (sewingMachineNumber !== null &&
+        (!Number.isSafeInteger(sewingMachineNumber) ||
+          Number(sewingMachineNumber) < 1 ||
+          Number(sewingMachineNumber) > 12)) ||
+      (color !== null && (typeof color !== "string" || color.length > 80)) ||
+      (task !== "tumpah" && machineNumber !== null) ||
+      (task !== "packing" &&
+        (sewingMachineNumber !== null || color !== null))
+    ) {
+      return null;
+    }
+    parsedStaffAssignments.push({
+      name: row.name.trim(),
+      task,
+      machineNumber: machineNumber === null ? null : Number(machineNumber),
+      sewingMachineNumber:
+        sewingMachineNumber === null ? null : Number(sewingMachineNumber),
+      color: typeof color === "string" && color.trim() ? color.trim() : null,
+    });
+  }
+
+  const legacyWasteFields = new Set<keyof TapiocaWasteTotals>();
+  const legacyWasteTotals: Record<keyof TapiocaWasteTotals, number> = {
+    rejectSheets: 0,
+    wastePeKg: 0,
+    wasteCoverRollKg: 0,
+    wasteCardboardRollKg: 0,
+  };
+  const parseLegacyWasteAmount = (
+    row: Record<string, unknown>,
+    field: keyof TapiocaWasteTotals,
+    mustBeInteger: boolean,
+  ): number | null | undefined => {
+    if (!(field in row)) return null;
+    const amount = parseNonNegativeAmount(row[field], mustBeInteger);
+    if (amount === undefined) return undefined;
+    if (amount !== null) {
+      legacyWasteFields.add(field);
+    }
+    if (wasteTotals === undefined && amount !== null) {
+      legacyWasteTotals[field] += amount;
+      if (
+        !Number.isFinite(legacyWasteTotals[field]) ||
+        (field === "rejectSheets" &&
+          !Number.isSafeInteger(legacyWasteTotals[field]))
+      ) {
+        return undefined;
+      }
+    }
+    return amount;
+  };
+
+  const parsedWasteRecords: TapiocaProduction["wasteRecords"] = [];
+  for (const row of wasteRecords) {
+    if (!isRecord(row)) return null;
+    const machineNumber = row.machineNumber;
+    const usedLeavesKg = parseNonNegativeAmount(row.usedLeavesKg, false);
+    const peSheets = parseNonNegativeAmount(row.peSheets, true);
+    const legacyRejectSheets = parseLegacyWasteAmount(
+      row,
+      "rejectSheets",
+      true,
+    );
+    const legacyWastePeKg = parseLegacyWasteAmount(row, "wastePeKg", false);
+    const legacyWasteCoverRollKg = parseLegacyWasteAmount(
+      row,
+      "wasteCoverRollKg",
+      false,
+    );
+    const legacyWasteCardboardRollKg = parseLegacyWasteAmount(
+      row,
+      "wasteCardboardRollKg",
+      false,
+    );
+    if (
+      (machineNumber !== null &&
+        (!Number.isSafeInteger(machineNumber) ||
+          Number(machineNumber) < 1 ||
+          Number(machineNumber) > 12)) ||
+      usedLeavesKg === undefined ||
+      peSheets === undefined ||
+      legacyRejectSheets === undefined ||
+      legacyWastePeKg === undefined ||
+      legacyWasteCoverRollKg === undefined ||
+      legacyWasteCardboardRollKg === undefined
+    ) {
+      return null;
+    }
+    parsedWasteRecords.push({
+      machineNumber: machineNumber === null ? null : Number(machineNumber),
+      usedLeavesKg,
+      peSheets,
+    });
+  }
+  const selectedWasteMachines = parsedWasteRecords
+    .map((row) => row.machineNumber)
+    .filter((machineNumber): machineNumber is number => machineNumber !== null);
+  if (new Set(selectedWasteMachines).size !== selectedWasteMachines.length) {
+    return null;
+  }
+
+  let parsedWasteTotals: TapiocaWasteTotals;
+  if (wasteTotals === undefined) {
+    parsedWasteTotals = {
+      rejectSheets: legacyWasteFields.has("rejectSheets")
+        ? legacyWasteTotals.rejectSheets
+        : null,
+      wastePeKg: legacyWasteFields.has("wastePeKg")
+        ? legacyWasteTotals.wastePeKg
+        : null,
+      wasteCoverRollKg: legacyWasteFields.has("wasteCoverRollKg")
+        ? legacyWasteTotals.wasteCoverRollKg
+        : null,
+      wasteCardboardRollKg: legacyWasteFields.has("wasteCardboardRollKg")
+        ? legacyWasteTotals.wasteCardboardRollKg
+        : null,
+    };
+  } else {
+    if (!isRecord(wasteTotals)) return null;
+    const rejectSheets = parseNonNegativeAmount(wasteTotals.rejectSheets, true);
+    const wastePeKg = parseNonNegativeAmount(wasteTotals.wastePeKg, false);
+    const wasteCoverRollKg = parseNonNegativeAmount(
+      wasteTotals.wasteCoverRollKg,
+      false,
+    );
+    const wasteCardboardRollKg = parseNonNegativeAmount(
+      wasteTotals.wasteCardboardRollKg,
+      false,
+    );
+    if (
+      rejectSheets === undefined ||
+      wastePeKg === undefined ||
+      wasteCoverRollKg === undefined ||
+      wasteCardboardRollKg === undefined
+    ) {
+      return null;
+    }
+    parsedWasteTotals = {
+      rejectSheets,
+      wastePeKg,
+      wasteCoverRollKg,
+      wasteCardboardRollKg,
+    };
+  }
+
+  const parsedProducts: TapiocaProduction["products"] = [];
+  for (const [index, product] of products.entries()) {
+    const productType = parsedSelectedProductTypes[index];
+    if (!isRecord(product) || product.productType !== productType) {
+      return null;
+    }
+    const sacks = parseNonNegativeAmount(product.sacks, true);
+    if (sacks === undefined) return null;
+    parsedProducts.push({ productType, sacks });
+  }
+
+  const parsedRawMaterials: TapiocaProduction["rawMaterials"] = [];
+  for (const [index, material] of rawMaterials.entries()) {
+    if (
+      !isRecord(material) ||
+      material.materialType !== tapiocaRawMaterialTypes[index]
+    ) {
+      return null;
+    }
+    const kilograms = parseNonNegativeAmount(material.kilograms, false);
+    const sacks = parseNonNegativeAmount(material.sacks, true);
+    if (kilograms === undefined || sacks === undefined) return null;
+    parsedRawMaterials.push({
+      materialType: tapiocaRawMaterialTypes[index],
+      kilograms,
+      sacks,
+    });
+  }
+
+  return {
+    selectedProductTypes: parsedSelectedProductTypes,
+    operatorNames: parsedOperatorNames,
+    technicianNames: parsedTechnicianNames,
+    machineCounters: parsedMachineCounters,
+    staffAssignments: parsedStaffAssignments,
+    conveyorCounter: parsedConveyorCounter,
+    counterDifference: parsedCounterDifference,
+    plasticRollKilograms: parsedPlasticRollKilograms,
+    wasteTotals: parsedWasteTotals,
+    wasteRecords: parsedWasteRecords,
+    products: parsedProducts,
+    rawMaterials: parsedRawMaterials,
+  };
+}
+
+function isCompleteMaizenaProduction(
+  value: MaizenaProduction | null,
+): value is MaizenaProduction {
+  return Boolean(
+    value &&
+      value.operatorName &&
+      value.technicianName &&
+      value.machineCounters.length > 0 &&
+      value.machineCounters.every(
+        (row) => row.machineNumber !== null && row.counter !== null,
+      ) &&
+      value.productionStaffNames.length > 0 &&
+      value.maizenaRoll !== null &&
+      value.products.some(
+        (product) =>
+          (product.kilograms ?? 0) > 0 || (product.dus ?? 0) > 0,
+      ) &&
+      value.rawMaterials.some(
+        (material) =>
+          (material.kilograms ?? 0) > 0 || (material.sacks ?? 0) > 0,
+      ),
+  );
+}
+
+function isCompleteSaguProduction(
+  value: SaguProduction | null,
+): value is SaguProduction {
+  return Boolean(
+    value &&
+      value.operatorNames.length > 0 &&
+      value.technicianNames.length > 0 &&
+      value.machineCounters.length > 0 &&
+      value.machineCounters.every(
+        (row) => row.machineNumber !== null && row.counter !== null,
+      ) &&
+      value.productionStaffNames.length > 0 &&
+      value.rollCounts.length > 0 &&
+      value.responsibleName &&
+      value.products.some((product) => (product.dus ?? 0) > 0) &&
+      value.rawMaterials.some(
+        (material) =>
+          (material.kilograms ?? 0) > 0 || (material.sacks ?? 0) > 0,
+      ),
+  );
+}
+
+function isCompleteTapiocaProduction(
+  value: TapiocaProduction | null,
+): value is TapiocaProduction {
+  return Boolean(
+    value &&
+      value.operatorNames.length > 0 &&
+      value.technicianNames.length > 0 &&
+      value.machineCounters.length > 0 &&
+      value.machineCounters.every(
+        (row) => row.machineNumber !== null && row.counter !== null,
+      ) &&
+      value.staffAssignments.length > 0 &&
+      value.staffAssignments.every(
+        (row) =>
+          row.name &&
+          (row.task !== "packing" ||
+            (row.sewingMachineNumber !== null && row.color)) &&
+          (row.task !== "tumpah" || row.machineNumber !== null),
+      ) &&
+      value.conveyorCounter !== null &&
+      value.counterDifference !== null &&
+      value.plasticRollKilograms !== null &&
+      value.wasteRecords.every((row) => {
+        const hasWaste = [row.usedLeavesKg, row.peSheets].some(
+          (amount) => amount !== null,
+        );
+        return !hasWaste || row.machineNumber !== null;
+      }) &&
+      value.products.some((product) => (product.sacks ?? 0) > 0) &&
+      value.rawMaterials.some(
+        (material) =>
+          (material.kilograms ?? 0) > 0 || (material.sacks ?? 0) > 0,
+      ),
+  );
+}
+
+/** Accepts only real calendar dates formatted as `YYYY-MM-DD`. */
 export function isValidDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00.000Z`);
   return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+/**
+ * Validates production handover entries and normalizes the legacy rejected-goods label.
+ * Recording metadata remains optional for older payloads.
+ */
+export function parseProductionHandover(value: unknown): ProductionHandover | null {
+  if (!isRecord(value)) return null;
+
+  const { giver, receiver, quantityColumnCount, items, recordings } = value;
+  if (
+    typeof giver !== "string" ||
+    !giver.trim() ||
+    typeof receiver !== "string" ||
+    !receiver.trim() ||
+    !Number.isInteger(quantityColumnCount) ||
+    Number(quantityColumnCount) < 1 ||
+    !Array.isArray(items) ||
+    items.length !== handoverProductTypes.length
+  ) {
+    return null;
+  }
+
+  const itemsByType = new Map<
+    ProductionHandover["items"][number]["productType"],
+    ProductionHandover["items"][number]
+  >();
+  let hasQuantity = false;
+  for (const item of items) {
+    if (!isRecord(item)) return null;
+    const rawProductType = item.productType;
+    const productType =
+      rawProductType === "Barang hasil jelek"
+        ? "Jelek / Tertolak"
+        : rawProductType;
+    const { quantities, notes } = item;
+    if (
+      typeof productType !== "string" ||
+      !handoverProductTypes.includes(
+        productType as (typeof handoverProductTypes)[number],
+      ) ||
+      itemsByType.has(productType as ProductionHandover["items"][number]["productType"]) ||
+      !Array.isArray(quantities) ||
+      quantities.length !== quantityColumnCount ||
+      typeof notes !== "string" ||
+      notes.length > 2000
+    ) {
+      return null;
+    }
+
+    const parsedQuantities: (number | null)[] = [];
+    for (const quantity of quantities) {
+      if (quantity === null) {
+        parsedQuantities.push(null);
+        continue;
+      }
+      if (
+        typeof quantity !== "number" ||
+        !Number.isSafeInteger(quantity) ||
+        quantity < 0
+      ) {
+        return null;
+      }
+      if (quantity > 0) hasQuantity = true;
+      parsedQuantities.push(quantity);
+    }
+
+    itemsByType.set(productType as ProductionHandover["items"][number]["productType"], {
+      productType: productType as ProductionHandover["items"][number]["productType"],
+      quantities: parsedQuantities,
+      notes: notes.trim(),
+    });
+  }
+
+  if (!hasQuantity || itemsByType.size !== handoverProductTypes.length) return null;
+
+  const parsedItems = handoverProductTypes.map((productType) =>
+    itemsByType.get(productType)!,
+  );
+  let parsedRecordings: ProductionHandover["recordings"];
+  if (recordings !== undefined) {
+    if (!Array.isArray(recordings) || recordings.length !== quantityColumnCount) {
+      return null;
+    }
+
+    parsedRecordings = [];
+    for (const [index, recording] of recordings.entries()) {
+      if (!isRecord(recording)) return null;
+      const { time, giver: recordingGiver, receiver: recordingReceiver } = recording;
+      if (
+        typeof time !== "string" ||
+        typeof recordingGiver !== "string" ||
+        typeof recordingReceiver !== "string" ||
+        time.length > 5 ||
+        recordingGiver.length > 120 ||
+        recordingReceiver.length > 120
+      ) {
+        return null;
+      }
+
+      const normalizedTime = time.trim();
+      const normalizedGiver = recordingGiver.trim();
+      const normalizedReceiver = recordingReceiver.trim();
+      const recordingHasQuantity = parsedItems.some(
+        (item) => (item.quantities[index] ?? 0) > 0,
+      );
+      const recordingHasMetadata =
+        normalizedTime !== "" ||
+        normalizedGiver !== "" ||
+        normalizedReceiver !== "";
+      const recordingIsComplete =
+        /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(normalizedTime) &&
+        normalizedGiver !== "" &&
+        normalizedReceiver !== "";
+
+      if (
+        (recordingHasQuantity && !recordingIsComplete) ||
+        (recordingHasMetadata && !recordingIsComplete)
+      ) {
+        return null;
+      }
+
+      parsedRecordings.push({
+        time: normalizedTime,
+        giver: normalizedGiver,
+        receiver: normalizedReceiver,
+      });
+    }
+  }
+
+  return {
+    giver: giver.trim(),
+    receiver: receiver.trim(),
+    quantityColumnCount: Number(quantityColumnCount),
+    items: parsedItems,
+    ...(parsedRecordings ? { recordings: parsedRecordings } : {}),
+  };
+}
+
+/** Validates the giver, receiver, confirmation state, item quantities, and notes. */
+export function parseKanjiReworkHandover(value: unknown): KanjiReworkHandover | null {
+  if (!isRecord(value)) return null;
+
+  const { giver, receiver, receiverConfirmed, items, notes } = value;
+  if (
+    typeof giver !== "string" ||
+    !giver.trim() ||
+    giver.length > 120 ||
+    typeof receiver !== "string" ||
+    !receiver.trim() ||
+    receiver.length > 120 ||
+    typeof receiverConfirmed !== "boolean" ||
+    !Array.isArray(items) ||
+    items.length < 1 ||
+    items.length > 50 ||
+    typeof notes !== "string" ||
+    notes.length > 2000
+  ) {
+    return null;
+  }
+
+  const parsedItems: KanjiReworkHandover["items"] = [];
+  for (const item of items) {
+    if (!isRecord(item)) return null;
+    const { itemName, quantity, quantityUnit, notes: itemNotes } = item;
+    if (
+      typeof itemName !== "string" ||
+      !itemName.trim() ||
+      itemName.length > 100 ||
+      typeof quantity !== "number" ||
+      !Number.isFinite(quantity) ||
+      quantity <= 0 ||
+      quantity > 9_999_999_999.99 ||
+      Number(quantity.toFixed(2)) !== quantity ||
+      typeof quantityUnit !== "string" ||
+      !quantityUnit.trim() ||
+      quantityUnit.length > 30 ||
+      typeof itemNotes !== "string" ||
+      itemNotes.length > 2000
+    ) {
+      return null;
+    }
+    parsedItems.push({
+      itemName: itemName.trim(),
+      quantity,
+      quantityUnit: quantityUnit.trim(),
+      notes: itemNotes.trim(),
+    });
+  }
+
+  return {
+    giver: giver.trim(),
+    receiver: receiver.trim(),
+    receiverConfirmed,
+    items: parsedItems,
+    notes: notes.trim(),
+  };
+}
+
+/** Validates a waste-material form submission before the atomic database operation. */
+export function parseWasteMaterialSubmission(
+  value: unknown,
+): WasteMaterialSubmission | null {
+  if (!isRecord(value)) return null;
+
+  const { reportDate, submittedBy, department, status, notes, materials } = value;
+  const validDepartments = ["Produksi", "Gudang", "Operasional"];
+
+  if (
+    !isValidDate(reportDate) ||
+    (submittedBy !== undefined &&
+      (typeof submittedBy !== "string" || !submittedBy.trim())) ||
+    typeof department !== "string" ||
+    !validDepartments.includes(department) ||
+    (status !== "draft" && status !== "submitted") ||
+    (notes !== undefined && (typeof notes !== "string" || notes.length > 2000)) ||
+    !Array.isArray(materials) ||
+    materials.length === 0 ||
+    materials.length > wasteMaterialTypes.length
+  ) {
+    return null;
+  }
+
+  const itemNames = new Set<string>();
+  const parsedMaterials: WasteMaterialSubmission["materials"] = [];
+
+  for (const item of materials) {
+    if (!isRecord(item)) return null;
+    const { itemName, quantity, quantityUnit } = item;
+    const materialType = wasteMaterialTypes.find((type) => type === itemName);
+
+    if (
+      typeof itemName !== "string" ||
+      !materialType ||
+      itemNames.has(itemName) ||
+      typeof quantity !== "number" ||
+      !Number.isFinite(quantity) ||
+      quantity <= 0 ||
+      quantity > 9_999_999_999.99 ||
+      Number(quantity.toFixed(2)) !== quantity ||
+      (quantityUnit !== "kg" && quantityUnit !== "bal")
+    ) {
+      return null;
+    }
+
+    itemNames.add(itemName);
+    parsedMaterials.push({ itemName: materialType, quantity, quantityUnit });
+  }
+
+  return {
+    reportDate,
+    ...(typeof submittedBy === "string" ? { submittedBy: submittedBy.trim() } : {}),
+    department: department as WasteMaterialSubmission["department"],
+    status,
+    notes: typeof notes === "string" ? notes.trim() : "",
+    materials: parsedMaterials,
+  };
+}
+
+/**
+ * Validates the report envelope and its type-specific payload.
+ * Submitted production reports must include all required production data.
+ */
 export function parseReportSubmission(
   value: unknown,
 ): Omit<OperationsReport, "id" | "reportNumber" | "createdAt"> | null {
@@ -84,8 +1252,44 @@ export function parseReportSubmission(
     status,
     notes,
     machineUsage,
+    bagUsage,
+    productionHandover,
+    kanjiReworkHandover,
+    maizenaProduction,
+    saguProduction,
+    tapiocaProduction,
+    productionMaterialUsage,
+    productionWeighing,
     materials,
   } = value;
+  const parsedProductionHandover =
+    productionHandover === undefined
+      ? undefined
+      : parseProductionHandover(productionHandover);
+  const parsedKanjiReworkHandover =
+    kanjiReworkHandover === undefined
+      ? undefined
+      : parseKanjiReworkHandover(kanjiReworkHandover);
+  const parsedMaizenaProduction =
+    maizenaProduction === undefined
+      ? undefined
+      : parseMaizenaProduction(maizenaProduction);
+  const parsedSaguProduction =
+    saguProduction === undefined
+      ? undefined
+      : parseSaguProduction(saguProduction);
+  const parsedTapiocaProduction =
+    tapiocaProduction === undefined
+      ? undefined
+      : parseTapiocaProduction(tapiocaProduction);
+  const parsedProductionMaterialUsage =
+    productionMaterialUsage === undefined
+      ? undefined
+      : parseProductionMaterialUsage(productionMaterialUsage);
+  const parsedProductionWeighing =
+    productionWeighing === undefined
+      ? undefined
+      : parseProductionWeighing(productionWeighing);
 
   if (
     typeof reportName !== "string" ||
@@ -102,8 +1306,54 @@ export function parseReportSubmission(
     (productionTypeId !== undefined &&
       (typeof productionTypeId !== "string" ||
         !productionTypeIds.includes(productionTypeId as ProductionTypeId))) ||
+    (reportTypeSlug === "pemakaian-benang" && !isCompleteThreadUsage(machineUsage)) ||
+    (reportTypeSlug === "pemakaian-karung" && !isCompleteBagUsage(bagUsage)) ||
+    (reportTypeSlug === "pemakaian-bahan-baku-produksi" &&
+      (divisionId !== "production" ||
+        department !== "Produksi" ||
+        !parsedProductionMaterialUsage)) ||
+    (reportTypeSlug === "timbangan-hasil-produksi" &&
+      (divisionId !== "production" ||
+        department !== "Produksi" ||
+        !parsedProductionWeighing ||
+        (status === "submitted" &&
+          !parsedProductionWeighing.products.some(
+            (product) => product.palletRecords.length > 0,
+          )))) ||
+    (reportTypeSlug === "serah-terima-hasil-produksi" &&
+      !parsedProductionHandover) ||
+    (reportTypeSlug === "perbaikan-kanji" &&
+      (!parsedKanjiReworkHandover ||
+        (status === "submitted" && !parsedKanjiReworkHandover.receiverConfirmed))) ||
+    (productionTypeId === "maizena-rk" &&
+      status === "submitted" &&
+      !isCompleteMaizenaProduction(parsedMaizenaProduction ?? null)) ||
+    (productionTypeId === "sagu" &&
+      status === "submitted" &&
+      !isCompleteSaguProduction(parsedSaguProduction ?? null)) ||
+    (typeof productionTypeId === "string" &&
+      productionTypeId.startsWith("tapioka-") &&
+      status === "submitted" &&
+      !isCompleteTapiocaProduction(parsedTapiocaProduction ?? null)) ||
+    (productionHandover !== undefined && !parsedProductionHandover) ||
+    (kanjiReworkHandover !== undefined && !parsedKanjiReworkHandover) ||
+    (maizenaProduction !== undefined && !parsedMaizenaProduction) ||
+    (maizenaProduction !== undefined && productionTypeId !== "maizena-rk") ||
+    (saguProduction !== undefined && !parsedSaguProduction) ||
+    (saguProduction !== undefined && productionTypeId !== "sagu") ||
+    (tapiocaProduction !== undefined && !parsedTapiocaProduction) ||
+    (tapiocaProduction !== undefined &&
+      (typeof productionTypeId !== "string" ||
+        !productionTypeId.startsWith("tapioka-"))) ||
+    (productionMaterialUsage !== undefined &&
+      (!parsedProductionMaterialUsage ||
+        reportTypeSlug !== "pemakaian-bahan-baku-produksi")) ||
+    (productionWeighing !== undefined &&
+      (!parsedProductionWeighing ||
+        reportTypeSlug !== "timbangan-hasil-produksi")) ||
     (notes !== undefined && typeof notes !== "string") ||
     (machineUsage !== undefined && !isMachineUsage(machineUsage)) ||
+    (bagUsage !== undefined && !isMachineStockUsage(bagUsage)) ||
     (materials !== undefined && !isMaterials(materials))
   ) {
     return null;
@@ -122,6 +1372,26 @@ export function parseReportSubmission(
     status,
     ...(typeof notes === "string" && notes.trim() ? { notes: notes.trim() } : {}),
     ...(Array.isArray(machineUsage) ? { machineUsage } : {}),
+    ...(Array.isArray(bagUsage) ? { bagUsage } : {}),
+    ...(parsedProductionHandover
+      ? { productionHandover: parsedProductionHandover }
+      : {}),
+    ...(parsedKanjiReworkHandover
+      ? { kanjiReworkHandover: parsedKanjiReworkHandover }
+      : {}),
+    ...(parsedMaizenaProduction
+      ? { maizenaProduction: parsedMaizenaProduction }
+      : {}),
+    ...(parsedSaguProduction ? { saguProduction: parsedSaguProduction } : {}),
+    ...(parsedTapiocaProduction
+      ? { tapiocaProduction: parsedTapiocaProduction }
+      : {}),
+    ...(parsedProductionMaterialUsage
+      ? { productionMaterialUsage: parsedProductionMaterialUsage }
+      : {}),
+    ...(parsedProductionWeighing
+      ? { productionWeighing: parsedProductionWeighing }
+      : {}),
     ...(Array.isArray(materials) ? { materials } : {}),
   };
 }
