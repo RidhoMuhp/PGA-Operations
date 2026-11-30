@@ -11,6 +11,16 @@ import {
   type WasteMaterialType,
   type WasteMaterialUnit,
 } from "@/types/wasteMaterial";
+import {
+  Alert,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  controlBaseClass,
+  controlCompactClass,
+  FieldLabel,
+} from "@/components/ui";
 
 type MaterialRow = {
   itemName: WasteMaterialType;
@@ -34,7 +44,9 @@ function makeRows(report?: OperationsReport): MaterialRow[] {
 }
 
 function formatQuantity(value: number): string {
-  return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(value);
+  return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(
+    value,
+  );
 }
 
 export default function WasteMaterialForm({
@@ -47,10 +59,17 @@ export default function WasteMaterialForm({
   initialReport?: OperationsReport;
 }) {
   const { data } = useOperations();
-  const [rows, setRows] = useState<MaterialRow[]>(() => makeRows(initialReport));
-  const [reportDate, setReportDate] = useState(initialReport?.reportDate ?? getLocalDateString());
+  const [rows, setRows] = useState<MaterialRow[]>(() =>
+    makeRows(initialReport),
+  );
+  const [reportDate, setReportDate] = useState(
+    initialReport?.reportDate ?? getLocalDateString(),
+  );
   const [submittedBy, setSubmittedBy] = useState(
-    () => data.employees.find((employee) => employee.name === initialReport?.submittedBy)?.id ?? "",
+    () =>
+      data.employees.find(
+        (employee) => employee.name === initialReport?.submittedBy,
+      )?.id ?? "",
   );
   const [department, setDepartment] = useState<Department>(
     () =>
@@ -91,7 +110,10 @@ export default function WasteMaterialForm({
   }, [dirty]);
 
   const cancel = () => {
-    if (dirty && !window.confirm("Perubahan belum disimpan. Batalkan dan tinggalkan form?")) {
+    if (
+      dirty &&
+      !window.confirm("Perubahan belum disimpan. Batalkan dan tinggalkan form?")
+    ) {
       return;
     }
     onCancel();
@@ -102,10 +124,13 @@ export default function WasteMaterialForm({
     setRows(makeRows(initialReport));
     setReportDate(initialReport?.reportDate ?? getLocalDateString());
     setSubmittedBy(
-      data.employees.find((employee) => employee.name === initialReport?.submittedBy)?.id ?? "",
+      data.employees.find(
+        (employee) => employee.name === initialReport?.submittedBy,
+      )?.id ?? "",
     );
     setDepartment(
-      departments.find((value) => value === initialReport?.department) ?? "Operasional",
+      departments.find((value) => value === initialReport?.department) ??
+        "Operasional",
     );
     setNotes(initialReport?.notes ?? "");
     setErrors([]);
@@ -114,7 +139,9 @@ export default function WasteMaterialForm({
 
   const updateRow = (index: number, patch: Partial<MaterialRow>) => {
     setRows((current) =>
-      current.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row)),
+      current.map((row, rowIndex) =>
+        rowIndex === index ? { ...row, ...patch } : row,
+      ),
     );
     setDirty(true);
   };
@@ -122,14 +149,17 @@ export default function WasteMaterialForm({
   const submit = async (status: Status) => {
     const nextErrors: string[] = [];
     if (!reportDate) nextErrors.push("Tanggal laporan wajib diisi.");
-    if (!initialReport && !submittedBy) nextErrors.push("Petugas penginput wajib dipilih.");
+    if (!initialReport && !submittedBy)
+      nextErrors.push("Petugas penginput wajib dipilih.");
 
     const materials: WasteMaterialSubmission["materials"] = [];
     for (const row of rows) {
       if (!row.quantity.trim()) continue;
       const quantity = Number(row.quantity);
       if (!Number.isFinite(quantity) || quantity < 0) {
-        nextErrors.push(`${row.itemName}: jumlah harus berupa angka nol atau lebih.`);
+        nextErrors.push(
+          `${row.itemName}: jumlah harus berupa angka nol atau lebih.`,
+        );
         continue;
       }
       if (quantity === 0) continue;
@@ -137,7 +167,9 @@ export default function WasteMaterialForm({
         quantity > 9_999_999_999.99 ||
         Number(quantity.toFixed(2)) !== quantity
       ) {
-        nextErrors.push(`${row.itemName}: masukkan maksimal dua angka desimal.`);
+        nextErrors.push(
+          `${row.itemName}: masukkan maksimal dua angka desimal.`,
+        );
         continue;
       }
       materials.push({
@@ -148,7 +180,9 @@ export default function WasteMaterialForm({
     }
 
     if (!materials.length) {
-      nextErrors.push("Isi jumlah lebih dari nol untuk minimal satu jenis barang.");
+      nextErrors.push(
+        "Isi jumlah lebih dari nol untuk minimal satu jenis barang.",
+      );
     }
 
     setErrors(nextErrors);
@@ -177,23 +211,24 @@ export default function WasteMaterialForm({
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
+    <div className="mx-auto max-w-5xl space-y-5">
       {errors.length > 0 && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          <p className="font-semibold">Periksa kembali isian berikut:</p>
-          <ul className="mt-1 list-disc pl-5">
-            {errors.map((error) => <li key={error}>{error}</li>)}
+        <Alert tone="danger" title="Periksa kembali isian berikut:">
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            {errors.map((error) => (
+              <li key={error}>{error}</li>
+            ))}
           </ul>
-        </div>
+        </Alert>
       )}
 
-      <section className="rounded-xl border border-slate-200 bg-white">
-        <div className="border-b px-5 py-4">
-          <h2 className="font-bold">Informasi Laporan</h2>
-        </div>
-        <div className="grid gap-4 p-5 sm:grid-cols-2">
-          <label className="text-sm font-medium">
-            Tanggal laporan *
+      <Card>
+        <CardHeader
+          title="Informasi Laporan"
+          description="Lengkapi tanggal laporan, petugas penginput, dan bagian terkait."
+        />
+        <CardContent className="grid gap-4 sm:grid-cols-3">
+          <FieldLabel label="Tanggal laporan" required>
             <input
               type="date"
               required
@@ -202,19 +237,21 @@ export default function WasteMaterialForm({
                 setReportDate(event.target.value);
                 setDirty(true);
               }}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 outline-none focus:border-[#2e9e6b]"
+              className={`${controlBaseClass} min-h-10`}
             />
-          </label>
+          </FieldLabel>
+
           {initialReport ? (
-            <div className="text-sm font-medium">
-              Petugas penginput
-              <p className="mt-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-700">
+            <div>
+              <span className="block text-[13px] font-medium text-slate-700">
+                Petugas penginput
+              </span>
+              <p className="mt-1.5 flex min-h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700">
                 {initialReport.submittedBy}
               </p>
             </div>
           ) : (
-            <label className="text-sm font-medium">
-              Petugas penginput * <span className="font-normal text-amber-700">(identitas demo)</span>
+            <FieldLabel label="Petugas penginput" required>
               <select
                 required
                 value={submittedBy}
@@ -222,44 +259,48 @@ export default function WasteMaterialForm({
                   setSubmittedBy(event.target.value);
                   setDirty(true);
                 }}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-[#2e9e6b]"
+                className={`${controlBaseClass} min-h-10`}
               >
                 <option value="">Pilih pegawai</option>
                 {data.employees.map((employee) => (
-                  <option key={employee.id} value={employee.id}>{employee.name}</option>
+                  <option key={employee.id} value={employee.id}>
+                    {employee.name}
+                  </option>
                 ))}
               </select>
-            </label>
+            </FieldLabel>
           )}
-          <label className="text-sm font-medium">
-            Bagian / divisi *
+
+          <FieldLabel label="Bagian / divisi" required>
             <select
               value={department}
               onChange={(event) => {
-                const value = departments.find((item) => item === event.target.value);
+                const value = departments.find(
+                  (item) => item === event.target.value,
+                );
                 if (value) {
                   setDepartment(value);
                   setDirty(true);
                 }
               }}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-[#2e9e6b]"
+              className={`${controlBaseClass} min-h-10`}
             >
-              {departments.map((value) => <option key={value}>{value}</option>)}
+              {departments.map((value) => (
+                <option key={value}>{value}</option>
+              ))}
             </select>
-          </label>
-        </div>
-      </section>
+          </FieldLabel>
+        </CardContent>
+      </Card>
 
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="border-b px-5 py-4">
-          <h2 className="font-bold">Daftar Barang Bekas</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Isi hanya barang yang tersedia. Baris kosong atau bernilai nol tidak disimpan.
-          </p>
-        </div>
+      <Card>
+        <CardHeader
+          title="Daftar Barang Bekas"
+          description="Isi hanya barang yang tersedia. Baris kosong atau bernilai nol tidak akan disimpan."
+        />
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[690px] border-collapse text-sm">
-            <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
+          <table className="w-full min-w-[660px] border-collapse text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="w-14 px-4 py-3 text-center">No</th>
                 <th className="px-4 py-3 text-left">Nama Barang</th>
@@ -272,29 +313,38 @@ export default function WasteMaterialForm({
                 const quantity = Number(row.quantity);
                 return (
                   <tr key={row.itemName}>
-                    <td className="px-4 py-3 text-center text-slate-500">{index + 1}</td>
-                    <th scope="row" className="px-4 py-3 text-left font-medium text-slate-800">
+                    <td className="tabular px-4 py-2.5 text-center text-slate-500">
+                      {index + 1}
+                    </td>
+                    <th
+                      scope="row"
+                      className="px-4 py-2.5 text-left font-medium text-slate-800"
+                    >
                       {row.itemName}
                     </th>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-2.5">
                       <input
                         type="number"
                         min="0"
                         step="0.01"
                         inputMode="decimal"
                         value={row.quantity}
-                        onChange={(event) => updateRow(index, { quantity: event.target.value })}
+                        onChange={(event) =>
+                          updateRow(index, { quantity: event.target.value })
+                        }
                         aria-label={`Jumlah ${row.itemName}`}
                         placeholder="Kosong jika tidak ada"
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2.5 outline-none focus:border-[#2e9e6b]"
+                        className={`${controlCompactClass} tabular min-h-9`}
                       />
-                      {row.quantity && Number.isFinite(quantity) && quantity > 0 && (
-                        <p className="mt-1 text-xs text-slate-500">
-                          Dibaca: {formatQuantity(quantity)} {row.unit}
-                        </p>
-                      )}
+                      {row.quantity &&
+                        Number.isFinite(quantity) &&
+                        quantity > 0 && (
+                          <p className="tabular mt-1 text-xs text-slate-500">
+                            Dibaca: {formatQuantity(quantity)} {row.unit}
+                          </p>
+                        )}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-2.5">
                       <select
                         value={row.unit}
                         onChange={(event) => {
@@ -304,7 +354,7 @@ export default function WasteMaterialForm({
                           }
                         }}
                         aria-label={`Satuan ${row.itemName}`}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"
+                        className={`${controlCompactClass} min-h-9`}
                       >
                         <option value="kg">kg</option>
                         <option value="bal">bal</option>
@@ -316,65 +366,59 @@ export default function WasteMaterialForm({
             </tbody>
           </table>
         </div>
-      </section>
+      </Card>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5">
-        <label className="text-sm font-medium">
-          Keterangan tambahan <span className="font-normal text-slate-500">(opsional)</span>
-          <textarea
-            value={notes}
-            onChange={(event) => {
-              setNotes(event.target.value);
-              setDirty(true);
-            }}
-            rows={3}
-            maxLength={2000}
-            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 outline-none focus:border-[#2e9e6b]"
-            placeholder="Tambahkan keterangan jika diperlukan..."
-          />
-        </label>
-      </section>
-
-      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={saving}
-            onClick={reset}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+      <Card>
+        <CardContent>
+          <FieldLabel
+            label="Keterangan tambahan"
+            hint="Opsional, maksimal 2.000 karakter."
           >
+            <textarea
+              value={notes}
+              onChange={(event) => {
+                setNotes(event.target.value);
+                setDirty(true);
+              }}
+              rows={3}
+              maxLength={2000}
+              className={controlBaseClass}
+              placeholder="Tambahkan keterangan jika diperlukan..."
+            />
+          </FieldLabel>
+        </CardContent>
+      </Card>
+
+      <div className="flex flex-col-reverse gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="ghost" size="md" disabled={saving} onClick={reset}>
             <RotateCcw size={15} /> Reset
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={cancel}
-            className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-          >
+          </Button>
+          <Button variant="secondary" size="md" disabled={saving} onClick={cancel}>
             Batalkan
-          </button>
+          </Button>
         </div>
         <div className="flex flex-col-reverse gap-2 sm:flex-row">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="md"
             disabled={saving}
             onClick={() => void submit("draft")}
-            className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60"
           >
             {saving ? "Menyimpan..." : "Simpan Draft"}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="primary"
+            size="md"
             disabled={saving}
             onClick={() => void submit("submitted")}
-            className="rounded-lg bg-[#247f58] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1d6d4b] disabled:opacity-60"
           >
             {saving
               ? "Menyimpan..."
               : initialReport?.status === "revision_requested"
                 ? "Kirim Ulang Laporan"
                 : "Submit Laporan"}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

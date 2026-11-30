@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Trash2 } from "lucide-react";
 import {
   attendanceStatusOptions,
   attendanceRoleOptions,
@@ -10,6 +11,7 @@ import {
   type AttendanceRole,
   type Employee,
 } from "@/types/operations";
+import { Alert, Button, controlBaseClass, FieldLabel, Modal } from "@/components/ui";
 
 /** Mengubah waktu ISO tersimpan menjadi format lokal yang diterima input `datetime-local`. */
 function toLocalDateTime(value: string): string {
@@ -47,10 +49,8 @@ export default function AttendanceRecordDialog({
   ) => Promise<AttendanceRecord>;
   onDelete: (recordId: string) => Promise<void>;
 }) {
-  // Nilai form dipisahkan dari record asli agar perubahan baru dikirim setelah pengguna menyimpan.
   const [employeeId, setEmployeeId] = useState(record.employeeId);
   const [workDate, setWorkDate] = useState(record.workDate);
-  // Input datetime-local menggunakan waktu lokal; konversi kembali ke ISO dilakukan saat simpan.
   const [scannedAt, setScannedAt] = useState(() => toLocalDateTime(record.scannedAt));
   const [attendanceRole, setAttendanceRole] = useState<AttendanceRole | "">(
     record.attendanceRole ?? "",
@@ -61,11 +61,9 @@ export default function AttendanceRecordDialog({
     record.attendanceStatus ?? "present",
   );
   const [notes, setNotes] = useState(record.notes ?? "");
-  // Satu status proses dipakai untuk mencegah aksi simpan dan hapus berjalan bersamaan.
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  /** Memvalidasi field wajib lalu mengirim perubahan dalam format waktu ISO. */
   const save = async () => {
     if (!employeeId || !workDate || !scannedAt) {
       setError("Pegawai, tanggal kerja, dan waktu scan wajib diisi.");
@@ -82,7 +80,6 @@ export default function AttendanceRecordDialog({
       await onSave(record.id, {
         employeeId,
         workDate,
-        // `datetime-local` tidak menyertakan zona waktu, jadi simpan sebagai ISO UTC.
         scannedAt: new Date(scannedAt).toISOString(),
         ...(attendanceRole ? { attendanceRole } : {}),
         ...(isStaffAttendance
@@ -101,11 +98,12 @@ export default function AttendanceRecordDialog({
     }
   };
 
-  /** Meminta konfirmasi sebelum penghapusan permanen dan menampilkan kegagalan dari pemilik data. */
   const remove = async () => {
     if (
       saving ||
-      !window.confirm("Hapus catatan absensi ini? Data yang dihapus tidak dapat dikembalikan.")
+      !window.confirm(
+        "Hapus catatan absensi ini? Data yang dihapus tidak dapat dikembalikan.",
+      )
     ) {
       return;
     }
@@ -127,36 +125,55 @@ export default function AttendanceRecordDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
-      {/* Backdrop menjadi tombol tutup yang tetap dapat diakses pembaca layar. */}
-      <button
-        type="button"
-        className="absolute inset-0 bg-slate-950/40"
-        onClick={onClose}
-        aria-label="Tutup edit catatan absensi"
-      />
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="attendance-edit-title"
-        className="relative w-full max-w-lg space-y-4 rounded-xl bg-white p-5 shadow-xl"
-      >
-        <h2 id="attendance-edit-title" className="text-lg font-bold">
-          Edit Catatan Absensi
-        </h2>
-        {error && (
-          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-            {error}
-          </p>
-        )}
-        {/* Daftar pegawai berasal dari data induk; yang disimpan adalah ID pegawainya. */}
-        <label className="block text-sm font-medium">
-          Pegawai
+    <Modal
+      open
+      onClose={onClose}
+      title="Edit Catatan Absensi"
+      subtitle="Ubah detail kehadiran yang belum ditinjau atau hapus catatan."
+      size="md"
+      zIndexClass="z-[70]"
+      closeLabel="Tutup edit catatan absensi"
+      footer={
+        <div className="flex flex-col-reverse justify-between gap-2 sm:flex-row">
+          <Button
+            variant="danger-outline"
+            size="md"
+            disabled={saving}
+            onClick={() => void remove()}
+          >
+            <Trash2 size={15} />
+            {saving ? "Memproses..." : "Hapus"}
+          </Button>
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="secondary"
+              size="md"
+              disabled={saving}
+              onClick={onClose}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              disabled={saving}
+              onClick={() => void save()}
+            >
+              {saving ? "Menyimpan..." : "Simpan Perubahan"}
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        {error && <Alert tone="danger">{error}</Alert>}
+
+        <FieldLabel label="Pegawai" required>
           <select
             value={employeeId}
             disabled={saving}
             onChange={(event) => setEmployeeId(event.target.value)}
-            className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"
+            className={`${controlBaseClass} min-h-10`}
           >
             {employees.map((employee) => (
               <option key={employee.id} value={employee.id}>
@@ -164,11 +181,10 @@ export default function AttendanceRecordDialog({
               </option>
             ))}
           </select>
-        </label>
-        {/* Kategori hanya wajib untuk terminal produksi yang memakai absensi berbasis peran. */}
+        </FieldLabel>
+
         {usesAttendanceRole(record.productionTypeId) && (
-          <label className="block text-sm font-medium">
-            Kategori absensi
+          <FieldLabel label="Kategori absensi" required>
             <select
               value={attendanceRole}
               disabled={saving}
@@ -178,7 +194,7 @@ export default function AttendanceRecordDialog({
                 );
                 setAttendanceRole(selectedRole?.value ?? "");
               }}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"
+              className={`${controlBaseClass} min-h-10`}
             >
               <option value="">Pilih kategori</option>
               {attendanceRoleOptions.map((option) => (
@@ -187,12 +203,12 @@ export default function AttendanceRecordDialog({
                 </option>
               ))}
             </select>
-          </label>
+          </FieldLabel>
         )}
+
         {isStaffAttendance && (
           <>
-            <label className="block text-sm font-medium">
-              Status kehadiran
+            <FieldLabel label="Status kehadiran" required>
               <select
                 value={attendanceStatus}
                 disabled={saving}
@@ -202,7 +218,7 @@ export default function AttendanceRecordDialog({
                   );
                   if (selectedStatus) setAttendanceStatus(selectedStatus.value);
                 }}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"
+                className={`${controlBaseClass} min-h-10`}
               >
                 {attendanceStatusOptions.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -210,73 +226,43 @@ export default function AttendanceRecordDialog({
                   </option>
                 ))}
               </select>
-            </label>
-            <label className="block text-sm font-medium">
-              Keterangan
+            </FieldLabel>
+            <FieldLabel label="Keterangan">
               <textarea
                 value={notes}
                 maxLength={1000}
                 rows={3}
                 disabled={saving}
                 onChange={(event) => setNotes(event.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"
+                className={controlBaseClass}
               />
-            </label>
+            </FieldLabel>
           </>
         )}
-        <label className="block text-sm font-medium">
-          Tanggal kerja
-          <input
-            type="date"
-            required
-            disabled={saving}
-            value={workDate}
-            onChange={(event) => setWorkDate(event.target.value)}
-            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"
-          />
-        </label>
-        {/* Tanggal dan waktu dipisah agar tanggal kerja bisa dikoreksi tanpa mengubah tanggal scan otomatis. */}
-        <label className="block text-sm font-medium">
-          Waktu scan
-          <input
-            type="datetime-local"
-            required
-            disabled={saving}
-            value={scannedAt}
-            onChange={(event) => setScannedAt(event.target.value)}
-            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"
-          />
-        </label>
-        <div className="flex flex-col-reverse justify-between gap-2 sm:flex-row">
-          {/* Hapus berada terpisah dari simpan dan selalu meminta konfirmasi. */}
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void remove()}
-            className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
-          >
-            {saving ? "Memproses..." : "Hapus"}
-          </button>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FieldLabel label="Tanggal kerja" required>
+            <input
+              type="date"
+              required
               disabled={saving}
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60"
-            >
-              Batal
-            </button>
-            <button
-              type="button"
+              value={workDate}
+              onChange={(event) => setWorkDate(event.target.value)}
+              className={`${controlBaseClass} min-h-10`}
+            />
+          </FieldLabel>
+          <FieldLabel label="Waktu scan" required>
+            <input
+              type="datetime-local"
+              required
               disabled={saving}
-              onClick={() => void save()}
-              className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
-            >
-              {saving ? "Menyimpan..." : "Simpan"}
-            </button>
-          </div>
+              value={scannedAt}
+              onChange={(event) => setScannedAt(event.target.value)}
+              className={`${controlBaseClass} min-h-10`}
+            />
+          </FieldLabel>
         </div>
-      </section>
-    </div>
+      </div>
+    </Modal>
   );
 }

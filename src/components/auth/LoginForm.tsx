@@ -2,10 +2,13 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { Eye, EyeOff, Lock } from "lucide-react";
+import { Alert, Button, controlBaseClass, FieldLabel } from "@/components/ui";
 
 export default function LoginForm({ nextPath }: { nextPath?: string }) {
   const router = useRouter();
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -50,30 +53,39 @@ export default function LoginForm({ nextPath }: { nextPath?: string }) {
 
   return (
     <form className="space-y-4" onSubmit={handleSubmit}>
-      <label className="block text-sm font-medium text-slate-700" htmlFor="password">
-        Password akses
-      </label>
-      <input
-        autoComplete="current-password"
-        className="w-full rounded-xl border border-slate-300 px-4 py-3 text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
-        id="password"
-        onChange={(event) => setPassword(event.target.value)}
-        required
-        type="password"
-        value={password}
-      />
-      {error && (
-        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
-          {error}
-        </p>
-      )}
-      <button
-        className="w-full rounded-xl bg-emerald-700 px-4 py-3 font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
-        disabled={submitting}
-        type="submit"
-      >
-        {submitting ? "Memeriksa..." : "Masuk"}
-      </button>
+      <FieldLabel label="Password akses" required>
+        <div className="relative">
+          <Lock
+            size={16}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            aria-hidden="true"
+          />
+          <input
+            autoComplete="current-password"
+            className={`${controlBaseClass} min-h-11 pl-9 pr-10`}
+            id="password"
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder="Masukkan password"
+            required
+            type={showPassword ? "text" : "password"}
+            value={password}
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword((prev) => !prev)}
+            aria-label={showPassword ? "Sembunyikan password" : "Tampilkan password"}
+            className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          >
+            {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+        </div>
+      </FieldLabel>
+
+      {error && <Alert tone="danger">{error}</Alert>}
+
+      <Button type="submit" size="lg" fullWidth disabled={submitting}>
+        {submitting ? "Memeriksa..." : "Masuk ke Sistem"}
+      </Button>
     </form>
   );
 }

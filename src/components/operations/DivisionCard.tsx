@@ -11,28 +11,20 @@ const icons = {
 
 const accents = {
   emerald: {
-    icon: "bg-emerald-100 text-emerald-800",
-    border: "hover:border-emerald-300",
-    link: "text-emerald-800",
-    pill: "bg-emerald-50 text-emerald-800",
+    icon: "bg-brand-50 text-brand-700 border-brand-100",
+    badge: "bg-brand-50 text-brand-700",
   },
   blue: {
-    icon: "bg-blue-100 text-blue-800",
-    border: "hover:border-blue-300",
-    link: "text-blue-800",
-    pill: "bg-blue-50 text-blue-800",
+    icon: "bg-blue-50 text-blue-700 border-blue-100",
+    badge: "bg-blue-50 text-blue-700",
   },
   amber: {
-    icon: "bg-amber-100 text-amber-800",
-    border: "hover:border-amber-300",
-    link: "text-amber-800",
-    pill: "bg-amber-50 text-amber-800",
+    icon: "bg-amber-50 text-amber-700 border-amber-100",
+    badge: "bg-amber-50 text-amber-800",
   },
   violet: {
-    icon: "bg-violet-100 text-violet-800",
-    border: "hover:border-violet-300",
-    link: "text-violet-800",
-    pill: "bg-violet-50 text-violet-800",
+    icon: "bg-violet-50 text-violet-700 border-violet-100",
+    badge: "bg-violet-50 text-violet-700",
   },
 };
 
@@ -50,58 +42,63 @@ export default function DivisionCard({
   metrics: DivisionMetrics;
 }) {
   const Icon = icons[division.icon];
-  const accent = accents[division.accent as keyof typeof accents];
+  const accent = accents[division.accent as keyof typeof accents] ?? accents.emerald;
+  const hasPending =
+    typeof metrics.pendingApprovals === "number" && metrics.pendingApprovals > 0;
 
   return (
-    <article
-      className={`group relative flex min-h-[270px] flex-col overflow-hidden rounded-2xl border bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-[#8f343d] hover:bg-[#8f343d] hover:shadow-lg ${
-        division.id === "production"
-          ? "border-emerald-200 ring-1 ring-emerald-100"
-          : `border-slate-200 ${accent.border}`
-      }`}
+    <Link
+      href={division.href}
+      aria-label={`Buka workspace ${division.name}`}
+      className="group flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition-colors hover:border-brand-300 hover:bg-brand-50/15"
     >
-      {division.id === "production" && (
-        <div className="absolute right-0 top-0 rounded-bl-xl bg-emerald-700 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-white">
-          7 tipe produksi
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <div
+            className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg border ${accent.icon}`}
+          >
+            <Icon size={19} strokeWidth={1.9} />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-[15px] font-semibold text-slate-900 transition-colors group-hover:text-brand-700">
+              {division.name}
+            </h3>
+            <p className="mt-0.5 line-clamp-2 text-xs leading-5 text-slate-500">
+              {division.description}
+            </p>
+          </div>
         </div>
-      )}
-      <div className="flex items-start gap-4">
-        <div className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl transition-colors group-hover:bg-white/15 group-hover:text-white ${accent.icon}`}>
-          <Icon size={23} strokeWidth={1.8} />
-        </div>
-        <div className="min-w-0 pt-0.5">
-          <h3 className="text-lg font-bold text-slate-900 transition-colors group-hover:text-white">{division.name}</h3>
-          <p className="mt-1 text-sm leading-5 text-slate-500 transition-colors group-hover:text-white/80">{division.description}</p>
-        </div>
+        <ArrowUpRight
+          size={16}
+          className="mt-0.5 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-brand-600"
+          aria-hidden="true"
+        />
       </div>
 
-      <div className="mt-auto grid grid-cols-3 gap-2 border-t border-slate-100 pt-4 transition-colors group-hover:border-white/25">
+      <div className="mt-4 grid grid-cols-3 gap-2 border-t border-slate-100 pt-3.5">
         <div>
-          <p className="text-xl font-bold text-slate-900 transition-colors group-hover:text-white">{metrics.attendanceToday}</p>
-          <p className="mt-0.5 text-[10px] leading-4 text-slate-500 transition-colors group-hover:text-white/80 sm:text-xs">Absensi hari ini</p>
+          <p className="tabular text-lg font-semibold text-slate-900">
+            {metrics.attendanceToday}
+          </p>
+          <p className="text-[11px] text-slate-500">Absensi</p>
         </div>
         <div>
-          <p className="text-xl font-bold text-slate-900 transition-colors group-hover:text-white">{metrics.submittedReports}</p>
-          <p className="mt-0.5 text-[10px] leading-4 text-slate-500 transition-colors group-hover:text-white/80 sm:text-xs">Laporan dikirim</p>
+          <p className="tabular text-lg font-semibold text-slate-900">
+            {metrics.submittedReports}
+          </p>
+          <p className="text-[11px] text-slate-500">Laporan</p>
         </div>
         <div>
-          <p className="text-xl font-bold text-slate-900 transition-colors group-hover:text-white">{metrics.pendingApprovals}</p>
-          <p className="mt-0.5 text-[10px] leading-4 text-slate-500 transition-colors group-hover:text-white/80 sm:text-xs">Menunggu approval</p>
+          <p
+            className={`tabular text-lg font-semibold ${
+              hasPending ? "text-amber-700" : "text-slate-900"
+            }`}
+          >
+            {metrics.pendingApprovals}
+          </p>
+          <p className="text-[11px] text-slate-500">Pending</p>
         </div>
       </div>
-
-      <div className="mt-4 flex items-center justify-between">
-        <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition-colors group-hover:bg-white/15 group-hover:text-white ${accent.pill}`}>
-          {division.id === "production" ? "Workspace lini produksi" : "Workspace divisi"}
-        </span>
-        <Link
-          href={division.href}
-          className={`inline-flex items-center gap-1 text-sm font-bold transition-colors group-hover:text-white ${accent.link}`}
-        >
-          Buka workspace
-          <ArrowUpRight size={16} className="transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-        </Link>
-      </div>
-    </article>
+    </Link>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Plus, Trash2 } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
 import type { OperationsReport } from "@/types/operations";
@@ -9,6 +10,17 @@ import {
   type ProductionWeighing,
   type ProductionWeighingProductType,
 } from "@/types/productionWeighing";
+import {
+  Alert,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  controlBaseClass,
+  controlCompactClass,
+  FieldLabel,
+} from "@/components/ui";
+import { getReportStatusLabel } from "@/components/reports/ReportStatusBadge";
 
 const reportSlug = "timbangan-hasil-produksi";
 
@@ -334,97 +346,86 @@ export default function ProductionWeighingForm({
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
-      {error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-        >
-          {error}
-        </div>
-      )}
-      <section className="rounded-xl border border-slate-200 bg-white">
-        <div className="border-b px-5 py-4">
-          <h2 className="font-bold">
-            {dailyReport
+      {error && <Alert tone="danger">{error}</Alert>}
+
+      <Card>
+        <CardHeader
+          title={
+            dailyReport
               ? "Edit Laporan Harian Timbangan Hasil Produksi"
-              : "Laporan Harian Timbangan Hasil Produksi"}
-          </h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Catat semua produk dalam satu laporan. Setiap baris mewakili satu
-            palet dan timbangan dicatat dalam zak.
-          </p>
-        </div>
-        <div className="grid gap-4 p-5 sm:grid-cols-2">
-          <label className="text-sm font-medium">
-            Tanggal laporan *
-            <input
-              type="date"
-              required
-              value={reportDate}
-              onChange={(event) => changeReportDate(event.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"
-            />
-          </label>
-          <label className="text-sm font-medium">
-            Pegawai pelapor *
-            <select
-              required
-              value={submittedBy}
-              onChange={(event) => setSubmittedBy(event.target.value)}
-              disabled={!canEditDailyReport}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"
-            >
-              <option value="">Pilih pegawai</option>
-              {submittedBy &&
-                !data.employees.some((employee) => employee.name === submittedBy) && (
-                  <option value={submittedBy}>{submittedBy}</option>
-                )}
-              {data.employees.map((employee) => (
-                <option key={employee.id} value={employee.name}>
-                  {employee.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {dailyReport && (
-          <p className="border-t border-slate-100 px-5 py-3 text-sm text-amber-900">
-            Sudah ada laporan untuk tanggal ini dengan status {dailyReport.status}.
-            {canEditDailyReport
-              ? " Perubahan akan memperbarui laporan tersebut."
-              : " Laporan hanya dapat dilihat dan tidak bisa ditimpa."}
-          </p>
-        )}
-      </section>
+              : "Laporan Harian Timbangan Hasil Produksi"
+          }
+          description="Catat semua produk dalam satu laporan. Tekan Enter pada baris terakhir untuk menambah palet secara cepat."
+        />
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FieldLabel label="Tanggal laporan" required>
+              <input
+                type="date"
+                required
+                value={reportDate}
+                onChange={(event) => changeReportDate(event.target.value)}
+                className={`${controlBaseClass} min-h-10`}
+              />
+            </FieldLabel>
+            <FieldLabel label="Pegawai pelapor" required>
+              <select
+                required
+                value={submittedBy}
+                onChange={(event) => setSubmittedBy(event.target.value)}
+                disabled={!canEditDailyReport}
+                className={`${controlBaseClass} min-h-10`}
+              >
+                <option value="">Pilih pegawai</option>
+                {submittedBy &&
+                  !data.employees.some(
+                    (employee) => employee.name === submittedBy,
+                  ) && <option value={submittedBy}>{submittedBy}</option>}
+                {data.employees.map((employee) => (
+                  <option key={employee.id} value={employee.name}>
+                    {employee.name}
+                  </option>
+                ))}
+              </select>
+            </FieldLabel>
+          </div>
+          {dailyReport && (
+            <Alert tone="warning">
+              Sudah ada laporan untuk tanggal ini dengan status{" "}
+              <strong>{getReportStatusLabel(dailyReport.status)}</strong>.
+              {canEditDailyReport
+                ? " Perubahan akan memperbarui laporan tersebut."
+                : " Laporan hanya dapat dilihat dan tidak bisa ditimpa."}
+            </Alert>
+          )}
+        </CardContent>
+      </Card>
 
       {products.map((product, productIndex) => (
-        <section
-          key={product.productType}
-          className="rounded-xl border border-slate-200 bg-white"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
-            <div>
-              <h3 className="font-bold text-slate-900">{product.productType}</h3>
-              <p className="mt-1 text-xs text-slate-500">
-                Tambahkan satu baris untuk setiap palet yang ditimbang.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => addPallet(productIndex)}
-              disabled={!canEditDailyReport || product.palletRecords.length >= 200}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-            >
-              Tambah palet
-            </button>
-          </div>
+        <Card key={product.productType}>
+          <CardHeader
+            title={product.productType}
+            description={`${product.palletRecords.length} palet tercatat · Tambahkan satu baris untuk setiap palet yang ditimbang.`}
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => addPallet(productIndex)}
+                disabled={
+                  !canEditDailyReport || product.palletRecords.length >= 200
+                }
+              >
+                <Plus size={14} /> Tambah Palet
+              </Button>
+            }
+          />
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-sm">
-              <thead className="bg-slate-50 text-left text-xs text-slate-600">
+            <table className="w-full min-w-[540px] text-sm">
+              <thead className="border-b border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="px-5 py-3">Nomor / label palet</th>
-                  <th className="px-5 py-3">Timbangan (zak)</th>
-                  <th className="w-24 px-5 py-3">Aksi</th>
+                  <th className="px-4 py-3">Timbangan (zak)</th>
+                  <th className="w-24 px-5 py-3 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -461,10 +462,10 @@ export default function ProductionWeighingForm({
                         }
                         disabled={!canEditDailyReport}
                         aria-label={`${product.productType} nomor palet ${palletIndex + 1}`}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                        className={`${controlCompactClass} min-h-9`}
                       />
                     </td>
-                    <td className="px-5 py-2">
+                    <td className="px-4 py-2">
                       <input
                         type="number"
                         min="1"
@@ -497,24 +498,28 @@ export default function ProductionWeighingForm({
                         }
                         disabled={!canEditDailyReport}
                         aria-label={`${product.productType} timbangan palet ${record.palletLabel || palletIndex + 1} dalam zak`}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                        className={`${controlCompactClass} tabular min-h-9`}
                       />
                     </td>
-                    <td className="px-5 py-2">
-                      <button
-                        type="button"
+                    <td className="px-5 py-2 text-right">
+                      <Button
+                        variant="danger-outline"
+                        size="xs"
                         onClick={() => removePallet(productIndex, palletIndex)}
                         disabled={!canEditDailyReport}
-                        className="rounded-lg px-2 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                        aria-label={`Hapus palet ${palletIndex + 1}`}
                       >
-                        Hapus
-                      </button>
+                        <Trash2 size={13} />
+                      </Button>
                     </td>
                   </tr>
                 ))}
                 {!product.palletRecords.length && (
                   <tr>
-                    <td colSpan={3} className="px-5 py-4 text-sm text-slate-500">
+                    <td
+                      colSpan={3}
+                      className="px-5 py-4 text-xs text-slate-500"
+                    >
                       Belum ada catatan palet untuk produk ini.
                     </td>
                   </tr>
@@ -522,34 +527,34 @@ export default function ProductionWeighingForm({
               </tbody>
             </table>
           </div>
-        </section>
+        </Card>
       ))}
 
-      <div className="flex flex-wrap justify-end gap-2">
-        <button
-          type="button"
+      <div className="sticky bottom-3 z-10 flex flex-wrap justify-end gap-2 rounded-xl border border-slate-200 bg-white/95 px-5 py-3.5 shadow-md backdrop-blur-xs">
+        <Button
+          variant="secondary"
+          size="md"
           onClick={onCancel}
           disabled={saving}
-          className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
         >
           Kembali
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="secondary"
+          size="md"
           onClick={() => void submit("draft")}
           disabled={saving || !canEditDailyReport}
-          className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
         >
           {saving ? "Menyimpan..." : "Simpan Draft"}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="primary"
+          size="md"
           onClick={() => void submit("submitted")}
           disabled={saving || !canEditDailyReport}
-          className="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
         >
           {saving ? "Menyimpan..." : "Kirim Laporan"}
-        </button>
+        </Button>
       </div>
     </div>
   );

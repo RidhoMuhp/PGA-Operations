@@ -3,13 +3,15 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
-  ArrowLeft,
+  ArrowRight,
   Barcode,
+  Clock3,
   FilePlus2,
   History,
   Users,
 } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
+import { Alert, buttonClasses, Card, PageHeader, StatCard } from "@/components/ui";
 import {
   getLocalDateString,
   isTapiocaProductionTypeId,
@@ -23,29 +25,31 @@ export default function ProductionTypeWorkspacePage() {
 
   if (!type) {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
-        <h2 className="font-bold text-slate-900">Tipe produksi tidak ditemukan</h2>
-        <Link href="/divisions/production" className="mt-4 inline-block text-sm font-semibold text-emerald-800">
+      <Card className="p-8 text-center">
+        <h2 className="text-base font-semibold text-slate-900">Tipe produksi tidak ditemukan</h2>
+        <Link
+          href="/divisions/production"
+          className={`${buttonClasses({ variant: "secondary", size: "sm" })} mt-4`}
+        >
           Kembali ke Produksi
         </Link>
-      </div>
+      </Card>
     );
   }
 
   if (type.id === "maizena") {
     return (
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6">
-        <h2 className="font-bold text-amber-950">Form produksi Maizena terpisah sudah tidak digunakan</h2>
-        <p className="mt-2 text-sm text-amber-900">
+      <Alert tone="warning" title="Form produksi Maizena terpisah sudah tidak digunakan">
+        <p className="mt-1">
           Pencatatan produksi Maizena kini dilakukan melalui Produksi Maizena RK.
         </p>
         <Link
           href="/divisions/production/maizena-rk"
-          className="mt-4 inline-flex rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
+          className={`${buttonClasses({ variant: "primary", size: "sm" })} mt-3`}
         >
           Buka Produksi Maizena RK
         </Link>
-      </div>
+      </Alert>
     );
   }
 
@@ -82,100 +86,122 @@ export default function ProductionTypeWorkspacePage() {
   );
 
   return (
-    <div className="space-y-7">
-      <div>
-        <Link href="/divisions/production" className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-emerald-800">
-          <ArrowLeft size={14} /> Semua tipe produksi
-        </Link>
-        <p className="text-sm font-semibold text-emerald-800">Workspace Produksi</p>
-        <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">
-          {isTapioca ? "Produksi Tepung Tapioka" : type.name}
-        </h2>
-        <p className="mt-1 text-sm text-slate-500">
-          {isTapioca
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Workspace Produksi"
+        title={isTapioca ? "Produksi Tepung Tapioka" : type.name}
+        description={
+          isTapioca
             ? "Kelola absensi seluruh area Tapioka dan laporan gabungan untuk semua varian."
-            : `Scan kehadiran di terminal area ini dan kelola laporan khusus untuk ${type.product}.`}
-        </p>
+            : `Scan kehadiran di terminal area ini dan kelola laporan khusus untuk ${type.product}.`
+        }
+        backHref="/divisions/production"
+        backLabel="Semua tipe produksi"
+        actions={
+          <Link
+            href={`/divisions/production/${type.id}/reports/new`}
+            className={buttonClasses({ variant: "primary", size: "md" })}
+          >
+            <FilePlus2 size={16} /> Buat Laporan Harian
+          </Link>
+        }
+      />
+
+      <div className="grid gap-3.5 sm:grid-cols-3">
+        <StatCard
+          label="Pegawai scan hari ini"
+          value={ready ? scannedEmployees : "—"}
+          icon={<Users size={18} />}
+          tone="success"
+        />
+        <StatCard
+          label="Laporan tercatat"
+          value={ready ? reports.length : "—"}
+          icon={<History size={18} />}
+          tone="violet"
+          href={`/divisions/production/${type.id}/reports`}
+          note="Buka riwayat"
+        />
+        <StatCard
+          label="Menunggu approval"
+          value={ready ? pendingReports.length : "—"}
+          icon={<Clock3 size={18} />}
+          tone="warning"
+          href="/approvals"
+          note="Buka approval"
+        />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {[
-          { label: "Pegawai scan hari ini", value: scannedEmployees, icon: Users, tone: "emerald" },
-          { label: "Laporan tercatat", value: reports.length, icon: History, tone: "violet" },
-          { label: "Menunggu approval", value: pendingReports.length, icon: FilePlus2, tone: "amber" },
-        ].map(({ label, value, icon: Icon, tone }) => (
-          <div key={label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <span className={`grid h-10 w-10 place-items-center rounded-xl ${
-              tone === "emerald" ? "bg-emerald-50 text-emerald-800" :
-              tone === "violet" ? "bg-violet-50 text-violet-800" :
-              "bg-amber-50 text-amber-800"
-            }`}>
-              <Icon size={19} />
-            </span>
-            <p className="mt-4 text-2xl font-bold text-slate-900">{ready ? value : "—"}</p>
-            <p className="mt-0.5 text-xs text-slate-500">{label}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {terminals.length ? (
           terminals.map((terminal) => (
             <Link
               key={terminal.id}
               href={`/terminals/${terminal.id}`}
-              className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-emerald-300 hover:shadow-md"
+              className="group flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-colors hover:border-brand-300 hover:bg-brand-50/15"
             >
-              <span className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-100 text-emerald-800">
-                <Barcode size={21} />
+              <span className="grid h-10 w-10 place-items-center rounded-lg border border-brand-100 bg-brand-50 text-brand-700">
+                <Barcode size={19} />
               </span>
-              <h3 className="mt-4 font-bold text-slate-900">
+              <h3 className="mt-4 text-[15px] font-semibold text-slate-900 group-hover:text-brand-700">
                 {isTapioca ? `Terminal ${terminal.location}` : "Terminal Absensi"}
               </h3>
-              <p className="mt-1 text-sm text-slate-500">
-                {terminal.id} · {terminal.location}
+              <p className="mt-1 flex-1 text-sm text-slate-500">
+                <span className="font-mono text-xs">{terminal.id}</span> · {terminal.location}
               </p>
-              <p className="mt-4 text-xs font-bold text-emerald-800">Buka layar scan →</p>
+              <p className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700">
+                Buka layar scan <ArrowRight size={14} />
+              </p>
             </Link>
           ))
         ) : (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+          <Alert tone="warning">
             Terminal absensi belum terdaftar untuk lini ini.
-          </div>
+          </Alert>
         )}
+
         <Link
           href={`/divisions/production/${type.id}/reports/new`}
-          className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-blue-300 hover:shadow-md"
+          className="group flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-colors hover:border-blue-300 hover:bg-blue-50/15"
         >
-          <span className="grid h-11 w-11 place-items-center rounded-xl bg-blue-100 text-blue-800">
-            <FilePlus2 size={21} />
+          <span className="grid h-10 w-10 place-items-center rounded-lg border border-blue-100 bg-blue-50 text-blue-700">
+            <FilePlus2 size={19} />
           </span>
-          <h3 className="mt-4 font-bold text-slate-900">Laporan Harian</h3>
-          <p className="mt-1 text-sm text-slate-500">
+          <h3 className="mt-4 text-[15px] font-semibold text-slate-900 group-hover:text-blue-700">
+            Laporan Harian
+          </h3>
+          <p className="mt-1 flex-1 text-sm text-slate-500">
             Buat catatan harian produksi tanpa mencampur lini lainnya.
           </p>
-          <p className="mt-4 text-xs font-bold text-blue-800">Buat laporan →</p>
+          <p className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700">
+            Buat laporan <ArrowRight size={14} />
+          </p>
         </Link>
+
         <Link
           href={`/divisions/production/${type.id}/reports`}
-          className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-violet-300 hover:shadow-md"
+          className="group flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-colors hover:border-violet-300 hover:bg-violet-50/15"
         >
-          <span className="grid h-11 w-11 place-items-center rounded-xl bg-violet-100 text-violet-800">
-            <History size={21} />
+          <span className="grid h-10 w-10 place-items-center rounded-lg border border-violet-100 bg-violet-50 text-violet-700">
+            <History size={19} />
           </span>
-          <h3 className="mt-4 font-bold text-slate-900">Riwayat Laporan</h3>
-          <p className="mt-1 text-sm text-slate-500">
+          <h3 className="mt-4 text-[15px] font-semibold text-slate-900 group-hover:text-violet-700">
+            Riwayat Laporan
+          </h3>
+          <p className="mt-1 flex-1 text-sm text-slate-500">
             {isTapioca
               ? "Cari dan tinjau laporan semua varian Tepung Tapioka."
               : `Cari dan tinjau laporan yang hanya terkait tipe ${type.product}.`}
           </p>
-          <p className="mt-4 text-xs font-bold text-violet-800">{ready ? reports.length : "—"} laporan · Buka riwayat →</p>
+          <p className="tabular mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-violet-700">
+            {ready ? reports.length : "—"} laporan · Buka riwayat <ArrowRight size={14} />
+          </p>
         </Link>
       </div>
 
-      <div className="rounded-2xl border border-emerald-100 bg-emerald-50/70 p-4 text-sm text-emerald-950">
-        Terminal menetapkan tipe produksi secara otomatis. Pegawai melakukan scan sendiri; penanggung jawab hanya melihat dan mengekspor ringkasan.
-      </div>
+      <Alert tone="info">
+        Terminal menetapkan tipe produksi secara otomatis. Pegawai melakukan scan mandiri; penanggung jawab dapat meninjau dan mengekspor ringkasan harian.
+      </Alert>
     </div>
   );
 }

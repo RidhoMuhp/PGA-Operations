@@ -1,5 +1,6 @@
-import { PackageOpen } from "lucide-react";
+import { PackageOpen, ShieldCheck } from "lucide-react";
 import LoginForm from "@/components/auth/LoginForm";
+import { Alert } from "@/components/ui/Alert";
 
 export default async function LoginPage({
   searchParams,
@@ -9,25 +10,38 @@ export default async function LoginPage({
   const params = await searchParams;
 
   return (
-    <main className="grid min-h-screen place-items-center bg-slate-100 px-4">
-      <section className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-7 shadow-lg">
-        <div className="mb-6 flex items-center gap-3">
-          <span className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-600 text-white">
+    <main className="flex min-h-screen flex-col items-center justify-center bg-canvas px-4 py-10">
+      <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm sm:p-8">
+        <div className="mb-6 flex items-center gap-3.5">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-600 text-white shadow-xs">
             <PackageOpen size={22} />
           </span>
           <div>
-            <p className="text-xs font-bold uppercase tracking-widest text-emerald-800">
-              PGA Operations
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-700">
+              PT Pancaran Gemilang Abadi
             </p>
-            <h1 className="text-xl font-bold text-slate-900">Masuk</h1>
+            <h1 className="mt-0.5 text-xl font-semibold tracking-tight text-slate-900">
+              PGA Operations
+            </h1>
           </div>
         </div>
+
+        <p className="mb-5 text-sm text-slate-600">
+          Masukkan kata sandi internal untuk mengakses sistem manajemen operasional.
+        </p>
+
         {params.setup === "required" && (
-          <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
+          <Alert tone="warning" className="mb-5">
             Login belum dikonfigurasi. Admin server perlu mengatur variabel autentikasi.
-          </p>
+          </Alert>
         )}
+
         <LoginForm nextPath={params.next} />
+
+        <div className="mt-6 flex items-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500">
+          <ShieldCheck size={15} className="shrink-0 text-slate-400" aria-hidden="true" />
+          <span>Khusus personel internal PT Pancaran Gemilang Abadi.</span>
+        </div>
       </section>
     </main>
   );

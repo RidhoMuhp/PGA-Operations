@@ -4,11 +4,13 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Activity,
+  AlertCircle,
   ArrowUpRight,
-  CalendarDays,
-  CheckCircle2,
   Clock3,
+  Eye,
   FileText,
+  Package,
+  Scale,
   Users,
 } from "lucide-react";
 import Link from "next/link";
@@ -17,8 +19,18 @@ import ReportDetail from "@/components/reports/ReportDetail";
 import ReportStatusBadge from "@/components/reports/ReportStatusBadge";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import {
+  Card,
+  CardContent,
+  CardHeader,
+  PageHeader,
+  StatCard,
+  TableEmptyRow,
+  TableLoadingRow,
+} from "@/components/ui";
+import {
   divisions,
   getLocalDateString,
+  isTapiocaProductionTypeId,
   productionTypes,
 } from "@/data/mockOperations";
 import type { OperationsReport } from "@/types/operations";
@@ -35,7 +47,18 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat("id-ID", {
     day: "numeric",
     month: "short",
+    year: "numeric",
   }).format(new Date(`${dateOnly}T00:00:00`));
+}
+
+function sumNullable(values: Array<number | null | undefined>) {
+  return values.reduce<number>((total, value) => total + (value ?? 0), 0);
+}
+
+function formatQuantity(value: number) {
+  return new Intl.NumberFormat("id-ID", {
+    maximumFractionDigits: 2,
+  }).format(value);
 }
 
 export default function DashboardPage() {
@@ -48,7 +71,75 @@ export default function DashboardPage() {
   const pendingReports = data.reports.filter(
     (report) => report.status === "submitted" || report.status === "under_review",
   );
+  const revisionReports = data.reports.filter(
+    (report) => report.status === "revision_requested",
+  );
   const todayAttendance = data.attendance.filter((record) => record.workDate === today);
+
+  const productionReportStatuses = new Set([
+    "submitted",
+    "under_review",
+    "approved",
+    "collected",
+  ]);
+  const todayProductionReports = data.reports.filter(
+    (report) =>
+      report.reportDate === today &&
+      productionReportStatuses.has(report.status),
+  );
+
+  const saguOutput = todayProductionReports
+    .filter((report) => report.productionTypeId === "sagu")
+    .flatMap((report) => report.saguProduction?.products ?? []);
+  const tapiocaOutput = todayProductionReports
+    .filter((report) => isTapiocaProductionTypeId(report.productionTypeId))
+    .flatMap((report) => report.tapiocaProduction?.products ?? []);
+  const maizenaOutput = todayProductionReports
+    .filter(
+      (report) =>
+        report.productionTypeId === "maizena" ||
+        report.productionTypeId === "maizena-rk",
+    )
+    .flatMap((report) => report.maizenaProduction?.products ?? []);
+
+  const productionSummary = [
+    {
+      id: "sagu",
+      name: "Produksi Sagu",
+      value: sumNullable(saguOutput.map((item) => item.dus)),
+      unit: "dus",
+      icon: Scale,
+      style: "bg-amber-50 text-amber-700 border-amber-100",
+      href: "/divisions/production/sagu",
+      detail: saguOutput.length
+        ? `${formatQuantity(sumNullable(saguOutput.map((item) => (item.dus === null ? 0 : item.dus))))} dus hasil produksi tercatat`
+        : "Belum ada hasil produksi tercatat",
+    },
+    {
+      id: "tapioka",
+      name: "Produksi Tapioka",
+      value: sumNullable(tapiocaOutput.map((item) => item.sacks)),
+      unit: "karung",
+      icon: Package,
+      style: "bg-blue-50 text-blue-700 border-blue-100",
+      href: "/divisions/production/tapioka-1kg",
+      detail: tapiocaOutput.length
+        ? `${tapiocaOutput.filter((item) => item.sacks !== null).length} varian kemasan tercatat`
+        : "Belum ada hasil produksi tercatat",
+    },
+    {
+      id: "maizena",
+      name: "Produksi Maizena",
+      value: sumNullable(maizenaOutput.map((item) => item.kilograms)),
+      unit: "kg",
+      icon: Scale,
+      style: "bg-brand-50 text-brand-700 border-brand-100",
+      href: "/divisions/production/maizena-rk",
+      detail: maizenaOutput.length
+        ? `${formatQuantity(sumNullable(maizenaOutput.map((item) => item.dus)))} dus tercatat`
+        : "Belum ada hasil produksi tercatat",
+    },
+  ];
 
   const metricsByDivision = useMemo(
     () =>
@@ -75,16 +166,24 @@ export default function DashboardPage() {
 
   const recentReports = [...data.reports]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, 5);
+    .slice(0, 6);
 
   const recentActivities = useMemo(() => {
     const reportActivities = data.reports.map((report) => ({
       id: `report-${report.id}`,
       title: report.reportName,
-      detail: `${report.submittedBy} · ${report.status === "submitted" ? "Mengirim laporan" : report.status === "approved" ? "Laporan disetujui" : "Memperbarui laporan"}`,
+      detail: `${report.submittedBy} · ${
+        report.status === "submitted"
+          ? "Mengirim laporan"
+          : report.status === "approved"
+            ? "Laporan disetujui"
+            : report.status === "revision_requested"
+              ? "Diminta revisi"
+              : "Memperbarui laporan"
+      }`,
       timestamp: report.createdAt,
       icon: FileText,
-      color: "bg-blue-50 text-blue-700",
+      color: "bg-blue-50 text-blue-700 border-blue-100",
     }));
     const attendanceActivities = data.attendance.map((record) => {
       const employee = data.employees.find((item) => item.id === record.employeeId);
@@ -98,7 +197,7 @@ export default function DashboardPage() {
           : divisions.find((division) => division.id === record.divisionId)?.name ?? "Divisi",
         timestamp: record.scannedAt,
         icon: Users,
-        color: "bg-emerald-50 text-emerald-700",
+        color: "bg-emerald-50 text-emerald-700 border-emerald-100",
       };
     });
     return [...reportActivities, ...attendanceActivities]
@@ -107,28 +206,131 @@ export default function DashboardPage() {
   }, [data.attendance, data.employees, data.reports, data.terminals]);
 
   return (
-    <div className="space-y-8">
-      <section>
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Ringkasan Operasional"
+        title="Pusat Pemantauan Harian"
+        description="Pantau capaian produksi hari ini, kehadiran tim, antrean approval, dan akses cepat workspace setiap divisi."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/approvals"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50"
+            >
+              Antrean Approval
+              {ready && pendingReports.length > 0 && (
+                <span className="tabular rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                  {pendingReports.length}
+                </span>
+              )}
+            </Link>
+            <Link
+              href="/divisions/production"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700"
+            >
+              Workspace Produksi <ArrowUpRight size={14} />
+            </Link>
+          </div>
+        }
+      />
+
+      {/* Executive KPI Strip */}
+      <section aria-label="Indikator utama operasional">
+        <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard
+            label="Absensi hari ini"
+            value={ready ? todayAttendance.length : "—"}
+            note="Catatan kehadiran seluruh divisi"
+            icon={<Users size={18} />}
+            tone="success"
+          />
+          <StatCard
+            label="Total laporan dikirim"
+            value={ready ? submittedReports.length : "—"}
+            note="Tidak termasuk draft"
+            icon={<FileText size={18} />}
+            tone="info"
+            href="/reports"
+          />
+          <StatCard
+            label="Menunggu approval"
+            value={ready ? pendingReports.length : "—"}
+            note="Buka antrean peninjauan"
+            icon={<Clock3 size={18} />}
+            tone="warning"
+            href="/approvals"
+          />
+          <StatCard
+            label="Perlu revisi"
+            value={ready ? revisionReports.length : "—"}
+            note="Menunggu perbaikan pelapor"
+            icon={<AlertCircle size={18} />}
+            tone="brand"
+            href="/approvals"
+          />
+        </div>
+      </section>
+
+      {/* Today's Production Output */}
+      <Card>
+        <CardHeader
+          title="Total Produksi Hari Ini"
+          description="Akumulasi hasil laporan produksi hari ini yang telah disubmit atau masuk tahap approval."
+          action={
+            <Link
+              href="/divisions/production"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:text-brand-800 hover:underline"
+            >
+              Buka Produksi <ArrowUpRight size={14} />
+            </Link>
+          }
+        />
+        <div className="grid divide-y divide-slate-100 md:grid-cols-3 md:divide-x md:divide-y-0">
+          {productionSummary.map(({ id, name, value, unit, icon: Icon, style, href, detail }) => (
+            <Link
+              key={id}
+              href={href}
+              className="group block p-5 transition-colors hover:bg-slate-50/70"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 group-hover:text-brand-700">
+                    {name}
+                  </p>
+                  <p className="tabular mt-2 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
+                    {ready ? formatQuantity(value) : "—"}
+                    {ready && (
+                      <span className="ml-1.5 text-sm font-medium text-slate-500">
+                        {unit}
+                      </span>
+                    )}
+                  </p>
+                  <p className="mt-1.5 text-xs text-slate-500">
+                    {ready ? detail : "Memuat data..."}
+                  </p>
+                </div>
+                <span
+                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg border ${style}`}
+                >
+                  <Icon size={18} />
+                </span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </Card>
+
+      {/* Division Workspaces */}
+      <section className="space-y-3">
+        <div className="flex items-baseline justify-between gap-2">
           <div>
-            <p className="text-sm font-semibold text-emerald-800">Pusat operasional</p>
-            <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">
-              Workspace Divisi
-            </h2>
-            <p className="mt-1 max-w-2xl text-sm text-slate-500">
-              Pilih divisi untuk membuka aktivitas, absensi, dan laporan hariannya.
+            <h3 className="text-base font-semibold text-slate-900">Workspace Divisi</h3>
+            <p className="text-xs text-slate-500">
+              Pilih divisi untuk membuka pencatatan absensi dan laporan operasional harian.
             </p>
           </div>
-          <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600">
-            <CalendarDays size={15} className="text-emerald-700" />
-            {new Intl.DateTimeFormat("id-ID", {
-              day: "numeric",
-              month: "long",
-              year: "numeric",
-            }).format(new Date())}
-          </div>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">
+        <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
           {divisions.map((division) => (
             <DivisionCard
               key={division.id}
@@ -141,9 +343,9 @@ export default function DashboardPage() {
                       pendingApprovals: "—",
                     }
                   : metricsByDivision[division.id] ?? {
-                  attendanceToday: 0,
-                  submittedReports: 0,
-                  pendingApprovals: 0,
+                      attendanceToday: 0,
+                      submittedReports: 0,
+                      pendingApprovals: 0,
                     }
               }
             />
@@ -151,170 +353,165 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      <section className="space-y-4">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400">
-            Ringkasan umum
-          </p>
-          <h2 className="mt-1 text-xl font-bold text-slate-900">Aktivitas Hari Ini</h2>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {[
-            {
-              label: "Total catatan absensi hari ini",
-              value: todayAttendance.length,
-              icon: Users,
-              style: "bg-emerald-50 text-emerald-800",
-              note: "Seluruh divisi",
-            },
-            {
-              label: "Total laporan dikirim",
-              value: submittedReports.length,
-              icon: FileText,
-              style: "bg-blue-50 text-blue-800",
-              note: "Tidak termasuk draft",
-            },
-            {
-              label: "Menunggu approval",
-              value: pendingReports.length,
-              icon: Clock3,
-              style: "bg-amber-50 text-amber-800",
-              note: "Perlu tinjauan penanggung jawab",
-            },
-          ].map(({ label, value, icon: Icon, style, note }) => (
-            <article key={label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-sm font-medium text-slate-500">{label}</p>
-                  <p className="mt-3 text-3xl font-bold tracking-tight text-slate-950">
-                    {ready ? value : "—"}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-400">{note}</p>
-                </div>
-                <div className={`grid h-11 w-11 place-items-center rounded-xl ${style}`}>
-                  <Icon size={20} />
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
-
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,.8fr)]">
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <div>
-                <h3 className="font-bold text-slate-900">Laporan Terbaru</h3>
-                <p className="mt-0.5 text-xs text-slate-500">Aktivitas laporan dari seluruh divisi</p>
-              </div>
+      {/* Recent Reports & Operational Activity */}
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(310px,0.85fr)]">
+        <Card>
+          <CardHeader
+            title="Laporan Terbaru"
+            description="Laporan operasional terkini dari seluruh divisi"
+            action={
               <Link
                 href="/reports"
-                className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800 hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:text-brand-800 hover:underline"
               >
                 Semua laporan <ArrowUpRight size={14} />
               </Link>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-sm">
-                <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
-                  <tr>
-                    <th className="px-5 py-3 font-semibold">Laporan</th>
-                    <th className="px-5 py-3 font-semibold">Divisi</th>
-                    <th className="px-5 py-3 font-semibold">Tanggal</th>
-                    <th className="px-5 py-3 font-semibold">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {recentReports.map((report) => (
+            }
+          />
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-5 py-3">Laporan</th>
+                  <th className="px-4 py-3">Divisi</th>
+                  <th className="px-4 py-3">Tanggal</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Detail</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {!ready ? (
+                  <TableLoadingRow colSpan={5} />
+                ) : recentReports.length ? (
+                  recentReports.map((report) => (
                     <tr
                       key={report.id}
-                      className="cursor-pointer hover:bg-slate-50"
-                      onClick={() => setSelectedReport(report)}
+                      className="transition-colors hover:bg-slate-50/80"
                     >
-                      <td className="px-5 py-3.5">
-                        <p className="font-semibold text-slate-800">{report.reportName}</p>
-                        <p className="mt-0.5 text-xs text-slate-400">
-                          {report.reportNumber} · {report.submittedBy}
+                      <td className="px-5 py-3">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedReport(report)}
+                          className="text-left font-medium text-slate-900 transition-colors hover:text-brand-700"
+                        >
+                          {report.reportName}
+                        </button>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          <span className="font-mono text-[11px]">{report.reportNumber}</span> ·{" "}
+                          {report.submittedBy}
                         </p>
                       </td>
-                      <td className="px-5 py-3.5 text-slate-600">{report.department}</td>
-                      <td className="px-5 py-3.5 text-slate-600">{formatDate(report.reportDate)}</td>
-                      <td className="px-5 py-3.5">
+                      <td className="px-4 py-3 text-slate-600">{report.department}</td>
+                      <td className="tabular px-4 py-3 text-slate-600">
+                        {formatDate(report.reportDate)}
+                      </td>
+                      <td className="px-4 py-3">
                         <ReportStatusBadge status={report.status} />
                       </td>
-                    </tr>
-                  ))}
-                  {!recentReports.length && (
-                    <tr>
-                      <td colSpan={4} className="px-5 py-10 text-center text-sm text-slate-500">
-                        Belum ada laporan.
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedReport(report)}
+                          aria-label={`Lihat detail ${report.reportName}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                        >
+                          <Eye size={16} />
+                        </button>
                       </td>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
+                  ))
+                ) : (
+                  <TableEmptyRow
+                    colSpan={5}
+                    title="Belum ada laporan"
+                    description="Laporan yang dibuat oleh setiap divisi akan muncul di sini."
+                  />
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
 
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-slate-900">Aktivitas Operasional</h3>
-                <p className="mt-0.5 text-xs text-slate-500">Aktivitas terbaru dari PostgreSQL</p>
-              </div>
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-slate-100 text-slate-600">
-                <Activity size={18} />
+        <Card>
+          <CardHeader
+            title="Aktivitas Terkini"
+            description="Pembaruan absensi dan pelaporan terbaru"
+            icon={
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600">
+                <Activity size={16} />
               </span>
-            </div>
-            <div className="mt-5 space-y-4">
-              {recentActivities.map((activity) => {
-                const Icon = activity.icon;
-                return (
-                  <div key={activity.id} className="flex gap-3">
-                    <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${activity.color}`}>
-                      <Icon size={16} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-slate-800">{activity.title}</p>
-                      <div className="mt-0.5 flex justify-between gap-2 text-xs text-slate-500">
-                        <span className="truncate">{activity.detail}</span>
-                        <time className="shrink-0">{formatTime(activity.timestamp)}</time>
+            }
+          />
+          <CardContent className="p-4">
+            {recentActivities.length ? (
+              <div className="space-y-3.5">
+                {recentActivities.map((activity) => {
+                  const Icon = activity.icon;
+                  return (
+                    <div key={activity.id} className="flex items-start gap-3">
+                      <span
+                        className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg border ${activity.color}`}
+                      >
+                        <Icon size={15} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px] font-medium text-slate-900">
+                          {activity.title}
+                        </p>
+                        <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-slate-500">
+                          <span className="truncate">{activity.detail}</span>
+                          <time className="tabular shrink-0 text-[11px] text-slate-400">
+                            {formatTime(activity.timestamp)}
+                          </time>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
-              {!recentActivities.length && (
-                <p className="py-8 text-center text-sm text-slate-500">Belum ada aktivitas.</p>
-              )}
-            </div>
-          </section>
-        </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="py-8 text-center text-sm text-slate-500">
+                {ready ? "Belum ada aktivitas tercatat." : "Memuat aktivitas..."}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="mb-5 flex items-center justify-between">
-            <div>
-              <h3 className="font-bold text-slate-900">Ringkasan Divisi</h3>
-              <p className="mt-0.5 text-xs text-slate-500">Distribusi catatan absensi hari ini</p>
-            </div>
-            <CheckCircle2 size={19} className="text-emerald-700" />
-          </div>
+      {/* Division Attendance Distribution */}
+      <Card>
+        <CardHeader
+          title="Distribusi Absensi Hari Ini"
+          description="Sebaran catatan kehadiran harian per divisi"
+          action={
+            <span className="tabular text-xs font-medium text-slate-500">
+              Total: <strong className="text-slate-900">{ready ? todayAttendance.length : "—"}</strong>
+            </span>
+          }
+        />
+        <CardContent>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {divisions.map((division) => {
               const count = todayAttendance.filter(
                 (record) => record.divisionId === division.id,
               ).length;
               const percent = todayAttendance.length
-                ? (count / todayAttendance.length) * 100
+                ? Math.round((count / todayAttendance.length) * 100)
                 : 0;
               return (
-                <div key={division.id}>
-                  <div className="mb-2 flex justify-between text-sm">
+                <div key={division.id} className="space-y-2">
+                  <div className="flex items-baseline justify-between text-xs">
                     <span className="font-medium text-slate-700">{division.name}</span>
-                    <span className="font-bold text-slate-900">{ready ? count : "—"}</span>
+                    <span className="tabular text-slate-500">
+                      <strong className="font-semibold text-slate-900">
+                        {ready ? count : "—"}
+                      </strong>
+                      {ready && todayAttendance.length > 0 && ` (${percent}%)`}
+                    </span>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-slate-100">
                     <div
-                      className="h-full rounded-full bg-emerald-600 transition-all"
+                      className="h-full rounded-full bg-brand-600 transition-all duration-300"
                       style={{ width: `${percent}%` }}
                     />
                   </div>
@@ -322,8 +519,8 @@ export default function DashboardPage() {
               );
             })}
           </div>
-        </section>
-      </section>
+        </CardContent>
+      </Card>
 
       <ReportDetail
         report={selectedReport}
@@ -335,6 +532,8 @@ export default function DashboardPage() {
             [
               "pemakaian-benang",
               "pemakaian-karung",
+              "pemakaian-bahan-baku-produksi",
+              "timbangan-hasil-produksi",
               "serah-terima-hasil-produksi",
               "perbaikan-kanji",
               "laporan-plastik-kardus-bekas",

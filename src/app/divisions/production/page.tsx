@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, ClipboardList, FilePlus2, Users } from "lucide-react";
+import { ArrowRight, ClipboardList, Clock3, FilePlus2, Scale, Users } from "lucide-react";
 import ProductionTypeCard from "@/components/operations/ProductionTypeCard";
 import { useOperations } from "@/components/operations/OperationsProvider";
+import { PageHeader, StatCard } from "@/components/ui";
 import {
   getLocalDateString,
   isTapiocaProductionTypeId,
@@ -24,45 +25,43 @@ export default function ProductionWorkspacePage() {
   );
 
   return (
-    <div className="space-y-7">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Workspace Divisi"
+        title="Produksi"
+        description="Pilih lini produksi untuk membuka terminal absensi, ringkasan harian, dan pencatatan laporan produksi."
+        backHref="/dashboard"
+        backLabel="Kembali ke dashboard"
+      />
+
+      <div className="grid gap-3.5 sm:grid-cols-3">
+        <StatCard
+          label="Absensi produksi hari ini"
+          value={ready ? todayAttendance.length : "—"}
+          icon={<Users size={18} />}
+          tone="success"
+        />
+        <StatCard
+          label="Laporan dikirim"
+          value={ready ? submittedReports.length : "—"}
+          icon={<ClipboardList size={18} />}
+          tone="info"
+        />
+        <StatCard
+          label="Menunggu approval"
+          value={ready ? pending.length : "—"}
+          icon={<Clock3 size={18} />}
+          tone="warning"
+          href="/approvals"
+          note="Lihat antrean review"
+        />
+      </div>
+
+      <section className="space-y-3">
         <div>
-          <Link href="/dashboard" className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-emerald-800">
-            <ArrowLeft size={14} /> Kembali ke dashboard
-          </Link>
-          <p className="text-sm font-semibold text-emerald-800">Workspace Divisi</p>
-          <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">
-            Produksi
-          </h2>
-          <p className="mt-1 max-w-2xl text-sm text-slate-500">
-            Pilih tipe produksi untuk membuka absensi, ringkasan harian, dan laporan lini tersebut.
-          </p>
-        </div>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        {[
-          { label: "Absensi produksi hari ini", value: todayAttendance.length, icon: Users },
-          { label: "Laporan dikirim", value: submittedReports.length, icon: ClipboardList },
-          { label: "Menunggu approval", value: pending.length, icon: ClipboardList },
-        ].map(({ label, value, icon: Icon }) => (
-          <div key={label} className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-800">
-              <Icon size={19} />
-            </span>
-            <div>
-              <p className="text-2xl font-bold text-slate-900">{ready ? value : "—"}</p>
-              <p className="text-xs text-slate-500">{label}</p>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <section>
-        <div className="mb-4">
-          <h3 className="font-bold text-slate-900">Tipe Produksi</h3>
-          <p className="mt-1 text-sm text-slate-500">
-            Varian Tapioka dikelola melalui satu workspace dan satu form laporan.
+          <h3 className="text-base font-semibold text-slate-900">Lini & Formulir Produksi</h3>
+          <p className="text-xs text-slate-500">
+            Varian Tapioka dikelola melalui satu workspace dan satu form laporan gabungan.
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -98,39 +97,53 @@ export default function ProductionWorkspacePage() {
               />
             );
           })}
+
           <Link
             href="/reports/pemakaian-bahan-baku-produksi"
-            className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-blue-300 hover:shadow-md"
+            className="group flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-colors hover:border-blue-300 hover:bg-blue-50/15"
           >
-            <span className="grid h-11 w-11 place-items-center rounded-xl bg-blue-100 text-blue-800">
-              <FilePlus2 size={21} />
-            </span>
-            <h3 className="mt-4 font-bold text-slate-900">
+            <div className="flex items-start justify-between gap-3">
+              <span className="grid h-10 w-10 place-items-center rounded-lg border border-blue-100 bg-blue-50 text-blue-700">
+                <FilePlus2 size={19} />
+              </span>
+              <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                Form harian
+              </span>
+            </div>
+            <h3 className="mt-4 text-[15px] font-semibold text-slate-900 group-hover:text-blue-700">
               Catatan Pemakaian Bahan Baku
             </h3>
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 flex-1 text-sm leading-5 text-slate-500">
               Catat stok awal, Palet 1–20, terpakai, dan sisa untuk mesin M1–M12.
             </p>
-            <p className="mt-4 text-xs font-bold text-blue-800">
-              Buka form harian →
-            </p>
+            <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs font-semibold text-blue-700">
+              <span>Buka form harian</span>
+              <ArrowRight size={15} className="transition-transform group-hover:translate-x-0.5" />
+            </div>
           </Link>
+
           <Link
             href="/reports/timbangan-hasil-produksi"
-            className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-violet-300 hover:shadow-md"
+            className="group flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-colors hover:border-violet-300 hover:bg-violet-50/15"
           >
-            <span className="grid h-11 w-11 place-items-center rounded-xl bg-violet-100 text-violet-800">
-              <FilePlus2 size={21} />
-            </span>
-            <h3 className="mt-4 font-bold text-slate-900">
+            <div className="flex items-start justify-between gap-3">
+              <span className="grid h-10 w-10 place-items-center rounded-lg border border-violet-100 bg-violet-50 text-violet-700">
+                <Scale size={19} />
+              </span>
+              <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                Form harian
+              </span>
+            </div>
+            <h3 className="mt-4 text-[15px] font-semibold text-slate-900 group-hover:text-violet-700">
               Timbangan Hasil Produksi
             </h3>
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 flex-1 text-sm leading-5 text-slate-500">
               Catat jumlah zak per palet untuk setiap varian produk produksi.
             </p>
-            <p className="mt-4 text-xs font-bold text-violet-800">
-              Buka form harian →
-            </p>
+            <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs font-semibold text-violet-700">
+              <span>Buka form harian</span>
+              <ArrowRight size={15} className="transition-transform group-hover:translate-x-0.5" />
+            </div>
           </Link>
         </div>
       </section>

@@ -3,6 +3,7 @@
 import JsBarcode from "jsbarcode";
 import { Download } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@/components/ui";
 
 export default function DownloadBarcodeButton({
   value,
@@ -13,7 +14,10 @@ export default function DownloadBarcodeButton({
   fileName: string;
   compact?: boolean;
 }) {
-  const [feedback, setFeedback] = useState<{ success: boolean; message: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    success: boolean;
+    message: string;
+  } | null>(null);
 
   const downloadBarcode = () => {
     setFeedback(null);
@@ -26,13 +30,16 @@ export default function DownloadBarcodeButton({
       margin: 18,
       fontSize: 24,
       textMargin: 8,
-      lineColor: "#10233f",
+      lineColor: "#0f1f38",
       background: "#ffffff",
     });
 
     canvas.toBlob((blob) => {
       if (!blob) {
-        setFeedback({ success: false, message: "PNG barcode gagal dibuat. Coba unduh lagi." });
+        setFeedback({
+          success: false,
+          message: "PNG barcode gagal dibuat. Coba unduh lagi.",
+        });
         return;
       }
 
@@ -45,27 +52,30 @@ export default function DownloadBarcodeButton({
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setFeedback({ success: true, message: "PNG barcode berhasil dibuat. Periksa folder unduhan." });
+      setFeedback({
+        success: true,
+        message: "PNG barcode berhasil dibuat. Periksa folder unduhan.",
+      });
     }, "image/png");
   };
 
   return (
     <div>
-      <button
-        type="button"
+      <Button
+        variant="secondary"
+        size={compact ? "xs" : "sm"}
         onClick={downloadBarcode}
         aria-label={`Unduh barcode Code 128 ${value} sebagai PNG`}
-        className={`inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-700 font-semibold text-emerald-900 transition hover:bg-emerald-100 ${
-          compact ? "px-2.5 py-1.5 text-xs" : "px-3 py-2 text-sm"
-        }`}
       >
-        <Download size={compact ? 14 : 16} />
+        <Download size={compact ? 13 : 15} />
         Unduh PNG
-      </button>
+      </Button>
       {feedback && (
         <p
           role="status"
-          className={`mt-1 text-xs ${feedback.success ? "text-green-800" : "text-red-700"}`}
+          className={`mt-1 text-xs ${
+            feedback.success ? "text-emerald-700" : "text-red-700"
+          }`}
         >
           {feedback.message}
         </p>

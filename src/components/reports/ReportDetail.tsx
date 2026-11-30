@@ -1,6 +1,7 @@
 "use client";
+
 import { useState } from "react";
-import { Trash2, X } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { Report } from "@/types/report";
 import { ThreadUsageReport } from "@/types/threadUsage";
 import type { MachineStockUsage } from "@/types/threadUsage";
@@ -13,6 +14,7 @@ import {
   parseKanjiReworkHandover,
   parseProductionHandover,
 } from "@/lib/operationsValidation";
+import { Alert, Button, Modal, type ModalSize } from "@/components/ui";
 import ReportStatusBadge from "./ReportStatusBadge";
 
 type BagUsageReport = Report & { bagUsage: MachineStockUsage[] };
@@ -28,9 +30,7 @@ type ReportDetailData =
   | WasteMaterialReport
   | OperationsReport;
 
-function hasBagUsage(
-  report: ReportDetailData,
-): report is BagUsageReport {
+function hasBagUsage(report: ReportDetailData): report is BagUsageReport {
   return "bagUsage" in report && Array.isArray(report.bagUsage);
 }
 
@@ -65,10 +65,13 @@ export default function ReportDetail({
 }) {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+
   if (!report) return null;
-  const productionTypeId = "productionTypeId" in report && typeof report.productionTypeId === "string"
-    ? report.productionTypeId
-    : undefined;
+
+  const productionTypeId =
+    "productionTypeId" in report && typeof report.productionTypeId === "string"
+      ? report.productionTypeId
+      : undefined;
   const machineUsage = "machineUsage" in report ? report.machineUsage : undefined;
   const bagUsage = hasBagUsage(report) ? report.bagUsage : undefined;
   const maizenaProduction =
@@ -89,6 +92,20 @@ export default function ReportDetail({
   const kanjiReworkHandover = hasKanjiReworkHandover(report)
     ? report.kanjiReworkHandover
     : undefined;
+
+  const modalSize: ModalSize =
+    productionMaterialUsage || productionHandover
+      ? "2xl"
+      : machineUsage ||
+          bagUsage ||
+          maizenaProduction ||
+          saguProduction ||
+          tapiocaProduction ||
+          kanjiReworkHandover ||
+          productionWeighing
+        ? "xl"
+        : "lg";
+
   const threadTotals = machineUsage?.reduce(
     (totals, machine) => ({
       openingStock: totals.openingStock + machine.openingStock,
@@ -98,6 +115,7 @@ export default function ReportDetail({
     }),
     { openingStock: 0, added: 0, used: 0, remaining: 0 },
   );
+
   const bagTotals = bagUsage?.reduce(
     (totals, machine) => ({
       openingStock: totals.openingStock + machine.openingStock,
@@ -107,11 +125,14 @@ export default function ReportDetail({
     }),
     { openingStock: 0, added: 0, used: 0, remaining: 0 },
   );
+
   const deleteReport = async () => {
     if (
       !onDelete ||
       deleting ||
-      !window.confirm("Pindahkan laporan ini ke Vault? Laporan dapat dipulihkan selama 30 hari.")
+      !window.confirm(
+        "Pindahkan laporan ini ke Vault? Laporan dapat dipulihkan selama 30 hari.",
+      )
     ) {
       return;
     }
@@ -122,202 +143,496 @@ export default function ReportDetail({
       await onDelete();
     } catch (error) {
       setDeleteError(
-        error instanceof Error ? error.message : "Laporan gagal dihapus. Silakan coba kembali.",
+        error instanceof Error
+          ? error.message
+          : "Laporan gagal dihapus. Silakan coba kembali.",
       );
     } finally {
       setDeleting(false);
     }
   };
-  return <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto p-4">
-    <button className="absolute inset-0 bg-slate-950/40" onClick={onClose} aria-label="Tutup"/>
-    <div className="relative flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-xl bg-white shadow-xl">
-      <div className="flex shrink-0 items-center justify-between border-b px-5 py-4"><h2 className="font-bold">Detail Laporan</h2><button onClick={onClose} className="rounded p-1 hover:bg-slate-100"><X size={18}/></button></div>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-5">
-        <div className="flex justify-between"><div><p className="text-xs text-slate-500">Nomor Laporan</p><p className="font-semibold">{report.reportNumber}</p></div><ReportStatusBadge status={report.status}/></div>
-        <dl className="grid grid-cols-2 gap-4 rounded-lg bg-slate-50 p-4 text-sm"><div><dt className="text-xs text-slate-500">Nama Laporan</dt><dd className="mt-1 font-medium">{report.reportName}</dd></div><div><dt className="text-xs text-slate-500">Departemen</dt><dd className="mt-1 font-medium">{report.department}</dd></div><div><dt className="text-xs text-slate-500">Dibuat oleh</dt><dd className="mt-1 font-medium">{report.submittedBy}</dd></div><div><dt className="text-xs text-slate-500">Tanggal</dt><dd className="mt-1 font-medium">{report.reportDate}</dd></div></dl>
-        {productionTypeId && <div className="rounded-lg border border-emerald-100 bg-emerald-50 p-3 text-sm"><p className="text-xs font-semibold text-emerald-800">Tipe produksi</p><p className="mt-1 capitalize">{tapiocaProduction ? "Tepung Tapioka" : productionTypeId.replaceAll("-", " ")}</p></div>}
-        {report.notes && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"><p className="text-xs font-semibold text-amber-800">{report.status === "revision_requested" ? "Catatan revisi" : "Catatan laporan"}</p><p className="mt-1">{report.notes}</p></div>}
+
+  return (
+    <Modal
+      open={Boolean(report)}
+      onClose={onClose}
+      title={report.reportName}
+      subtitle={`${report.reportNumber} · ${report.department}`}
+      size={modalSize}
+      headerExtra={<ReportStatusBadge status={report.status} />}
+      closeLabel="Tutup detail laporan"
+      footer={
+        <div className="space-y-3">
+          {deleteError && <Alert tone="danger">{deleteError}</Alert>}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button variant="secondary" size="md" onClick={onClose} disabled={deleting}>
+              Tutup
+            </Button>
+            {onDelete && (
+              <Button
+                variant="danger-outline"
+                size="md"
+                onClick={() => void deleteReport()}
+                disabled={deleting}
+              >
+                <Trash2 size={15} />
+                {deleting ? "Menghapus..." : "Hapus Laporan"}
+              </Button>
+            )}
+            {onEdit && (
+              <Button variant="primary" size="md" onClick={onEdit} disabled={deleting}>
+                <Pencil size={15} />
+                Edit Laporan
+              </Button>
+            )}
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-5">
+        {/* Report Metadata */}
+        <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <dt className="text-xs font-medium text-slate-500">Nomor Laporan</dt>
+            <dd className="mt-1 font-mono text-xs font-semibold text-slate-900">
+              {report.reportNumber}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs font-medium text-slate-500">Departemen</dt>
+            <dd className="mt-1 font-medium text-slate-900">{report.department}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-medium text-slate-500">Dibuat oleh</dt>
+            <dd className="mt-1 font-medium text-slate-900">{report.submittedBy}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-medium text-slate-500">Tanggal Laporan</dt>
+            <dd className="tabular mt-1 font-medium text-slate-900">
+              {report.reportDate}
+            </dd>
+          </div>
+          {productionTypeId && (
+            <div className="sm:col-span-2 lg:col-span-4">
+              <dt className="text-xs font-medium text-slate-500">Lini Produksi</dt>
+              <dd className="mt-1 font-medium capitalize text-brand-700">
+                {tapiocaProduction
+                  ? "Tepung Tapioka"
+                  : productionTypeId.replaceAll("-", " ")}
+              </dd>
+            </div>
+          )}
+        </dl>
+
+        {report.notes && (
+          <Alert
+            tone={report.status === "revision_requested" ? "danger" : "warning"}
+            title={
+              report.status === "revision_requested"
+                ? "Catatan Revisi Penanggung Jawab"
+                : "Catatan Laporan"
+            }
+          >
+            {report.notes}
+          </Alert>
+        )}
+
+        {/* Production Handover */}
         {productionHandover && (
-          <>
+          <section className="space-y-3">
             {!productionHandover.recordings && (
-              <dl className="grid grid-cols-2 gap-4 rounded-lg border border-emerald-100 bg-emerald-50 p-4 text-sm">
+              <dl className="grid grid-cols-2 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
                 <div>
                   <dt className="text-xs text-slate-500">Nama pemberi</dt>
-                  <dd className="mt-1 font-medium">{productionHandover.giver}</dd>
+                  <dd className="mt-1 font-medium text-slate-900">
+                    {productionHandover.giver}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-slate-500">Nama penerima</dt>
-                  <dd className="mt-1 font-medium">{productionHandover.receiver}</dd>
+                  <dd className="mt-1 font-medium text-slate-900">
+                    {productionHandover.receiver}
+                  </dd>
                 </div>
               </dl>
             )}
-            <div className="space-y-3 overflow-x-auto">
-              <h3 className="text-sm font-bold">Rincian Hasil Produksi</h3>
+            <h3 className="text-sm font-semibold text-slate-900">
+              Rincian Hasil Produksi
+            </h3>
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
               <table className="w-full min-w-[720px] text-sm">
-                <thead className="bg-slate-50 text-xs text-slate-500">
+                <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
                   <tr>
-                    <th className="px-3 py-2 text-left">Jenis produk</th>
-                    {Array.from({ length: productionHandover.quantityColumnCount }, (_, index) => {
-                      const recording = productionHandover.recordings?.[index];
-                      return (
-                        <th key={index} className="min-w-36 px-3 py-2 text-left align-top">
-                          <div className="space-y-1">
-                            <p className="text-right font-semibold">
-                              {recording?.time
-                                ? `Jam ${recording.time}`
-                                : `Pencatatan ${index + 1}`}
-                            </p>
-                            <p className="font-normal">
-                              Pemberi: {recording?.giver || (productionHandover.recordings ? "—" : productionHandover.giver)}
-                            </p>
-                            <p className="font-normal">
-                              Penerima: {recording?.receiver || (productionHandover.recordings ? "—" : productionHandover.receiver)}
-                            </p>
-                            <p className="text-right font-normal">Quantity</p>
-                          </div>
-                        </th>
-                      );
-                    })}
-                    <th className="px-3 py-2 text-left">Keterangan</th>
+                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                      Jenis produk
+                    </th>
+                    {Array.from(
+                      { length: productionHandover.quantityColumnCount },
+                      (_, index) => {
+                        const recording = productionHandover.recordings?.[index];
+                        return (
+                          <th
+                            key={index}
+                            className="min-w-36 px-3.5 py-2.5 text-left align-top"
+                          >
+                            <div className="space-y-0.5">
+                              <p className="tabular text-right font-semibold text-slate-800">
+                                {recording?.time
+                                  ? `Jam ${recording.time}`
+                                  : `Pencatatan ${index + 1}`}
+                              </p>
+                              <p className="font-normal text-slate-500">
+                                Pemberi:{" "}
+                                {recording?.giver ||
+                                  (productionHandover.recordings
+                                    ? "—"
+                                    : productionHandover.giver)}
+                              </p>
+                              <p className="font-normal text-slate-500">
+                                Penerima:{" "}
+                                {recording?.receiver ||
+                                  (productionHandover.recordings
+                                    ? "—"
+                                    : productionHandover.receiver)}
+                              </p>
+                              <p className="text-right text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                                Qty
+                              </p>
+                            </div>
+                          </th>
+                        );
+                      },
+                    )}
+                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                      Keterangan
+                    </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-slate-100">
                   {productionHandover.items.map((item) => (
-                    <tr key={item.productType}>
-                      <td className="px-3 py-2">{item.productType}</td>
+                    <tr key={item.productType} className="hover:bg-slate-50/70">
+                      <td className="px-3.5 py-2.5 font-medium text-slate-800">
+                        {item.productType}
+                      </td>
                       {item.quantities.map((quantity, index) => (
-                        <td key={index} className="px-3 py-2 text-right">
+                        <td
+                          key={index}
+                          className="tabular px-3.5 py-2.5 text-right text-slate-700"
+                        >
                           {quantity?.toLocaleString("id-ID") ?? "—"}
                         </td>
                       ))}
-                      <td className="px-3 py-2">{item.notes || "—"}</td>
+                      <td className="px-3.5 py-2.5 text-slate-600">
+                        {item.notes || "—"}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </>
+          </section>
         )}
+
+        {/* Kanji Rework Handover */}
         {kanjiReworkHandover && (
-          <>
-            <dl className="grid grid-cols-2 gap-4 rounded-lg border border-emerald-100 bg-emerald-50 p-4 text-sm">
+          <section className="space-y-3">
+            <dl className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-3">
               <div>
                 <dt className="text-xs text-slate-500">Diserahkan oleh Produksi</dt>
-                <dd className="mt-1 font-medium">{kanjiReworkHandover.giver}</dd>
+                <dd className="mt-1 font-medium text-slate-900">
+                  {kanjiReworkHandover.giver}
+                </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Diterima oleh Gudang Barang Jadi</dt>
-                <dd className="mt-1 font-medium">{kanjiReworkHandover.receiver}</dd>
+                <dt className="text-xs text-slate-500">
+                  Diterima oleh Gudang Barang Jadi
+                </dt>
+                <dd className="mt-1 font-medium text-slate-900">
+                  {kanjiReworkHandover.receiver}
+                </dd>
               </div>
-              <div className="col-span-2">
+              <div>
                 <dt className="text-xs text-slate-500">Konfirmasi penerimaan</dt>
-                <dd className="mt-1 font-medium">
-                  {kanjiReworkHandover.receiverConfirmed ? "Sudah dikonfirmasi" : "Belum dikonfirmasi"}
+                <dd
+                  className={`mt-1 font-semibold ${
+                    kanjiReworkHandover.receiverConfirmed
+                      ? "text-emerald-700"
+                      : "text-amber-700"
+                  }`}
+                >
+                  {kanjiReworkHandover.receiverConfirmed
+                    ? "Sudah dikonfirmasi"
+                    : "Belum dikonfirmasi"}
                 </dd>
               </div>
             </dl>
-            <div className="space-y-3 overflow-x-auto">
-              <h3 className="text-sm font-bold">Rincian Kanji Perbaikan</h3>
-              <table className="w-full min-w-[620px] text-sm">
-                <thead className="bg-slate-50 text-xs text-slate-500">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Rincian Kanji Perbaikan
+            </h3>
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full min-w-[600px] text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
                   <tr>
-                    <th className="px-3 py-2 text-left">Nama barang</th>
-                    <th className="px-3 py-2 text-right">Quantity</th>
-                    <th className="px-3 py-2 text-left">Satuan</th>
-                    <th className="px-3 py-2 text-left">Keterangan</th>
+                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                      Nama barang
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Quantity
+                    </th>
+                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                      Satuan
+                    </th>
+                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                      Keterangan
+                    </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-slate-100">
                   {kanjiReworkHandover.items.map((item, index) => (
-                    <tr key={`${item.itemName}-${index}`}>
-                      <td className="px-3 py-2">{item.itemName}</td>
-                      <td className="px-3 py-2 text-right">{item.quantity.toLocaleString("id-ID")}</td>
-                      <td className="px-3 py-2">{item.quantityUnit}</td>
-                      <td className="px-3 py-2">{item.notes || "—"}</td>
+                    <tr
+                      key={`${item.itemName}-${index}`}
+                      className="hover:bg-slate-50/70"
+                    >
+                      <td className="px-3.5 py-2.5 font-medium text-slate-800">
+                        {item.itemName}
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right text-slate-700">
+                        {item.quantity.toLocaleString("id-ID")}
+                      </td>
+                      <td className="px-3.5 py-2.5 text-slate-600">
+                        {item.quantityUnit}
+                      </td>
+                      <td className="px-3.5 py-2.5 text-slate-600">
+                        {item.notes || "—"}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
             {kanjiReworkHandover.notes && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
-                <p className="text-xs font-semibold text-amber-800">Keterangan serah terima</p>
-                <p className="mt-1">{kanjiReworkHandover.notes}</p>
-              </div>
+              <Alert tone="info" title="Keterangan serah terima">
+                {kanjiReworkHandover.notes}
+              </Alert>
             )}
-          </>
+          </section>
         )}
-        {machineUsage && <div className="space-y-3 overflow-x-auto"><h3 className="text-sm font-bold">Catatan Pemakaian Benang (roll/cone)</h3><table className="w-full min-w-[560px] text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-3 py-2 text-left">Mesin</th><th className="px-3 py-2 text-left">Warna benang</th><th className="px-3 py-2 text-right">Stok awal</th><th className="px-3 py-2 text-right">Tambahan</th><th className="px-3 py-2 text-right">Terpakai</th><th className="px-3 py-2 text-right">Sisa benang</th></tr></thead><tbody className="divide-y">{machineUsage.map(machine=><tr key={machine.machine}><td className="px-3 py-2">M{machine.machine}</td><td className="px-3 py-2">{machine.color ?? "—"}</td><td className="px-3 py-2 text-right">{machine.openingStock.toLocaleString("id-ID")}</td><td className="px-3 py-2 text-right">{machine.added.toLocaleString("id-ID")}</td><td className="px-3 py-2 text-right">{machine.used.toLocaleString("id-ID")}</td><td className="px-3 py-2 text-right font-semibold">{machine.remaining.toLocaleString("id-ID")}</td></tr>)}</tbody></table>{threadTotals && <div className="grid gap-2 sm:grid-cols-2"><p className="rounded-lg bg-slate-50 p-3 text-xs">Total stok awal: <strong>{threadTotals.openingStock.toLocaleString("id-ID")}</strong></p><p className="rounded-lg bg-slate-50 p-3 text-xs">Total tambahan stok: <strong>{threadTotals.added.toLocaleString("id-ID")}</strong></p><p className="rounded-lg bg-slate-50 p-3 text-xs">Total terpakai: <strong>{threadTotals.used.toLocaleString("id-ID")}</strong></p><p className="rounded-lg bg-emerald-50 p-3 text-xs">Total sisa benang: <strong>{threadTotals.remaining.toLocaleString("id-ID")}</strong></p></div>}</div>}
-        {bagUsage && (
-          <div className="space-y-3 overflow-x-auto">
-            <h3 className="text-sm font-bold">Catatan Pemakaian Karung (karung)</h3>
-            <table className="w-full min-w-[560px] text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-500">
-                <tr>
-                  <th className="px-3 py-2 text-left">Mesin</th>
-                  <th className="px-3 py-2 text-right">Stok awal</th>
-                  <th className="px-3 py-2 text-right">Tambahan</th>
-                  <th className="px-3 py-2 text-right">Terpakai</th>
-                  <th className="px-3 py-2 text-right">Sisa karung</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {bagUsage.map((machine) => (
-                  <tr key={machine.machine}>
-                    <td className="px-3 py-2">M{machine.machine}</td>
-                    <td className="px-3 py-2 text-right">{machine.openingStock.toLocaleString("id-ID")}</td>
-                    <td className="px-3 py-2 text-right">{machine.added.toLocaleString("id-ID")}</td>
-                    <td className="px-3 py-2 text-right">{machine.used.toLocaleString("id-ID")}</td>
-                    <td className="px-3 py-2 text-right font-semibold">{machine.remaining.toLocaleString("id-ID")}</td>
+
+        {/* Thread Usage */}
+        {machineUsage && (
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Catatan Pemakaian Benang (roll/cone)
+            </h3>
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full min-w-[560px] text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                  <tr>
+                    <th className="px-3.5 py-2.5 text-left font-semibold">Mesin</th>
+                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                      Warna benang
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Stok awal
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Tambahan
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Terpakai
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Sisa benang
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            {bagTotals && (
-              <div className="grid gap-2 sm:grid-cols-2">
-                <p className="rounded-lg bg-slate-50 p-3 text-xs">
-                  Total stok awal: <strong>{bagTotals.openingStock.toLocaleString("id-ID")}</strong>
-                </p>
-                <p className="rounded-lg bg-slate-50 p-3 text-xs">
-                  Total tambahan stok: <strong>{bagTotals.added.toLocaleString("id-ID")}</strong>
-                </p>
-                <p className="rounded-lg bg-slate-50 p-3 text-xs">
-                  Total terpakai: <strong>{bagTotals.used.toLocaleString("id-ID")}</strong>
-                </p>
-                <p className="rounded-lg bg-emerald-50 p-3 text-xs">
-                  Total sisa karung: <strong>{bagTotals.remaining.toLocaleString("id-ID")}</strong>
-                </p>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {machineUsage.map((machine) => (
+                    <tr key={machine.machine} className="hover:bg-slate-50/70">
+                      <td className="px-3.5 py-2.5 font-medium text-slate-800">
+                        M{machine.machine}
+                      </td>
+                      <td className="px-3.5 py-2.5 text-slate-600">
+                        {machine.color ?? "—"}
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right">
+                        {machine.openingStock.toLocaleString("id-ID")}
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right">
+                        {machine.added.toLocaleString("id-ID")}
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right">
+                        {machine.used.toLocaleString("id-ID")}
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right font-semibold text-emerald-700">
+                        {machine.remaining.toLocaleString("id-ID")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {threadTotals && (
+              <div className="grid gap-2.5 sm:grid-cols-4">
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <p className="text-slate-500">Total stok awal</p>
+                  <p className="tabular mt-1 text-base font-semibold text-slate-900">
+                    {threadTotals.openingStock.toLocaleString("id-ID")}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <p className="text-slate-500">Total tambahan</p>
+                  <p className="tabular mt-1 text-base font-semibold text-slate-900">
+                    {threadTotals.added.toLocaleString("id-ID")}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <p className="text-slate-500">Total terpakai</p>
+                  <p className="tabular mt-1 text-base font-semibold text-slate-900">
+                    {threadTotals.used.toLocaleString("id-ID")}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs">
+                  <p className="text-emerald-700">Total sisa benang</p>
+                  <p className="tabular mt-1 text-base font-semibold text-emerald-900">
+                    {threadTotals.remaining.toLocaleString("id-ID")}
+                  </p>
+                </div>
               </div>
             )}
-          </div>
+          </section>
         )}
+
+        {/* Bag Usage */}
+        {bagUsage && (
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Catatan Pemakaian Karung (karung)
+            </h3>
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full min-w-[540px] text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                  <tr>
+                    <th className="px-3.5 py-2.5 text-left font-semibold">Mesin</th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Stok awal
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Tambahan
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Terpakai
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Sisa karung
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {bagUsage.map((machine) => (
+                    <tr key={machine.machine} className="hover:bg-slate-50/70">
+                      <td className="px-3.5 py-2.5 font-medium text-slate-800">
+                        M{machine.machine}
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right">
+                        {machine.openingStock.toLocaleString("id-ID")}
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right">
+                        {machine.added.toLocaleString("id-ID")}
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right">
+                        {machine.used.toLocaleString("id-ID")}
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right font-semibold text-emerald-700">
+                        {machine.remaining.toLocaleString("id-ID")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {bagTotals && (
+              <div className="grid gap-2.5 sm:grid-cols-4">
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <p className="text-slate-500">Total stok awal</p>
+                  <p className="tabular mt-1 text-base font-semibold text-slate-900">
+                    {bagTotals.openingStock.toLocaleString("id-ID")}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <p className="text-slate-500">Total tambahan</p>
+                  <p className="tabular mt-1 text-base font-semibold text-slate-900">
+                    {bagTotals.added.toLocaleString("id-ID")}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <p className="text-slate-500">Total terpakai</p>
+                  <p className="tabular mt-1 text-base font-semibold text-slate-900">
+                    {bagTotals.used.toLocaleString("id-ID")}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs">
+                  <p className="text-emerald-700">Total sisa karung</p>
+                  <p className="tabular mt-1 text-base font-semibold text-emerald-900">
+                    {bagTotals.remaining.toLocaleString("id-ID")}
+                  </p>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Maizena RK Production */}
         {maizenaProduction && (
-          <>
-            <section className="space-y-3">
-              <h3 className="text-sm font-bold">Data Produksi Maizena RK</h3>
-              <dl className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-4 text-sm">
+          <div className="space-y-4">
+            <section className="space-y-2.5">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Data Produksi Maizena RK
+              </h3>
+              <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 <div>
                   <dt className="text-xs text-slate-500">Operator mesin</dt>
-                  <dd className="mt-1 font-medium">{maizenaProduction.operatorName || "—"}</dd>
+                  <dd className="mt-1 font-medium text-slate-900">
+                    {maizenaProduction.operatorName || "—"}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-slate-500">Teknisi</dt>
-                  <dd className="mt-1 font-medium">{maizenaProduction.technicianName || "—"}</dd>
+                  <dd className="mt-1 font-medium text-slate-900">
+                    {maizenaProduction.technicianName || "—"}
+                  </dd>
                 </div>
-                <div className="col-span-2">
+                <div>
+                  <dt className="text-xs text-slate-500">Roll Maizena</dt>
+                  <dd className="tabular mt-1 font-medium text-slate-900">
+                    {maizenaProduction.maizenaRoll?.toLocaleString("id-ID") ?? "—"}
+                  </dd>
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <dt className="text-xs text-slate-500">Staf produksi</dt>
+                  <dd className="mt-1 font-medium text-slate-900">
+                    {maizenaProduction.productionStaffNames?.length
+                      ? maizenaProduction.productionStaffNames.join(", ")
+                      : maizenaProduction.productionStaffName || "—"}
+                  </dd>
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3">
                   <dt className="text-xs text-slate-500">Counter mesin terpakai</dt>
-                  <dd className="mt-1 font-medium">
+                  <dd className="tabular mt-1 font-medium text-slate-900">
                     {maizenaProduction.machineCounters?.length ? (
-                      <ul className="space-y-1">
+                      <div className="flex flex-wrap gap-2">
                         {maizenaProduction.machineCounters.map((row, index) => (
-                          <li key={`${row.machineNumber ?? "unknown"}-${index}`}>
+                          <span
+                            key={`${row.machineNumber ?? "unknown"}-${index}`}
+                            className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs"
+                          >
                             {row.machineNumber === null
                               ? "Mesin belum dipilih"
                               : `M${row.machineNumber}`}
-                            : {row.counter?.toLocaleString("id-ID") ?? "—"}
-                          </li>
+                            : <strong>{row.counter?.toLocaleString("id-ID") ?? "—"}</strong>
+                          </span>
                         ))}
-                      </ul>
+                      </div>
                     ) : maizenaProduction.machineCounter !== null &&
                       maizenaProduction.machineCounter !== undefined ? (
                       maizenaProduction.machineCounter.toLocaleString("id-ID")
@@ -326,485 +641,611 @@ export default function ReportDetail({
                     )}
                   </dd>
                 </div>
-                <div className="col-span-2">
-                  <dt className="text-xs text-slate-500">Staf produksi</dt>
-                  <dd className="mt-1 font-medium">
-                    {maizenaProduction.productionStaffNames?.length
-                      ? maizenaProduction.productionStaffNames.join(", ")
-                      : maizenaProduction.productionStaffName || "—"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Roll Maizena</dt>
-                  <dd className="mt-1 font-medium">
-                    {maizenaProduction.maizenaRoll?.toLocaleString("id-ID") ?? "—"}
-                  </dd>
-                </div>
               </dl>
             </section>
-            <div className="space-y-2 overflow-x-auto">
-              <h3 className="text-sm font-bold">Hasil Produksi</h3>
-              <table className="w-full min-w-[480px] text-sm">
-                <thead className="bg-slate-50 text-xs text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2 text-left">Jenis produk</th>
-                    <th className="px-3 py-2 text-right">Quantity (kg)</th>
-                    <th className="px-3 py-2 text-right">Quantity (dus)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {maizenaProduction.products.map((product) => (
-                    <tr key={product.productType}>
-                      <td className="px-3 py-2">{product.productType}</td>
-                      <td className="px-3 py-2 text-right">
-                        {product.kilograms?.toLocaleString("id-ID") ?? "—"}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {product.dus?.toLocaleString("id-ID") ?? "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-slate-900">Hasil Produksi</h3>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                      <tr>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">
+                          Jenis produk
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-semibold">
+                          Qty (kg)
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-semibold">
+                          Qty (dus)
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {maizenaProduction.products.map((product) => (
+                        <tr key={product.productType}>
+                          <td className="px-3.5 py-2.5 text-slate-800">
+                            {product.productType}
+                          </td>
+                          <td className="tabular px-3.5 py-2.5 text-right">
+                            {product.kilograms?.toLocaleString("id-ID") ?? "—"}
+                          </td>
+                          <td className="tabular px-3.5 py-2.5 text-right">
+                            {product.dus?.toLocaleString("id-ID") ?? "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Bahan Baku Terpakai
+                </h3>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                      <tr>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">
+                          Bahan baku
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-semibold">
+                          Qty (kg)
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-semibold">
+                          Qty (karung)
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {maizenaProduction.rawMaterials.map((material) => (
+                        <tr key={material.materialType}>
+                          <td className="px-3.5 py-2.5 text-slate-800">
+                            {material.materialType}
+                          </td>
+                          <td className="tabular px-3.5 py-2.5 text-right">
+                            {material.kilograms?.toLocaleString("id-ID") ?? "—"}
+                          </td>
+                          <td className="tabular px-3.5 py-2.5 text-right">
+                            {material.sacks?.toLocaleString("id-ID") ?? "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
-            <div className="space-y-2 overflow-x-auto">
-              <h3 className="text-sm font-bold">Bahan Baku Terpakai</h3>
-              <table className="w-full min-w-[480px] text-sm">
-                <thead className="bg-slate-50 text-xs text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2 text-left">Jenis bahan baku</th>
-                    <th className="px-3 py-2 text-right">Quantity (kg)</th>
-                    <th className="px-3 py-2 text-right">Quantity (karung)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {maizenaProduction.rawMaterials.map((material) => (
-                    <tr key={material.materialType}>
-                      <td className="px-3 py-2">{material.materialType}</td>
-                      <td className="px-3 py-2 text-right">
-                        {material.kilograms?.toLocaleString("id-ID") ?? "—"}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {material.sacks?.toLocaleString("id-ID") ?? "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
+          </div>
         )}
+
+        {/* Sagu Production */}
         {saguProduction && (
-          <>
-            <section className="space-y-3">
-              <h3 className="text-sm font-bold">Data Produksi Tepung Sagu</h3>
-              <dl className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-4 text-sm">
+          <div className="space-y-4">
+            <section className="space-y-2.5">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Data Produksi Tepung Sagu
+              </h3>
+              <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-2">
                 <div>
                   <dt className="text-xs text-slate-500">Operator mesin</dt>
-                  <dd className="mt-1 font-medium">
-                    {saguProduction.operatorNames.length
-                      ? saguProduction.operatorNames.join(", ")
-                      : "—"}
+                  <dd className="mt-1 font-medium text-slate-900">
+                    {saguProduction.operatorNames.join(", ") || "—"}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-slate-500">Teknisi</dt>
-                  <dd className="mt-1 font-medium">
-                    {saguProduction.technicianNames.length
-                      ? saguProduction.technicianNames.join(", ")
-                      : "—"}
-                  </dd>
-                </div>
-                <div className="col-span-2">
-                  <dt className="text-xs text-slate-500">Counter mesin terpakai</dt>
-                  <dd className="mt-1 font-medium">
-                    {saguProduction.machineCounters.length ? (
-                      <ul className="space-y-1">
-                        {saguProduction.machineCounters.map((row, index) => (
-                          <li key={`${row.machineNumber ?? "unknown"}-${index}`}>
-                            {row.machineNumber === null
-                              ? "Mesin belum dipilih"
-                              : `M${row.machineNumber}`}
-                            : {row.counter?.toLocaleString("id-ID") ?? "—"}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      "—"
-                    )}
+                  <dd className="mt-1 font-medium text-slate-900">
+                    {saguProduction.technicianNames.join(", ") || "—"}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-slate-500">Staf produksi</dt>
-                  <dd className="mt-1 font-medium">
+                  <dd className="mt-1 font-medium text-slate-900">
                     {saguProduction.productionStaffNames.join(", ") || "—"}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-slate-500">Pencatatan roll tepung sagu</dt>
-                  <dd className="mt-1 font-medium">
-                    {saguProduction.rollCounts.length ? (
-                      <>
-                        <ul className="space-y-1">
-                          {saguProduction.rollCounts.map((count, index) => (
-                            <li key={index}>
-                              Baris {index + 1}: {count.toLocaleString("id-ID")}
-                            </li>
-                          ))}
-                        </ul>
-                        <p className="mt-2">
-                          Total:{" "}
-                          {saguProduction.rollCounts
-                            .reduce((total, count) => total + count, 0)
-                            .toLocaleString("id-ID")}
-                        </p>
-                      </>
+                  <dt className="text-xs text-slate-500">Penanggung jawab</dt>
+                  <dd className="mt-1 font-medium text-slate-900">
+                    {saguProduction.responsibleName || "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">Counter mesin terpakai</dt>
+                  <dd className="tabular mt-1 font-medium text-slate-900">
+                    {saguProduction.machineCounters.length ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {saguProduction.machineCounters.map((row, index) => (
+                          <span
+                            key={`${row.machineNumber ?? "unknown"}-${index}`}
+                            className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs"
+                          >
+                            {row.machineNumber === null
+                              ? "Belum dipilih"
+                              : `M${row.machineNumber}`}
+                            : <strong>{row.counter?.toLocaleString("id-ID") ?? "—"}</strong>
+                          </span>
+                        ))}
+                      </div>
                     ) : (
                       "—"
                     )}
                   </dd>
                 </div>
-                <div className="col-span-2">
-                  <dt className="text-xs text-slate-500">Penanggung jawab</dt>
-                  <dd className="mt-1 font-medium">{saguProduction.responsibleName || "—"}</dd>
+                <div>
+                  <dt className="text-xs text-slate-500">
+                    Pencatatan roll tepung sagu
+                  </dt>
+                  <dd className="tabular mt-1 font-medium text-slate-900">
+                    {saguProduction.rollCounts.length ? (
+                      <div className="space-y-1">
+                        <p className="text-xs text-slate-600">
+                          {saguProduction.rollCounts
+                            .map((count, i) => `Baris ${i + 1}: ${count.toLocaleString("id-ID")}`)
+                            .join(" · ")}
+                        </p>
+                        <p className="text-sm font-semibold text-emerald-700">
+                          Total:{" "}
+                          {saguProduction.rollCounts
+                            .reduce((total, count) => total + count, 0)
+                            .toLocaleString("id-ID")}{" "}
+                          roll
+                        </p>
+                      </div>
+                    ) : (
+                      "—"
+                    )}
+                  </dd>
                 </div>
               </dl>
             </section>
-            <div className="space-y-2 overflow-x-auto">
-              <h3 className="text-sm font-bold">Hasil Produksi</h3>
-              <table className="w-full min-w-[380px] text-sm">
-                <thead className="bg-slate-50 text-xs text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2 text-left">Jenis produk</th>
-                    <th className="px-3 py-2 text-right">Quantity (dus)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {saguProduction.products.map((product) => (
-                    <tr key={product.productType}>
-                      <td className="px-3 py-2">{product.productType}</td>
-                      <td className="px-3 py-2 text-right">
-                        {product.dus?.toLocaleString("id-ID") ?? "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-slate-900">Hasil Produksi</h3>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                      <tr>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">
+                          Jenis produk
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-semibold">
+                          Qty (dus)
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {saguProduction.products.map((product) => (
+                        <tr key={product.productType}>
+                          <td className="px-3.5 py-2.5 text-slate-800">
+                            {product.productType}
+                          </td>
+                          <td className="tabular px-3.5 py-2.5 text-right">
+                            {product.dus?.toLocaleString("id-ID") ?? "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Bahan Baku Terpakai
+                </h3>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                      <tr>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">
+                          Bahan baku
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-semibold">
+                          Qty (kg)
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-semibold">
+                          Qty (karung)
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {saguProduction.rawMaterials.map((material) => (
+                        <tr key={material.materialType}>
+                          <td className="px-3.5 py-2.5 text-slate-800">
+                            {material.materialType}
+                          </td>
+                          <td className="tabular px-3.5 py-2.5 text-right">
+                            {material.kilograms?.toLocaleString("id-ID") ?? "—"}
+                          </td>
+                          <td className="tabular px-3.5 py-2.5 text-right">
+                            {material.sacks?.toLocaleString("id-ID") ?? "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
-            <div className="space-y-2 overflow-x-auto">
-              <h3 className="text-sm font-bold">Bahan Baku Terpakai</h3>
-              <table className="w-full min-w-[480px] text-sm">
-                <thead className="bg-slate-50 text-xs text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2 text-left">Jenis bahan baku</th>
-                    <th className="px-3 py-2 text-right">Quantity (kg)</th>
-                    <th className="px-3 py-2 text-right">Quantity (karung)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {saguProduction.rawMaterials.map((material) => (
-                    <tr key={material.materialType}>
-                      <td className="px-3 py-2">{material.materialType}</td>
-                      <td className="px-3 py-2 text-right">
-                        {material.kilograms?.toLocaleString("id-ID") ?? "—"}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {material.sacks?.toLocaleString("id-ID") ?? "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
+          </div>
         )}
+
+        {/* Tapioca Production */}
         {tapiocaProduction && (
-          <>
-            <section className="space-y-3">
-              <h3 className="text-sm font-bold">Data Produksi Tepung Tapioka</h3>
-              <dl className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-4 text-sm">
+          <div className="space-y-4">
+            <section className="space-y-2.5">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Data Produksi Tepung Tapioka
+              </h3>
+              <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 <div>
                   <dt className="text-xs text-slate-500">Operator mesin</dt>
-                  <dd className="mt-1 font-medium">
+                  <dd className="mt-1 font-medium text-slate-900">
                     {tapiocaProduction.operatorNames.join(", ") || "—"}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-slate-500">Teknisi</dt>
-                  <dd className="mt-1 font-medium">
+                  <dd className="mt-1 font-medium text-slate-900">
                     {tapiocaProduction.technicianNames.join(", ") || "—"}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-slate-500">Counter conveyor</dt>
-                  <dd className="mt-1 font-medium">
+                  <dd className="tabular mt-1 font-medium text-slate-900">
                     {tapiocaProduction.conveyorCounter?.toLocaleString("id-ID") ?? "—"}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-slate-500">Selisih counter</dt>
-                  <dd className="mt-1 font-medium">
+                  <dd className="tabular mt-1 font-medium text-slate-900">
                     {tapiocaProduction.counterDifference?.toLocaleString("id-ID") ?? "—"}
                   </dd>
                 </div>
-                <div className="col-span-2">
+                <div className="sm:col-span-2">
                   <dt className="text-xs text-slate-500">
                     Timbangan plastik roll 1 kg
                   </dt>
-                  <dd className="mt-1 font-medium">
-                    {tapiocaProduction.plasticRollKilograms?.toLocaleString("id-ID") ?? "—"} kg
+                  <dd className="tabular mt-1 font-medium text-slate-900">
+                    {tapiocaProduction.plasticRollKilograms?.toLocaleString("id-ID") ??
+                      "—"}{" "}
+                    kg
                   </dd>
                 </div>
               </dl>
             </section>
-            <div className="space-y-2 overflow-x-auto">
-              <h3 className="text-sm font-bold">Counter Mesin per Varian</h3>
-              <table className="w-full min-w-[500px] text-sm">
-                <thead className="bg-slate-50 text-xs text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2 text-left">Varian</th>
-                    <th className="px-3 py-2 text-left">Mesin</th>
-                    <th className="px-3 py-2 text-right">Counter</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {tapiocaProduction.machineCounters.map((row, index) => (
-                    <tr key={`${row.productType}-${row.machineNumber}-${index}`}>
-                      <td className="px-3 py-2">{row.productType}</td>
-                      <td className="px-3 py-2">
-                        {row.machineNumber === null ? "—" : `M${row.machineNumber}`}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {row.counter?.toLocaleString("id-ID") ?? "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="space-y-2 overflow-x-auto">
-              <h3 className="text-sm font-bold">Staf Produksi dan Tugas</h3>
-              <table className="w-full min-w-[560px] text-sm">
-                <thead className="bg-slate-50 text-xs text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2 text-left">Nama</th>
-                    <th className="px-3 py-2 text-left">Tugas</th>
-                    <th className="px-3 py-2 text-left">Mesin</th>
-                    <th className="px-3 py-2 text-left">Warna benang</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {tapiocaProduction.staffAssignments.map((row, index) => (
-                    <tr key={`${row.name}-${row.task}-${index}`}>
-                      <td className="px-3 py-2">{row.name || "—"}</td>
-                      <td className="px-3 py-2">
-                        {tapiocaStaffTaskOptions.find(
-                          (option) => option.value === row.task,
-                        )?.label ?? row.task}
-                      </td>
-                      <td className="px-3 py-2">
-                        {row.task === "packing"
-                          ? row.sewingMachineNumber === null
-                            ? "—"
-                            : `MJ${row.sewingMachineNumber}`
-                          : row.task === "tumpah" && row.machineNumber !== null
-                            ? `M${row.machineNumber}`
-                            : "—"}
-                      </td>
-                      <td className="px-3 py-2">{row.color || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="space-y-2 overflow-x-auto">
-              <h3 className="text-sm font-bold">Waste Daun Bekas dan PE per Mesin</h3>
-              <table className="w-full min-w-[520px] text-sm">
-                <thead className="bg-slate-50 text-xs text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2 text-left">Mesin</th>
-                    <th className="px-3 py-2 text-right">Daun bekas (kg)</th>
-                    <th className="px-3 py-2 text-right">Waste PE (lembar)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {tapiocaProduction.wasteRecords.map((row, index) => (
-                    <tr key={`${row.machineNumber}-${index}`}>
-                      <td className="px-3 py-2">
-                        {row.machineNumber === null ? "—" : `M${row.machineNumber}`}
-                      </td>
-                      <td className="px-3 py-2 text-right">{row.usedLeavesKg?.toLocaleString("id-ID") ?? "—"}</td>
-                      <td className="px-3 py-2 text-right">{row.peSheets?.toLocaleString("id-ID") ?? "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <section className="space-y-2">
-              <h3 className="text-sm font-bold">Total Waste Laporan</h3>
-              <dl className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-4 text-sm">
-                <div>
-                  <dt className="text-xs text-slate-500">Reject (lembar)</dt>
-                  <dd className="mt-1 font-medium">
-                    {tapiocaProduction.wasteTotals.rejectSheets?.toLocaleString("id-ID") ?? "—"}
-                  </dd>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Counter Mesin per Varian
+                </h3>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                      <tr>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">Varian</th>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">Mesin</th>
+                        <th className="px-3.5 py-2.5 text-right font-semibold">Counter</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {tapiocaProduction.machineCounters.map((row, index) => (
+                        <tr key={`${row.productType}-${row.machineNumber}-${index}`}>
+                          <td className="px-3.5 py-2">{row.productType}</td>
+                          <td className="px-3.5 py-2">
+                            {row.machineNumber === null ? "—" : `M${row.machineNumber}`}
+                          </td>
+                          <td className="tabular px-3.5 py-2 text-right">
+                            {row.counter?.toLocaleString("id-ID") ?? "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Waste PE (kg)</dt>
-                  <dd className="mt-1 font-medium">
-                    {tapiocaProduction.wasteTotals.wastePeKg?.toLocaleString("id-ID") ?? "—"}
-                  </dd>
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Staf Produksi dan Tugas
+                </h3>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                      <tr>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">Nama</th>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">Tugas</th>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">Mesin</th>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">Warna</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {tapiocaProduction.staffAssignments.map((row, index) => (
+                        <tr key={`${row.name}-${row.task}-${index}`}>
+                          <td className="px-3.5 py-2">{row.name || "—"}</td>
+                          <td className="px-3.5 py-2">
+                            {tapiocaStaffTaskOptions.find(
+                              (option) => option.value === row.task,
+                            )?.label ?? row.task}
+                          </td>
+                          <td className="px-3.5 py-2">
+                            {row.task === "packing"
+                              ? row.sewingMachineNumber === null
+                                ? "—"
+                                : `MJ${row.sewingMachineNumber}`
+                              : row.task === "tumpah" && row.machineNumber !== null
+                                ? `M${row.machineNumber}`
+                                : "—"}
+                          </td>
+                          <td className="px-3.5 py-2">{row.color || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Waste cover roll (kg)</dt>
-                  <dd className="mt-1 font-medium">
-                    {tapiocaProduction.wasteTotals.wasteCoverRollKg?.toLocaleString("id-ID") ?? "—"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Waste kardus roll (kg)</dt>
-                  <dd className="mt-1 font-medium">
-                    {tapiocaProduction.wasteTotals.wasteCardboardRollKg?.toLocaleString("id-ID") ?? "—"}
-                  </dd>
-                </div>
-              </dl>
-            </section>
-            <div className="space-y-2 overflow-x-auto">
-              <h3 className="text-sm font-bold">Hasil Produksi</h3>
-              <table className="w-full min-w-[480px] text-sm">
-                <thead className="bg-slate-50 text-xs text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2 text-left">Varian produk</th>
-                    <th className="px-3 py-2 text-right">Quantity (zak)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {tapiocaProduction.products.map((row) => (
-                    <tr key={row.productType}>
-                      <td className="px-3 py-2">{row.productType}</td>
-                      <td className="px-3 py-2 text-right">
-                        {row.sacks?.toLocaleString("id-ID") ?? "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              </div>
             </div>
-            <div className="space-y-2 overflow-x-auto">
-              <h3 className="text-sm font-bold">Bahan Baku Terpakai</h3>
-              <table className="w-full min-w-[480px] text-sm">
-                <thead className="bg-slate-50 text-xs text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2 text-left">Jenis bahan baku</th>
-                    <th className="px-3 py-2 text-right">Quantity (kg)</th>
-                    <th className="px-3 py-2 text-right">Quantity (karung)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {tapiocaProduction.rawMaterials.map((row) => (
-                    <tr key={row.materialType}>
-                      <td className="px-3 py-2">{row.materialType}</td>
-                      <td className="px-3 py-2 text-right">
-                        {row.kilograms?.toLocaleString("id-ID") ?? "—"}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {row.sacks?.toLocaleString("id-ID") ?? "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Waste Daun Bekas dan PE per Mesin
+                </h3>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                      <tr>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">Mesin</th>
+                        <th className="px-3.5 py-2.5 text-right font-semibold">
+                          Daun bekas (kg)
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-semibold">
+                          Waste PE (lbr)
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {tapiocaProduction.wasteRecords.map((row, index) => (
+                        <tr key={`${row.machineNumber}-${index}`}>
+                          <td className="px-3.5 py-2">
+                            {row.machineNumber === null ? "—" : `M${row.machineNumber}`}
+                          </td>
+                          <td className="tabular px-3.5 py-2 text-right">
+                            {row.usedLeavesKg?.toLocaleString("id-ID") ?? "—"}
+                          </td>
+                          <td className="tabular px-3.5 py-2 text-right">
+                            {row.peSheets?.toLocaleString("id-ID") ?? "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Total Waste Laporan
+                </h3>
+                <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
+                  <div>
+                    <dt className="text-xs text-slate-500">Reject (lembar)</dt>
+                    <dd className="tabular mt-1 font-semibold text-slate-900">
+                      {tapiocaProduction.wasteTotals.rejectSheets?.toLocaleString("id-ID") ??
+                        "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-slate-500">Waste PE (kg)</dt>
+                    <dd className="tabular mt-1 font-semibold text-slate-900">
+                      {tapiocaProduction.wasteTotals.wastePeKg?.toLocaleString("id-ID") ??
+                        "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-slate-500">Waste cover roll (kg)</dt>
+                    <dd className="tabular mt-1 font-semibold text-slate-900">
+                      {tapiocaProduction.wasteTotals.wasteCoverRollKg?.toLocaleString(
+                        "id-ID",
+                      ) ?? "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-slate-500">Waste kardus roll (kg)</dt>
+                    <dd className="tabular mt-1 font-semibold text-slate-900">
+                      {tapiocaProduction.wasteTotals.wasteCardboardRollKg?.toLocaleString(
+                        "id-ID",
+                      ) ?? "—"}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
             </div>
-          </>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-slate-900">Hasil Produksi</h3>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                      <tr>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">
+                          Varian produk
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-semibold">
+                          Qty (zak)
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {tapiocaProduction.products.map((row) => (
+                        <tr key={row.productType}>
+                          <td className="px-3.5 py-2">{row.productType}</td>
+                          <td className="tabular px-3.5 py-2 text-right font-medium">
+                            {row.sacks?.toLocaleString("id-ID") ?? "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Bahan Baku Terpakai
+                </h3>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                      <tr>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">
+                          Bahan baku
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-semibold">
+                          Qty (kg)
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-semibold">
+                          Qty (karung)
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {tapiocaProduction.rawMaterials.map((row) => (
+                        <tr key={row.materialType}>
+                          <td className="px-3.5 py-2">{row.materialType}</td>
+                          <td className="tabular px-3.5 py-2 text-right">
+                            {row.kilograms?.toLocaleString("id-ID") ?? "—"}
+                          </td>
+                          <td className="tabular px-3.5 py-2 text-right">
+                            {row.sacks?.toLocaleString("id-ID") ?? "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
         )}
+
+        {/* Production Material Usage */}
         {productionMaterialUsage && (
           <section className="space-y-4">
-            <h3 className="text-sm font-bold">
+            <h3 className="text-sm font-semibold text-slate-900">
               Catatan Pemakaian Bahan Baku Produksi (zak)
             </h3>
             {productionMaterialUsage.materials.map((material) => (
-              <div
-                key={material.materialType}
-                className="space-y-2 overflow-x-auto"
-              >
-                <h4 className="text-sm font-semibold">{material.materialType}</h4>
-                <table className="w-full min-w-[1320px] border-collapse text-sm">
-                  <thead>
-                    <tr className="bg-slate-50 text-xs text-slate-500">
-                      <th className="sticky left-0 z-10 min-w-36 bg-slate-50 px-3 py-2 text-left">
-                        Keterangan
-                      </th>
-                      {material.machines.map((machine) => (
-                        <th key={machine.machineNumber} className="min-w-24 px-2 py-2 text-right">
-                          M{machine.machineNumber}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    <tr>
-                      <th className="sticky left-0 z-10 bg-white px-3 py-2 text-left font-medium">
-                        Stok awal
-                      </th>
-                      {material.machines.map((machine) => (
-                        <td key={machine.machineNumber} className="px-2 py-2 text-right">
-                          {machine.openingStock.toLocaleString("id-ID")}
-                        </td>
-                      ))}
-                    </tr>
-                    {Array.from({ length: 20 }, (_, palletIndex) => (
-                      <tr key={`pallet-${palletIndex + 1}`}>
-                        <th className="sticky left-0 z-10 bg-white px-3 py-2 text-left font-medium">
-                          Palet {palletIndex + 1}
+              <div key={material.materialType} className="space-y-2">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  {material.materialType}
+                </h4>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full min-w-[1160px] border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                        <th className="sticky left-0 z-10 min-w-32 bg-slate-50 px-3 py-2 text-left font-semibold">
+                          Keterangan
                         </th>
                         {material.machines.map((machine) => (
-                          <td key={machine.machineNumber} className="px-2 py-2 text-right">
-                            {machine.palletQuantities[palletIndex].toLocaleString("id-ID")}
+                          <th
+                            key={machine.machineNumber}
+                            className="min-w-20 px-2 py-2 text-right font-semibold"
+                          >
+                            M{machine.machineNumber}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      <tr>
+                        <th className="sticky left-0 z-10 bg-white px-3 py-2 text-left font-medium text-slate-700">
+                          Stok awal
+                        </th>
+                        {material.machines.map((machine) => (
+                          <td
+                            key={machine.machineNumber}
+                            className="tabular px-2 py-2 text-right"
+                          >
+                            {machine.openingStock.toLocaleString("id-ID")}
                           </td>
                         ))}
                       </tr>
-                    ))}
-                    <tr>
-                      <th className="sticky left-0 z-10 bg-white px-3 py-2 text-left font-medium">
-                        Terpakai
-                      </th>
-                      {material.machines.map((machine) => (
-                        <td key={machine.machineNumber} className="px-2 py-2 text-right">
-                          {machine.used.toLocaleString("id-ID")}
-                        </td>
+                      {Array.from({ length: 20 }, (_, palletIndex) => (
+                        <tr key={`pallet-${palletIndex + 1}`}>
+                          <th className="sticky left-0 z-10 bg-white px-3 py-1.5 text-left font-normal text-slate-600">
+                            Palet {palletIndex + 1}
+                          </th>
+                          {material.machines.map((machine) => (
+                            <td
+                              key={machine.machineNumber}
+                              className="tabular px-2 py-1.5 text-right text-slate-600"
+                            >
+                              {machine.palletQuantities[palletIndex].toLocaleString("id-ID")}
+                            </td>
+                          ))}
+                        </tr>
                       ))}
-                    </tr>
-                    <tr className="bg-emerald-50">
-                      <th className="sticky left-0 z-10 bg-emerald-50 px-3 py-2 text-left font-semibold">
-                        Sisa
-                      </th>
-                      {material.machines.map((machine) => (
-                        <td key={machine.machineNumber} className="px-2 py-2 text-right font-semibold">
-                          {machine.remaining.toLocaleString("id-ID")}
-                        </td>
-                      ))}
-                    </tr>
-                  </tbody>
-                </table>
+                      <tr>
+                        <th className="sticky left-0 z-10 bg-white px-3 py-2 text-left font-medium text-slate-700">
+                          Terpakai
+                        </th>
+                        {material.machines.map((machine) => (
+                          <td
+                            key={machine.machineNumber}
+                            className="tabular px-2 py-2 text-right"
+                          >
+                            {machine.used.toLocaleString("id-ID")}
+                          </td>
+                        ))}
+                      </tr>
+                      <tr className="bg-emerald-50/80">
+                        <th className="sticky left-0 z-10 bg-emerald-50 px-3 py-2 text-left font-semibold text-emerald-900">
+                          Sisa
+                        </th>
+                        {material.machines.map((machine) => (
+                          <td
+                            key={machine.machineNumber}
+                            className="tabular px-2 py-2 text-right font-semibold text-emerald-800"
+                          >
+                            {machine.remaining.toLocaleString("id-ID")}
+                          </td>
+                        ))}
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
             ))}
           </section>
         )}
+
+        {/* Production Weighing */}
         {productionWeighing && (
           <section className="space-y-3">
-            <h3 className="text-sm font-bold">
+            <h3 className="text-sm font-semibold text-slate-900">
               Timbangan Hasil Produksi (zak per palet)
             </h3>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] text-sm">
-                <thead className="bg-slate-50 text-left text-xs text-slate-500">
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full min-w-[520px] text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs text-slate-600">
                   <tr>
-                    <th className="px-3 py-2">Nama produk</th>
-                    <th className="px-3 py-2">Palet</th>
-                    <th className="px-3 py-2 text-right">Timbangan (zak)</th>
+                    <th className="px-3.5 py-2.5 font-semibold">Nama produk</th>
+                    <th className="px-3.5 py-2.5 font-semibold">Palet</th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Timbangan (zak)
+                    </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-slate-100">
                   {productionWeighing.products.map((product) =>
                     product.palletRecords.length ? (
                       product.palletRecords.map((record, index) => (
@@ -812,24 +1253,26 @@ export default function ReportDetail({
                           {index === 0 && (
                             <th
                               rowSpan={product.palletRecords.length}
-                              className="px-3 py-2 text-left align-top font-medium"
+                              className="px-3.5 py-2.5 text-left align-top font-medium text-slate-800"
                             >
                               {product.productType}
                             </th>
                           )}
-                          <td className="px-3 py-2">{record.palletLabel}</td>
-                          <td className="px-3 py-2 text-right">
+                          <td className="px-3.5 py-2.5 text-slate-600">
+                            {record.palletLabel}
+                          </td>
+                          <td className="tabular px-3.5 py-2.5 text-right font-medium text-slate-900">
                             {record.quantityZak.toLocaleString("id-ID")}
                           </td>
                         </tr>
                       ))
                     ) : (
                       <tr key={product.productType}>
-                        <th className="px-3 py-2 text-left font-medium">
+                        <th className="px-3.5 py-2.5 text-left font-medium text-slate-800">
                           {product.productType}
                         </th>
-                        <td className="px-3 py-2 text-slate-500">—</td>
-                        <td className="px-3 py-2 text-right text-slate-500">—</td>
+                        <td className="px-3.5 py-2.5 text-slate-400">—</td>
+                        <td className="px-3.5 py-2.5 text-right text-slate-400">—</td>
                       </tr>
                     ),
                   )}
@@ -838,24 +1281,34 @@ export default function ReportDetail({
             </div>
           </section>
         )}
-        {"materials" in report && <div><h3 className="mb-2 text-sm font-bold">Daftar Plastik/Kardus Bekas</h3><div className="space-y-2">{(report.materials ?? []).map((material,index)=><div key={`${material.itemName}-${index}`} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-sm"><span>{material.itemName}</span><span className="font-medium">{new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(material.quantity)} {material.quantityUnit}</span></div>)}</div></div>}
+
+        {/* Waste Material */}
+        {"materials" in report && (
+          <section className="space-y-2.5">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Daftar Plastik/Kardus Bekas
+            </h3>
+            <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
+              {(report.materials ?? []).map((material, index) => (
+                <div
+                  key={`${material.itemName}-${index}`}
+                  className="flex items-center justify-between bg-white px-4 py-2.5 text-sm"
+                >
+                  <span className="text-slate-700">{material.itemName}</span>
+                  <span className="tabular font-semibold text-slate-900">
+                    {new Intl.NumberFormat("id-ID", {
+                      maximumFractionDigits: 2,
+                    }).format(material.quantity)}{" "}
+                    <span className="font-normal text-slate-500">
+                      {material.quantityUnit}
+                    </span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
-      <div className="shrink-0 border-t px-5 py-3">
-        {deleteError && <p role="alert" className="mb-3 text-sm text-red-700">{deleteError}</p>}
-        <div className="flex justify-end gap-2">
-          <button onClick={onClose} disabled={deleting} className="rounded-lg border px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60">Tutup</button>
-          {onDelete && (
-            <button
-              onClick={() => void deleteReport()}
-              disabled={deleting}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
-            >
-              <Trash2 size={15} /> {deleting ? "Menghapus..." : "Hapus laporan"}
-            </button>
-          )}
-          {onEdit && <button onClick={onEdit} disabled={deleting} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">Edit laporan</button>}
-        </div>
-      </div>
-    </div>
-  </div>;
+    </Modal>
+  );
 }

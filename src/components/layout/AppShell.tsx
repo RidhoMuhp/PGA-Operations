@@ -2,12 +2,16 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
-  Bell,
   ArchiveRestore,
+  Bell,
+  CalendarDays,
+  CheckCircle2,
+  ChevronRight,
   ClipboardCheck,
   Database,
+  Factory,
   FileClock,
   Files,
   LayoutDashboard,
@@ -15,6 +19,7 @@ import {
   Menu,
   PackageOpen,
   Settings,
+  ShieldCheck,
   X,
 } from "lucide-react";
 import {
@@ -24,31 +29,143 @@ import {
   productionTypes,
 } from "@/data/mockOperations";
 import { useOperations } from "@/components/operations/OperationsProvider";
+import { Alert } from "@/components/ui/Alert";
 
-const navigation = [
-  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { label: "Semua Laporan", href: "/reports", icon: Files },
-  { label: "Approval", href: "/approvals", icon: ClipboardCheck },
-  { label: "Riwayat Laporan", href: "/reports/history", icon: FileClock },
-  { label: "Master Data", href: "/master-data", icon: Database },
-  { label: "Vault Laporan", href: "/vault", icon: ArchiveRestore },
-  { label: "Pengaturan", href: "/settings", icon: Settings },
+type NavItem = {
+  label: string;
+  href: string;
+  icon: typeof LayoutDashboard;
+  badgeKey?: "pendingApprovals";
+};
+
+const navigationGroups: { title: string; items: NavItem[] }[] = [
+  {
+    title: "Operasional",
+    items: [
+      { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+      { label: "Produksi", href: "/divisions/production", icon: Factory },
+      { label: "Semua Laporan", href: "/reports", icon: Files },
+    ],
+  },
+  {
+    title: "Review & Arsip",
+    items: [
+      {
+        label: "Approval",
+        href: "/approvals",
+        icon: ClipboardCheck,
+        badgeKey: "pendingApprovals",
+      },
+      { label: "Riwayat Laporan", href: "/reports/history", icon: FileClock },
+      { label: "Vault Laporan", href: "/vault", icon: ArchiveRestore },
+    ],
+  },
+  {
+    title: "Sistem",
+    items: [
+      { label: "Master Data", href: "/master-data", icon: Database },
+      { label: "Pengaturan", href: "/settings", icon: Settings },
+    ],
+  },
 ];
+
+const reportSlugLabels: Record<string, string> = {
+  "pemakaian-benang": "Pemakaian Benang",
+  "pemakaian-karung": "Pemakaian Karung",
+  "pemakaian-bahan-baku-produksi": "Pemakaian Bahan Baku Produksi",
+  "timbangan-hasil-produksi": "Timbangan Hasil Produksi",
+  "serah-terima-hasil-produksi": "Serah Terima Hasil Produksi",
+  "perbaikan-kanji": "Serah Terima Kanji Perbaikan",
+  "laporan-plastik-kardus-bekas": "Plastik / Kardus Bekas",
+  "laporan-staff-gudang": "Laporan Staff Gudang",
+  "laporan-penanggung-jawab": "Laporan Penanggung Jawab",
+  "laporan-petugas-kebersihan": "Laporan Petugas Kebersihan",
+};
+
+interface Crumb {
+  label: string;
+  href?: string;
+}
+
+function emptySubscribe() {
+  return () => {};
+}
+
+function useFormattedToday(): string {
+  const isClient = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
+  if (!isClient) return "";
+  return new Intl.DateTimeFormat("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(new Date());
+}
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [currentDate, setCurrentDate] = useState("");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const notificationsRef = useRef<HTMLDivElement>(null);
+  const currentDate = useFormattedToday();
+
   const {
+    data,
+    ready,
     persistenceError,
     notifications,
     toastNotification,
     dismissToastNotification,
     markNotificationsRead,
   } = useOperations();
+
   const unreadCount = notifications.filter((notification) => !notification.isRead).length;
+  const pendingApprovalCount = useMemo(
+    () =>
+      data.reports.filter(
+        (report) =>
+          report.status === "submitted" || report.status === "under_review",
+      ).length,
+    [data.reports],
+  );
+
+  useEffect(() => {
+    if (!notificationsOpen) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        notificationsRef.current &&
+        event.target instanceof Node &&
+        !notificationsRef.current.contains(event.target)
+      ) {
+        setNotificationsOpen(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setNotificationsOpen(false);
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    window.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("keydown", handleEscape);
+    };
+  }, [notificationsOpen]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [mobileOpen]);
 
   async function handleLogout() {
     try {
@@ -60,147 +177,350 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
   }
 
-  useEffect(() => {
-    setCurrentDate(
-      new Intl.DateTimeFormat("id-ID", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      }).format(new Date()),
-    );
-  }, []);
-
   function toggleNotifications() {
     if (!notificationsOpen) markNotificationsRead();
     setNotificationsOpen(!notificationsOpen);
   }
 
-  const title = useMemo(() => {
-    if (pathname === "/dashboard") return "Dashboard";
-    if (pathname === "/reports") return "Semua Laporan";
-    if (pathname === "/reports/history") return "Riwayat Laporan";
-    if (pathname === "/approvals") return "Approval Laporan";
-    if (pathname === "/master-data") return "Master Data";
-    if (pathname === "/vault") return "Vault Laporan";
-    if (pathname === "/settings") return "Pengaturan";
+  const { title, breadcrumbs } = useMemo<{ title: string; breadcrumbs: Crumb[] }>(() => {
+    if (pathname === "/dashboard") {
+      return { title: "Dashboard Operasional", breadcrumbs: [{ label: "Dashboard" }] };
+    }
+    if (pathname === "/reports") {
+      return {
+        title: "Semua Laporan",
+        breadcrumbs: [{ label: "Dashboard", href: "/dashboard" }, { label: "Semua Laporan" }],
+      };
+    }
+    if (pathname === "/reports/history") {
+      return {
+        title: "Riwayat Laporan",
+        breadcrumbs: [
+          { label: "Dashboard", href: "/dashboard" },
+          { label: "Semua Laporan", href: "/reports" },
+          { label: "Riwayat" },
+        ],
+      };
+    }
+    if (pathname === "/approvals") {
+      return {
+        title: "Approval Laporan",
+        breadcrumbs: [{ label: "Dashboard", href: "/dashboard" }, { label: "Approval" }],
+      };
+    }
+    if (pathname === "/master-data") {
+      return {
+        title: "Master Data Pegawai",
+        breadcrumbs: [{ label: "Dashboard", href: "/dashboard" }, { label: "Master Data" }],
+      };
+    }
+    if (pathname === "/vault") {
+      return {
+        title: "Vault Laporan",
+        breadcrumbs: [{ label: "Dashboard", href: "/dashboard" }, { label: "Vault Laporan" }],
+      };
+    }
+    if (pathname === "/settings") {
+      return {
+        title: "Pengaturan Sistem",
+        breadcrumbs: [{ label: "Dashboard", href: "/dashboard" }, { label: "Pengaturan" }],
+      };
+    }
     if (pathname.startsWith("/terminals/")) {
       const terminalId = pathname.split("/")[2];
       const terminal = attendanceTerminals.find((item) => item.id === terminalId);
       const productionName = productionTypes.find(
         (type) => type.id === terminal?.productionTypeId,
       )?.name;
-      return productionName
-        ?? (terminal ? `Absensi ${divisionName[terminal.divisionId]}` : "Terminal Absensi");
+      const terminalTitle =
+        productionName ??
+        (terminal ? `Absensi ${divisionName[terminal.divisionId]}` : "Terminal Absensi");
+      return {
+        title: terminalTitle,
+        breadcrumbs: [
+          { label: "Dashboard", href: "/dashboard" },
+          ...(terminal?.divisionId === "production"
+            ? [{ label: "Produksi", href: "/divisions/production" }]
+            : terminal
+              ? [
+                  {
+                    label: divisionName[terminal.divisionId],
+                    href: `/divisions/${terminal.divisionId}`,
+                  },
+                ]
+              : []),
+          { label: terminal?.id ?? "Terminal" },
+        ],
+      };
     }
     if (pathname.startsWith("/divisions/production")) {
-      const typeId = pathname.split("/")[3];
-      return productionTypes.find((type) => type.id === typeId)?.name ?? "Workspace Produksi";
+      const segments = pathname.split("/").filter(Boolean);
+      const typeId = segments[2];
+      const subSection = segments[3];
+      const action = segments[4];
+      const typeName =
+        productionTypes.find((type) => type.id === typeId)?.name ?? "Workspace Produksi";
+
+      if (!typeId) {
+        return {
+          title: "Divisi Produksi",
+          breadcrumbs: [{ label: "Dashboard", href: "/dashboard" }, { label: "Produksi" }],
+        };
+      }
+
+      const crumbs: Crumb[] = [
+        { label: "Dashboard", href: "/dashboard" },
+        { label: "Produksi", href: "/divisions/production" },
+      ];
+
+      if (!subSection) {
+        crumbs.push({ label: typeName });
+        return { title: typeName, breadcrumbs: crumbs };
+      }
+
+      crumbs.push({ label: typeName, href: `/divisions/production/${typeId}` });
+      if (subSection === "attendance") {
+        crumbs.push({ label: "Absensi Terminal" });
+        return { title: `Absensi ${typeName}`, breadcrumbs: crumbs };
+      }
+      if (subSection === "reports" && action === "new") {
+        crumbs.push({
+          label: "Riwayat Laporan",
+          href: `/divisions/production/${typeId}/reports`,
+        });
+        crumbs.push({ label: "Buat Laporan" });
+        return { title: `Laporan Baru — ${typeName}`, breadcrumbs: crumbs };
+      }
+      if (subSection === "reports") {
+        crumbs.push({ label: "Riwayat Laporan" });
+        return { title: `Laporan ${typeName}`, breadcrumbs: crumbs };
+      }
+      return { title: typeName, breadcrumbs: crumbs };
     }
     if (pathname.startsWith("/divisions/")) {
-      const divisionId = pathname.split("/")[2];
-      return divisions.find((division) => division.id === divisionId)?.name ?? "Workspace Divisi";
+      const segments = pathname.split("/").filter(Boolean);
+      const divisionId = segments[1];
+      const subSection = segments[2];
+      const divName =
+        divisions.find((division) => division.id === divisionId)?.name ?? "Workspace Divisi";
+      if (subSection === "attendance") {
+        return {
+          title: `Absensi ${divName}`,
+          breadcrumbs: [
+            { label: "Dashboard", href: "/dashboard" },
+            { label: divName, href: `/divisions/${divisionId}` },
+            { label: "Absensi" },
+          ],
+        };
+      }
+      return {
+        title: `Divisi ${divName}`,
+        breadcrumbs: [{ label: "Dashboard", href: "/dashboard" }, { label: divName }],
+      };
     }
     if (pathname.startsWith("/reports/")) {
       const slug = pathname.split("/")[2];
-      return productionTypes.find((type) => type.id === slug)?.name ?? "Laporan Divisi";
+      const reportTitle =
+        reportSlugLabels[slug] ??
+        productionTypes.find((type) => type.id === slug)?.name ??
+        "Laporan Divisi";
+      return {
+        title: reportTitle,
+        breadcrumbs: [
+          { label: "Dashboard", href: "/dashboard" },
+          { label: "Semua Laporan", href: "/reports" },
+          { label: reportTitle },
+        ],
+      };
     }
-    return "PGA Operations System";
+    return { title: "PGA Operations System", breadcrumbs: [{ label: "Dashboard", href: "/dashboard" }] };
   }, [pathname]);
 
   if (pathname === "/login") return <>{children}</>;
 
-  const sidebar = (
-    <aside className="flex h-full w-[272px] flex-col bg-[#10233f] text-white">
-      <div className="flex h-[76px] items-center gap-3 border-b border-white/10 px-5">
-        <div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-500 shadow-lg shadow-emerald-950/30">
-          <PackageOpen size={21} />
-        </div>
-        <div>
-          <p className="font-bold leading-tight">PGA Operations</p>
-          <p className="mt-1 text-[11px] text-slate-400">Operations management</p>
-        </div>
+  const isNavActive = (href: string) => {
+    if (href === "/dashboard") return pathname === "/dashboard";
+    if (href === "/divisions/production") return pathname.startsWith("/divisions/production");
+    if (href === "/reports") {
+      return (
+        pathname === "/reports" ||
+        (pathname.startsWith("/reports/") && pathname !== "/reports/history")
+      );
+    }
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
+
+  const sidebarContent = (
+    <aside className="flex h-full w-[248px] flex-col bg-navy-900 text-white">
+      <div className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4">
+        <Link
+          href="/dashboard"
+          onClick={() => setMobileOpen(false)}
+          className="flex min-w-0 items-center gap-3 rounded-lg py-1 focus-visible:outline-white"
+        >
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand-600 text-white shadow-sm">
+            <PackageOpen size={19} strokeWidth={2} />
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold tracking-tight text-white">
+              PGA Operations
+            </p>
+            <p className="truncate text-[11px] text-slate-400">
+              PT Pancaran Gemilang Abadi
+            </p>
+          </div>
+        </Link>
+        {mobileOpen && (
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white lg:hidden"
+            aria-label="Tutup menu"
+          >
+            <X size={18} />
+          </button>
+        )}
       </div>
 
-      <nav className="flex-1 space-y-1 px-3 py-5" aria-label="Navigasi utama">
-        <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">
-          Menu utama
-        </p>
-        {navigation.map(({ label, href, icon: Icon }) => {
-          const active =
-            pathname === href ||
-            (href === "/reports" && pathname.startsWith("/reports/") && pathname !== "/reports/history");
-          return (
-            <Link
-              key={href}
-              href={href}
-              onClick={() => setMobileOpen(false)}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                active
-                  ? "bg-emerald-500 text-white shadow-md shadow-emerald-950/20"
-                  : "text-slate-300 hover:bg-white/7 hover:text-white"
-              }`}
-            >
-              <Icon size={18} strokeWidth={1.8} />
-              {label}
-            </Link>
-          );
-        })}
+      <nav
+        className="flex-1 space-y-5 overflow-y-auto px-3 py-4"
+        aria-label="Navigasi utama"
+      >
+        {navigationGroups.map((group) => (
+          <div key={group.title}>
+            <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+              {group.title}
+            </p>
+            <div className="space-y-0.5">
+              {group.items.map(({ label, href, icon: Icon, badgeKey }) => {
+                const active = isNavActive(href);
+                const badgeCount =
+                  badgeKey === "pendingApprovals" && ready ? pendingApprovalCount : 0;
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    onClick={() => setMobileOpen(false)}
+                    aria-current={active ? "page" : undefined}
+                    className={`flex min-h-10 items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
+                      active
+                        ? "bg-brand-600 text-white shadow-xs"
+                        : "text-slate-300 hover:bg-white/8 hover:text-white"
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <Icon size={17} strokeWidth={1.85} className="shrink-0" />
+                      <span className="truncate">{label}</span>
+                    </span>
+                    {badgeCount > 0 && (
+                      <span
+                        className={`tabular inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
+                          active
+                            ? "bg-white/20 text-white"
+                            : "bg-amber-400/20 text-amber-300"
+                        }`}
+                      >
+                        {badgeCount > 99 ? "99+" : badgeCount}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
 
-      <div className="border-t border-white/10 px-5 py-4">
-        <p className="text-xs font-semibold text-slate-300">Akses internal</p>
-        <p className="mt-1 text-[11px] text-slate-500">Sesi login terproteksi</p>
+      <div className="shrink-0 border-t border-white/10 p-3">
+        <div className="flex items-center gap-2.5 rounded-lg bg-white/5 px-3 py-2.5">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-navy-700 text-emerald-400">
+            <ShieldCheck size={16} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-medium text-slate-200">Akses Internal</p>
+            <p className="truncate text-[11px] text-slate-400">Sesi terproteksi</p>
+          </div>
+        </div>
       </div>
     </aside>
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 lg:flex">
-      <div className="fixed inset-y-0 left-0 z-30 hidden lg:block">{sidebar}</div>
+    <div className="min-h-screen bg-canvas lg:flex">
+      <div className="fixed inset-y-0 left-0 z-30 hidden lg:block">
+        {sidebarContent}
+      </div>
+
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button
+            type="button"
             aria-label="Tutup navigasi"
-            className="absolute inset-0 bg-slate-950/50"
+            className="absolute inset-0 bg-slate-950/50 backdrop-blur-[1px]"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="absolute inset-y-0 left-0">
-            {sidebar}
-            <button
-              onClick={() => setMobileOpen(false)}
-              className="absolute right-3 top-5 rounded-lg p-2 text-white hover:bg-white/10"
-              aria-label="Tutup menu"
-            >
-              <X size={20} />
-            </button>
+          <div className="relative z-10 h-full w-[248px] shadow-2xl">
+            {sidebarContent}
           </div>
         </div>
       )}
-      <div className="w-full lg:pl-[272px]">
-        <header className="sticky top-0 z-20 flex min-h-[76px] items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur md:px-8">
-          <div className="flex items-center gap-3">
+
+      <div className="flex min-h-screen w-full min-w-0 flex-col lg:pl-[248px]">
+        <header className="sticky top-0 z-20 flex min-h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 py-2.5 backdrop-blur-xs md:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-3">
             <button
-              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+              type="button"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 lg:hidden"
               onClick={() => setMobileOpen(true)}
               aria-label="Buka navigasi"
             >
-              <Menu size={21} />
+              <Menu size={19} />
             </button>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-emerald-700">
-                PGA Operations System
-              </p>
-              <h1 className="mt-0.5 text-lg font-bold text-slate-900">{title}</h1>
-              {currentDate && (
-                <p className="mt-0.5 hidden text-xs capitalize text-slate-500 sm:block">
-                  {currentDate}
-                </p>
+            <div className="min-w-0">
+              {breadcrumbs.length > 1 && (
+                <nav
+                  aria-label="Breadcrumb"
+                  className="mb-0.5 hidden items-center gap-1 text-xs text-slate-500 sm:flex"
+                >
+                  {breadcrumbs.map((crumb, index) => {
+                    const isLast = index === breadcrumbs.length - 1;
+                    return (
+                      <span key={`${crumb.label}-${index}`} className="inline-flex items-center gap-1">
+                        {index > 0 && (
+                          <ChevronRight size={12} className="text-slate-400" aria-hidden="true" />
+                        )}
+                        {crumb.href && !isLast ? (
+                          <Link
+                            href={crumb.href}
+                            className="transition-colors hover:text-brand-700"
+                          >
+                            {crumb.label}
+                          </Link>
+                        ) : (
+                          <span className={isLast ? "font-medium text-slate-700" : ""}>
+                            {crumb.label}
+                          </span>
+                        )}
+                      </span>
+                    );
+                  })}
+                </nav>
               )}
+              <h1 className="truncate text-base font-semibold tracking-tight text-slate-900 sm:text-lg">
+                {title}
+              </h1>
             </div>
           </div>
-          <div className="flex items-center gap-2 sm:gap-4">
-            <div className="relative">
+
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            {currentDate && (
+              <div className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-600 xl:inline-flex">
+                <CalendarDays size={14} className="text-slate-400" aria-hidden="true" />
+                <span className="capitalize">{currentDate}</span>
+              </div>
+            )}
+
+            <div className="relative" ref={notificationsRef}>
               <button
                 type="button"
                 aria-label={`Notifikasi${unreadCount ? `, ${unreadCount} belum dibaca` : ""}`}
@@ -208,11 +528,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 aria-controls="notification-list"
                 title="Notifikasi"
                 onClick={toggleNotifications}
-                className="relative grid h-10 w-10 place-items-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+                className="relative grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
               >
-                <Bell size={18} />
+                <Bell size={17} />
                 {unreadCount > 0 && (
-                  <span className="absolute -right-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">
+                  <span className="tabular absolute -right-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-brand-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">
                     {unreadCount > 9 ? "9+" : unreadCount}
                   </span>
                 )}
@@ -221,28 +541,31 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 <section
                   id="notification-list"
                   aria-label="Daftar notifikasi"
-                  className="absolute right-0 top-12 z-30 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
+                  className="absolute right-0 top-11 z-30 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
                 >
-                  <div className="border-b border-slate-100 px-4 py-3">
-                    <h2 className="text-sm font-bold text-slate-900">Notifikasi</h2>
+                  <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+                    <h2 className="text-sm font-semibold text-slate-900">Notifikasi</h2>
+                    <span className="text-xs text-slate-500">
+                      {notifications.length} aktivitas
+                    </span>
                   </div>
                   {notifications.length === 0 ? (
-                    <p className="px-4 py-6 text-center text-sm text-slate-500">
-                      Belum ada notifikasi.
+                    <p className="px-4 py-8 text-center text-sm text-slate-500">
+                      Belum ada notifikasi sesi ini.
                     </p>
                   ) : (
                     <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
                       {notifications.slice(0, 10).map((notification) => (
-                        <li key={notification.id} className="px-4 py-3">
-                          <p className="text-sm font-semibold text-slate-900">
+                        <li key={notification.id} className="px-4 py-3 hover:bg-slate-50/70">
+                          <p className="text-sm font-medium text-slate-900">
                             {notification.message}
                           </p>
-                          <p className="mt-1 truncate text-xs text-slate-600">
+                          <p className="mt-0.5 truncate text-xs text-slate-600">
                             {notification.reportName}
                           </p>
                           <time
                             dateTime={notification.createdAt}
-                            className="mt-1 block text-[11px] text-slate-400"
+                            className="tabular mt-1 block text-[11px] text-slate-400"
                           >
                             {new Intl.DateTimeFormat("id-ID", {
                               dateStyle: "short",
@@ -256,44 +579,52 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 </section>
               )}
             </div>
-            <div className="hidden text-right sm:block">
-              <p className="text-sm font-semibold text-slate-800">Akun Bersama</p>
-              <p className="text-[11px] text-slate-500">Sesi login terproteksi</p>
+
+            <div className="hidden h-5 w-px bg-slate-200 sm:block" aria-hidden="true" />
+
+            <div className="hidden items-center gap-2.5 sm:flex">
+              <div className="grid h-8 w-8 place-items-center rounded-full bg-navy-900 text-xs font-semibold text-white">
+                PG
+              </div>
+              <div className="hidden text-left md:block">
+                <p className="text-xs font-semibold leading-tight text-slate-800">
+                  Operasional PGA
+                </p>
+                <p className="text-[11px] leading-tight text-slate-500">Akun Bersama</p>
+              </div>
             </div>
+
             <button
               aria-label="Keluar"
-              className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700"
               onClick={handleLogout}
-              title="Keluar"
+              title="Keluar dari sistem"
               type="button"
             >
-              <LogOut size={18} />
+              <LogOut size={15} />
+              <span className="hidden sm:inline">Keluar</span>
             </button>
-            <div className="grid h-10 w-10 place-items-center rounded-full bg-[#10233f] text-xs font-bold text-white ring-2 ring-emerald-100">
-              AD
-            </div>
           </div>
         </header>
-        <main className="mx-auto max-w-[1600px] p-4 md:p-6 lg:p-8">
+
+        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 md:p-6 lg:p-7">
           {persistenceError && (
-            <div
-              role="alert"
-              className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-            >
+            <Alert tone="warning" className="mb-5">
               {persistenceError}
-            </div>
+            </Alert>
           )}
           {children}
         </main>
       </div>
+
       {toastNotification && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-[60] flex max-w-[calc(100vw-2.5rem)] items-start gap-3 rounded-xl border border-emerald-200 bg-white px-4 py-3 shadow-xl"
+          className="fixed bottom-5 right-5 z-[60] flex max-w-[calc(100vw-2.5rem)] items-start gap-3 rounded-xl border border-emerald-200 bg-white px-4 py-3 shadow-lg"
         >
-          <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700">
-            <Bell size={16} />
+          <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-600">
+            <CheckCircle2 size={17} />
           </div>
           <div className="min-w-0">
             <p className="text-sm font-semibold text-slate-900">
@@ -309,7 +640,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             onClick={dismissToastNotification}
             className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
-            <X size={16} />
+            <X size={15} />
           </button>
         </div>
       )}

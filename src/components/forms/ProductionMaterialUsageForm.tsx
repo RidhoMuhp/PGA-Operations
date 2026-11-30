@@ -9,6 +9,17 @@ import {
   type ProductionMaterialUsage,
   type ProductionMaterialType,
 } from "@/types/productionMaterialUsage";
+import {
+  Alert,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  controlBaseClass,
+  controlCompactClass,
+  FieldLabel,
+} from "@/components/ui";
+import { getReportStatusLabel } from "@/components/reports/ReportStatusBadge";
 
 const reportSlug = "pemakaian-bahan-baku-produksi";
 const machineNumbers = Array.from({ length: 12 }, (_, index) => index + 1);
@@ -134,7 +145,8 @@ export default function ProductionMaterialUsageForm({
   const initialDate = initialReport?.reportDate ?? getLocalDateString();
   const [reportDate, setReportDate] = useState(initialDate);
   const [submittedBy, setSubmittedBy] = useState(() => {
-    const sameDayReport = initialReport ?? findReportForDate(data.reports, initialDate);
+    const sameDayReport =
+      initialReport ?? findReportForDate(data.reports, initialDate);
     return sameDayReport?.submittedBy ?? "";
   });
   const [materials, setMaterials] = useState(() =>
@@ -327,115 +339,120 @@ export default function ProductionMaterialUsageForm({
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
-      {error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-        >
-          {error}
-        </div>
-      )}
-      <section className="rounded-xl border border-slate-200 bg-white">
-        <div className="border-b px-5 py-4">
-          <h2 className="font-bold">
-            {dailyReport ? "Edit Catatan Pemakaian Bahan Baku" : "Catatan Pemakaian Bahan Baku Produksi"}
-          </h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Satu laporan untuk setiap tanggal. Quantity dicatat dalam zak.
-          </p>
-        </div>
-        <div className="grid gap-4 p-5 sm:grid-cols-2">
-          <label className="text-sm font-medium">
-            Tanggal laporan *
-            <input
-              type="date"
-              required
-              value={reportDate}
-              onChange={(event) => changeReportDate(event.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"
-            />
-          </label>
-          <label className="text-sm font-medium">
-            Pegawai pelapor *
-            <select
-              required
-              value={submittedBy}
-              onChange={(event) => setSubmittedBy(event.target.value)}
-              disabled={!canEditDailyReport}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"
-            >
-              <option value="">Pilih pegawai</option>
-              {submittedBy &&
-                !data.employees.some((employee) => employee.name === submittedBy) && (
-                  <option value={submittedBy}>{submittedBy}</option>
-                )}
-              {data.employees.map((employee) => (
-                <option key={employee.id} value={employee.name}>
-                  {employee.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {dailyReport && (
-          <p className="border-t border-slate-100 px-5 py-3 text-sm text-amber-900">
-            Sudah ada laporan tanggal ini dengan status {dailyReport.status}.
-            {canEditDailyReport
-              ? " Perubahan akan memperbarui laporan tersebut."
-              : " Laporan hanya dapat dilihat dan tidak bisa ditimpa."}
-          </p>
-        )}
-        {!dailyReport && previousReport && (
-          <p className="border-t border-slate-100 px-5 py-3 text-sm text-emerald-900">
-            Stok awal otomatis diambil dari sisa laporan tanggal{" "}
-            {previousReport.reportDate}; quantity stok awal tetap dapat dikoreksi.
-          </p>
-        )}
-        {!dailyReport && !previousReport && (
-          <p className="border-t border-slate-100 px-5 py-3 text-sm text-slate-600">
-            Belum ada laporan sebelumnya. Isi stok awal secara manual untuk
-            memulai pencatatan.
-          </p>
-        )}
-      </section>
+      {error && <Alert tone="danger">{error}</Alert>}
+
+      <Card>
+        <CardHeader
+          title={
+            dailyReport
+              ? "Edit Catatan Pemakaian Bahan Baku"
+              : "Catatan Pemakaian Bahan Baku Produksi"
+          }
+          description="Satu laporan untuk setiap tanggal. Quantity dicatat dalam satuan zak."
+        />
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FieldLabel label="Tanggal laporan" required>
+              <input
+                type="date"
+                required
+                value={reportDate}
+                onChange={(event) => changeReportDate(event.target.value)}
+                className={`${controlBaseClass} min-h-10`}
+              />
+            </FieldLabel>
+            <FieldLabel label="Pegawai pelapor" required>
+              <select
+                required
+                value={submittedBy}
+                onChange={(event) => setSubmittedBy(event.target.value)}
+                disabled={!canEditDailyReport}
+                className={`${controlBaseClass} min-h-10`}
+              >
+                <option value="">Pilih pegawai</option>
+                {submittedBy &&
+                  !data.employees.some(
+                    (employee) => employee.name === submittedBy,
+                  ) && <option value={submittedBy}>{submittedBy}</option>}
+                {data.employees.map((employee) => (
+                  <option key={employee.id} value={employee.name}>
+                    {employee.name}
+                  </option>
+                ))}
+              </select>
+            </FieldLabel>
+          </div>
+
+          {dailyReport && (
+            <Alert tone="warning">
+              Sudah ada laporan tanggal ini dengan status{" "}
+              <strong>{getReportStatusLabel(dailyReport.status)}</strong>.
+              {canEditDailyReport
+                ? " Perubahan akan memperbarui laporan tersebut."
+                : " Laporan hanya dapat dilihat dan tidak bisa ditimpa."}
+            </Alert>
+          )}
+          {!dailyReport && previousReport && (
+            <Alert tone="success">
+              Stok awal otomatis diambil dari sisa laporan tanggal{" "}
+              <span className="tabular font-semibold">
+                {previousReport.reportDate}
+              </span>
+              ; quantity stok awal tetap dapat dikoreksi.
+            </Alert>
+          )}
+          {!dailyReport && !previousReport && (
+            <Alert tone="info">
+              Belum ada laporan sebelumnya. Isi stok awal secara manual untuk memulai pencatatan.
+            </Alert>
+          )}
+        </CardContent>
+      </Card>
 
       {materials.map((material, materialIndex) => (
-        <section
-          key={material.materialType}
-          className="overflow-hidden rounded-xl border border-slate-200 bg-white"
-        >
-          <div className="border-b px-5 py-4">
-            <h3 className="font-bold text-slate-900">{material.materialType}</h3>
-            <p className="mt-1 text-xs text-slate-500">
-              Quantity dalam zak · Sisa = stok awal + jumlah Palet 1–20 − terpakai.
-            </p>
-          </div>
+        <Card key={material.materialType}>
+          <CardHeader
+            title={material.materialType}
+            description="Quantity dalam zak · Sisa = stok awal + jumlah Palet 1–20 − terpakai."
+          />
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1320px] border-collapse text-sm">
+            <table className="w-full min-w-[1280px] border-collapse text-sm">
               <thead>
-                <tr className="bg-slate-50 text-xs font-semibold text-slate-600">
-                  <th className="sticky left-0 z-10 min-w-36 border-b bg-slate-50 px-4 py-3 text-left">
+                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="sticky left-0 z-10 min-w-36 bg-slate-50 px-4 py-3 text-left">
                     Keterangan
                   </th>
                   {machineNumbers.map((machineNumber) => (
                     <th
                       key={machineNumber}
-                      className="min-w-24 border-b px-3 py-3 text-center"
+                      className="min-w-24 px-2.5 py-3 text-center"
                     >
                       M{machineNumber}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-slate-100">
                 {tableRows.map((row) => (
-                  <tr key={row.key} className="border-b last:border-0">
-                    <th className="sticky left-0 z-10 bg-white px-4 py-2.5 text-left font-medium text-slate-700">
+                  <tr
+                    key={row.key}
+                    className={
+                      row.kind === "remaining" ? "bg-emerald-50/70" : undefined
+                    }
+                  >
+                    <th
+                      className={`sticky left-0 z-10 px-4 py-2 text-left ${
+                        row.kind === "remaining"
+                          ? "bg-emerald-50 font-semibold text-emerald-900"
+                          : row.kind === "openingStock" || row.kind === "used"
+                            ? "bg-white font-semibold text-slate-800"
+                            : "bg-white font-normal text-slate-600"
+                      }`}
+                    >
                       {row.label}
                     </th>
                     {material.machines.map((machine, machineIndex) => {
-                      const openingStock =
-                        Number(machine.openingStock) || 0;
+                      const openingStock = Number(machine.openingStock) || 0;
                       const used = Number(machine.used) || 0;
                       const added = machine.palletQuantities.reduce(
                         (total, quantity) => total + (Number(quantity) || 0),
@@ -450,11 +467,11 @@ export default function ProductionMaterialUsageForm({
                         >
                           {row.kind === "remaining" ? (
                             <span
-                              className={
+                              className={`tabular font-semibold ${
                                 remaining < 0
-                                  ? "font-semibold text-red-700"
-                                  : "font-medium text-slate-800"
-                              }
+                                  ? "text-red-700"
+                                  : "text-emerald-800"
+                              }`}
                             >
                               {remaining.toLocaleString("id-ID")}
                             </span>
@@ -492,7 +509,7 @@ export default function ProductionMaterialUsageForm({
                               }}
                               disabled={!canEditDailyReport}
                               aria-label={`${material.materialType} ${row.label} M${machineIndex + 1}`}
-                              className="w-full rounded-md border border-slate-300 px-2 py-2 text-right"
+                              className={`${controlCompactClass} tabular min-h-9 text-right`}
                             />
                           )}
                         </td>
@@ -503,34 +520,34 @@ export default function ProductionMaterialUsageForm({
               </tbody>
             </table>
           </div>
-        </section>
+        </Card>
       ))}
 
-      <div className="flex flex-wrap justify-end gap-2">
-        <button
-          type="button"
+      <div className="sticky bottom-3 z-10 flex flex-wrap justify-end gap-2 rounded-xl border border-slate-200 bg-white/95 px-5 py-3.5 shadow-md backdrop-blur-xs">
+        <Button
+          variant="secondary"
+          size="md"
           onClick={onCancel}
           disabled={saving}
-          className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
         >
           Kembali
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="secondary"
+          size="md"
           onClick={() => void submit("draft")}
           disabled={saving || !canEditDailyReport}
-          className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
         >
           {saving ? "Menyimpan..." : "Simpan Draft"}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="primary"
+          size="md"
           onClick={() => void submit("submitted")}
           disabled={saving || !canEditDailyReport}
-          className="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
         >
           {saving ? "Menyimpan..." : "Kirim Laporan"}
-        </button>
+        </Button>
       </div>
     </div>
   );

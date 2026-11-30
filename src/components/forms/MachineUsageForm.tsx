@@ -9,6 +9,17 @@ import {
   type ThreadColor,
   type ThreadUsageInput,
 } from "@/types/threadUsage";
+import {
+  Alert,
+  Button,
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  controlBaseClass,
+  controlCompactClass,
+  FieldLabel,
+} from "@/components/ui";
 
 type MachineValues = {
   color: ThreadColor | "";
@@ -72,7 +83,9 @@ export default function MachineUsageForm({
       );
       return {
         color: threadUsage?.color ?? "",
-        openingStock: String(threadUsage?.openingStock ?? bagUsage?.openingStock ?? 0),
+        openingStock: String(
+          threadUsage?.openingStock ?? bagUsage?.openingStock ?? 0,
+        ),
         added: String(threadUsage?.added ?? bagUsage?.added ?? 0),
         used: String(threadUsage?.used ?? bagUsage?.used ?? 0),
       };
@@ -121,7 +134,9 @@ export default function MachineUsageForm({
       }),
     );
     if (invalidMachineIndex !== -1) {
-      setError(`Stok mesin M${invalidMachineIndex + 1} harus berupa bilangan bulat nol atau lebih.`);
+      setError(
+        `Stok mesin M${invalidMachineIndex + 1} harus berupa bilangan bulat nol atau lebih.`,
+      );
       return;
     }
 
@@ -133,7 +148,9 @@ export default function MachineUsageForm({
           .filter(Boolean)
       : [];
     if (missingColorMachines.length) {
-      setError(`Pilih warna benang untuk mesin ${missingColorMachines.join(", ")}.`);
+      setError(
+        `Pilih warna benang untuk mesin ${missingColorMachines.join(", ")}.`,
+      );
       return;
     }
 
@@ -188,36 +205,31 @@ export default function MachineUsageForm({
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      {error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-        >
-          {error}
-        </div>
-      )}
-      <section className="rounded-xl border border-slate-200 bg-white">
-        <div className="border-b px-5 py-4">
-          <h2 className="font-bold">{initialReport ? "Edit Informasi Laporan" : "Informasi Laporan"}</h2>
-        </div>
-        <div className="grid gap-4 p-5 sm:grid-cols-2">
-          <label className="text-sm font-medium">
-            Tanggal laporan *
+      {error && <Alert tone="danger">{error}</Alert>}
+
+      <Card>
+        <CardHeader
+          title={
+            initialReport ? "Edit Informasi Laporan" : "Informasi Laporan"
+          }
+          description="Pilih tanggal pencatatan dan pegawai pelapor."
+        />
+        <CardContent className="grid gap-4 sm:grid-cols-2">
+          <FieldLabel label="Tanggal laporan" required>
             <input
               type="date"
               required
               value={reportDate}
               onChange={(event) => setReportDate(event.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"
+              className={`${controlBaseClass} min-h-10`}
             />
-          </label>
-          <label className="text-sm font-medium">
-            Pegawai pelapor *
+          </FieldLabel>
+          <FieldLabel label="Pegawai pelapor" required>
             <select
               required
               value={submittedBy}
               onChange={(event) => setSubmittedBy(event.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"
+              className={`${controlBaseClass} min-h-10`}
             >
               <option value="">Pilih pegawai</option>
               {data.employees.map((employee) => (
@@ -226,38 +238,37 @@ export default function MachineUsageForm({
                 </option>
               ))}
             </select>
-          </label>
-        </div>
-      </section>
+          </FieldLabel>
+        </CardContent>
+      </Card>
 
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="border-b px-5 py-4">
-          <h2 className="font-bold">Catatan Pemakaian {itemNameLabel}</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            {showColors
+      <Card>
+        <CardHeader
+          title={`Catatan Pemakaian ${itemNameLabel}`}
+          description={`${
+            showColors
               ? "Warna wajib dipilih untuk mesin yang memiliki stok. "
-              : ""}
-            Sisa {itemName} dihitung dari stok awal + tambahan - terpakai.
-          </p>
-        </div>
+              : ""
+          }Sisa ${itemName} dihitung otomatis dari stok awal + tambahan − terpakai.`}
+        />
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1180px] border-collapse text-sm">
+          <table className="w-full min-w-[1160px] border-collapse text-sm">
             <thead>
-              <tr className="bg-slate-50 text-xs font-semibold text-slate-600">
-                <th className="sticky left-0 z-10 min-w-36 border-b bg-slate-50 px-4 py-3 text-left">
+              <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="sticky left-0 z-10 min-w-36 bg-slate-50 px-4 py-3 text-left">
                   Keterangan
                 </th>
                 {machineNumbers.map((machine) => (
-                  <th key={machine} className="min-w-24 border-b px-3 py-3 text-center">
+                  <th key={machine} className="min-w-24 px-2.5 py-3 text-center">
                     M{machine}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-slate-100">
               {showColors && (
-                <tr className="border-b">
-                  <th className="sticky left-0 z-10 bg-white px-4 py-3 text-left font-medium text-slate-700">
+                <tr>
+                  <th className="sticky left-0 z-10 bg-white px-4 py-2.5 text-left font-medium text-slate-700">
                     Warna benang
                   </th>
                   {machines.map((machine, index) => (
@@ -266,17 +277,21 @@ export default function MachineUsageForm({
                         required={machineHasStock(machine)}
                         value={machine.color}
                         onChange={(event) => {
-                          const color = threadColors.find((item) => item === event.target.value);
+                          const color = threadColors.find(
+                            (item) => item === event.target.value,
+                          );
                           updateMachine(index, "color", color ?? "");
                         }}
                         aria-label={`Warna benang M${machineNumbers[index]}`}
-                        className="w-full rounded-md border border-slate-300 bg-white px-2 py-2 focus:border-[#2e9e6b] focus:outline-none"
+                        className={`${controlCompactClass} min-h-9`}
                       >
                         <option value="">
-                          {machineHasStock(machine) ? "Pilih warna" : "Tidak ada stok"}
+                          {machineHasStock(machine) ? "Pilih" : "Kosong"}
                         </option>
                         {threadColors.map((color) => (
-                          <option key={color} value={color}>{color}</option>
+                          <option key={color} value={color}>
+                            {color}
+                          </option>
                         ))}
                       </select>
                     </td>
@@ -290,8 +305,8 @@ export default function MachineUsageForm({
                   ["Terpakai", "used"],
                 ] as const
               ).map(([label, field]) => (
-                <tr key={field} className="border-b last:border-0">
-                  <th className="sticky left-0 z-10 bg-white px-4 py-3 text-left font-medium text-slate-700">
+                <tr key={field}>
+                  <th className="sticky left-0 z-10 bg-white px-4 py-2.5 text-left font-medium text-slate-700">
                     {label}
                   </th>
                   {machines.map((machine, index) => (
@@ -305,14 +320,14 @@ export default function MachineUsageForm({
                         onChange={(event) =>
                           updateMachine(index, field, event.target.value)
                         }
-                        className="w-full rounded-md border border-slate-300 px-2 py-2 text-center focus:border-[#2e9e6b] focus:outline-none"
+                        className={`${controlCompactClass} tabular min-h-9 text-center`}
                       />
                     </td>
                   ))}
                 </tr>
               ))}
-              <tr className="bg-emerald-50/60">
-                <th className="sticky left-0 z-10 bg-emerald-50 px-4 py-3 text-left font-semibold text-slate-800">
+              <tr className="bg-emerald-50/70">
+                <th className="sticky left-0 z-10 bg-emerald-50 px-4 py-3 text-left font-semibold text-emerald-900">
                   Sisa {itemName}
                 </th>
                 {machines.map((machine, index) => {
@@ -320,7 +335,7 @@ export default function MachineUsageForm({
                   return (
                     <td
                       key={index}
-                      className={`px-3 py-3 text-center font-semibold ${
+                      className={`tabular px-3 py-3 text-center font-semibold ${
                         remaining < 0 ? "text-red-700" : "text-emerald-800"
                       }`}
                     >
@@ -332,40 +347,70 @@ export default function MachineUsageForm({
             </tbody>
           </table>
         </div>
-        <div className="grid gap-3 border-t bg-slate-50 p-4 sm:grid-cols-2 xl:grid-cols-4">
+
+        <div className="grid gap-3 border-t border-slate-100 bg-slate-50/60 p-4 sm:grid-cols-2 xl:grid-cols-4">
           {[
-            ["Total stok awal", totals.openingStock],
-            ["Total tambahan stok", totals.added],
-            ["Total terpakai", totals.used],
-            [`Total sisa ${itemName}`, totals.remaining],
-          ].map(([label, amount]) => (
-            <div key={label} className="rounded-lg border border-slate-200 bg-white px-4 py-3">
-              <p className="text-xs text-slate-500">{label}</p>
-              <p className="mt-1 text-lg font-bold text-slate-900">
-                {Number(amount).toLocaleString("id-ID")} <span className="text-xs font-medium text-slate-500">{unitLabel}</span>
+            ["Total stok awal", totals.openingStock, false],
+            ["Total tambahan stok", totals.added, false],
+            ["Total terpakai", totals.used, false],
+            [`Total sisa ${itemName}`, totals.remaining, true],
+          ].map(([label, amount, highlight]) => (
+            <div
+              key={String(label)}
+              className={`rounded-lg border px-4 py-3 ${
+                highlight
+                  ? "border-emerald-200 bg-emerald-50"
+                  : "border-slate-200 bg-white"
+              }`}
+            >
+              <p
+                className={`text-xs ${
+                  highlight ? "font-medium text-emerald-800" : "text-slate-500"
+                }`}
+              >
+                {label}
+              </p>
+              <p
+                className={`tabular mt-1 text-lg font-semibold ${
+                  highlight ? "text-emerald-950" : "text-slate-900"
+                }`}
+              >
+                {Number(amount).toLocaleString("id-ID")}{" "}
+                <span className="text-xs font-medium text-slate-500">
+                  {unitLabel}
+                </span>
               </p>
             </div>
           ))}
         </div>
-        <div className="flex flex-col-reverse gap-3 border-t px-5 py-4 sm:flex-row sm:justify-end">
-          <button
-            type="button"
+
+        <CardFooter className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button
+            variant="secondary"
+            size="md"
             disabled={saving}
             onClick={() => void submit("draft")}
-            className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60"
           >
-            {saving ? "Menyimpan..." : initialReport ? "Simpan Perubahan sebagai Draft" : "Simpan Draft"}
-          </button>
-          <button
-            type="button"
+            {saving
+              ? "Menyimpan..."
+              : initialReport
+                ? "Simpan Perubahan sebagai Draft"
+                : "Simpan Draft"}
+          </Button>
+          <Button
+            variant="primary"
+            size="md"
             disabled={saving}
             onClick={() => void submit("submitted")}
-            className="rounded-lg bg-[#247f58] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1d6d4b] disabled:opacity-60"
           >
-            {saving ? "Menyimpan..." : initialReport ? "Perbarui & Submit" : "Submit Laporan"}
-          </button>
-        </div>
-      </section>
+            {saving
+              ? "Menyimpan..."
+              : initialReport
+                ? "Perbarui & Submit"
+                : "Submit Laporan"}
+          </Button>
+        </CardFooter>
+      </Card>
     </div>
   );
 }

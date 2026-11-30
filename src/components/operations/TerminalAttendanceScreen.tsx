@@ -1,10 +1,22 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Download, Pencil, Search, Trash2, Users } from "lucide-react";
+import { Clock3, Download, Pencil, Trash2, Users } from "lucide-react";
 import AttendanceBarcodeScanner from "@/components/operations/AttendanceBarcodeScanner";
 import AttendanceRecordDialog from "@/components/operations/AttendanceRecordDialog";
 import { useOperations } from "@/components/operations/OperationsProvider";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  controlBaseClass,
+  Pagination,
+  SearchInput,
+  TableEmptyRow,
+  TableLoadingRow,
+} from "@/components/ui";
 import {
   divisionName,
   getLocalDateString,
@@ -43,24 +55,27 @@ function csvCell(value: string) {
 }
 
 function getAttendanceRoleLabel(role?: AttendanceRole) {
-  return attendanceRoleOptions.find((option) => option.value === role)?.label ?? "—";
+  return (
+    attendanceRoleOptions.find((option) => option.value === role)?.label ?? "—"
+  );
 }
+
+const PAGE_SIZE = 15;
 
 export default function TerminalAttendanceScreen({
   terminal,
 }: {
   terminal: AttendanceTerminal;
 }) {
-  const {
-    data,
-    ready,
-    updateAttendanceRecord,
-    deleteAttendanceRecord,
-  } = useOperations();
+  const { data, ready, updateAttendanceRecord, deleteAttendanceRecord } =
+    useOperations();
   const [now, setNow] = useState<Date | null>(null);
-  const [summaryDate, setSummaryDate] = useState("");
+  const [summaryDate, setSummaryDate] = useState(() => getLocalDateString());
   const [search, setSearch] = useState("");
-  const [editingRecord, setEditingRecord] = useState<AttendanceRecord | null>(null);
+  const [page, setPage] = useState(1);
+  const [editingRecord, setEditingRecord] = useState<AttendanceRecord | null>(
+    null,
+  );
   const [deletingRecordId, setDeletingRecordId] = useState("");
   const [actionFeedback, setActionFeedback] = useState<{
     success: boolean;
@@ -74,34 +89,37 @@ export default function TerminalAttendanceScreen({
   const terminalTitle =
     productionType?.name ?? `Absensi ${divisionName[terminal.divisionId]}`;
   const today = now ? getLocalDateString(now) : summaryDate;
+
   const todayRecords = useMemo(
     () =>
       data.attendance
         .filter(
           (record) =>
-            record.terminalId === terminal.id &&
-            record.workDate === today,
+            record.terminalId === terminal.id && record.workDate === today,
         )
         .sort((a, b) => b.scannedAt.localeCompare(a.scannedAt)),
     [data.attendance, terminal.id, today],
   );
   const todayScans = todayRecords.filter((record) => record.method === "barcode");
   const latestSuccessfulScan = todayScans[0];
+
   const dateRecords = useMemo(
     () =>
       data.attendance
         .filter(
           (record) =>
-            record.terminalId === terminal.id &&
-            record.workDate === summaryDate,
+            record.terminalId === terminal.id && record.workDate === summaryDate,
         )
         .sort((a, b) => b.scannedAt.localeCompare(a.scannedAt)),
     [data.attendance, summaryDate, terminal.id],
   );
+
   const summaryRecords = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     return dateRecords.filter((record) => {
-      const employee = data.employees.find((item) => item.id === record.employeeId);
+      const employee = data.employees.find(
+        (item) => item.id === record.employeeId,
+      );
       return (
         !query ||
         employee?.name.toLocaleLowerCase().includes(query) ||
@@ -109,21 +127,27 @@ export default function TerminalAttendanceScreen({
       );
     });
   }, [data.employees, dateRecords, search]);
-  const scannedEmployeeCount = new Set(todayScans.map((record) => record.employeeId)).size;
+
+  const scannedEmployeeCount = new Set(
+    todayScans.map((record) => record.employeeId),
+  ).size;
 
   useEffect(() => {
-    const initialTime = new Date();
-    setNow(initialTime);
-    setSummaryDate(getLocalDateString(initialTime));
     const timer = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(timer);
+    const immediate = window.setTimeout(() => setNow(new Date()), 0);
+    return () => {
+      window.clearTimeout(immediate);
+      window.clearInterval(timer);
+    };
   }, []);
 
   const removeAttendanceRecord = async (record: AttendanceRecord) => {
     if (
       record.reviewedAt ||
       deletingRecordId ||
-      !window.confirm("Hapus catatan absensi ini? Data yang dihapus tidak dapat dikembalikan.")
+      !window.confirm(
+        "Hapus catatan absensi ini? Data yang dihapus tidak dapat dikembalikan.",
+      )
     ) {
       return;
     }
@@ -131,11 +155,17 @@ export default function TerminalAttendanceScreen({
     setDeletingRecordId(record.id);
     try {
       await deleteAttendanceRecord(record.id);
-      setActionFeedback({ success: true, message: "Catatan absensi berhasil dihapus." });
+      setActionFeedback({
+        success: true,
+        message: "Catatan absensi berhasil dihapus.",
+      });
     } catch (error) {
       setActionFeedback({
         success: false,
-        message: error instanceof Error ? error.message : "Catatan absensi gagal dihapus.",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Catatan absensi gagal dihapus.",
       });
     } finally {
       setDeletingRecordId("");
@@ -153,17 +183,14 @@ export default function TerminalAttendanceScreen({
       ...data.attendance
         .filter(
           (record) =>
-            record.terminalId === terminal.id &&
-            record.workDate === summaryDate,
+            record.terminalId === terminal.id && record.workDate === summaryDate,
         )
         .sort((a, b) => a.scannedAt.localeCompare(b.scannedAt))
         .map((record) => {
-          const employee = data.employees.find((item) => item.id === record.employeeId);
-          const row = [
-            record.workDate,
-            terminal.id,
-            terminalTitle,
-          ];
+          const employee = data.employees.find(
+            (item) => item.id === record.employeeId,
+          );
+          const row = [record.workDate, terminal.id, terminalTitle];
           if (categorizedAttendance) {
             row.push(getAttendanceRoleLabel(record.attendanceRole));
           }
@@ -193,219 +220,279 @@ export default function TerminalAttendanceScreen({
   };
 
   const latestEmployee = latestSuccessfulScan
-    ? data.employees.find((employee) => employee.id === latestSuccessfulScan.employeeId)
+    ? data.employees.find(
+        (employee) => employee.id === latestSuccessfulScan.employeeId,
+      )
     : undefined;
   const testEmployee = data.employees.find((employee) => employee.isTestRecord);
 
+  const totalPages = Math.max(1, Math.ceil(summaryRecords.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedRecords = summaryRecords.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE,
+  );
+
   return (
     <div className="space-y-6">
-      <header className="rounded-2xl bg-[#10233f] p-5 text-white shadow-sm sm:p-7">
-        <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-300">
+      <header className="rounded-xl bg-navy-900 p-5 text-white shadow-xs sm:p-6">
+        <p className="font-mono text-xs font-medium uppercase tracking-wider text-brand-300">
           Terminal Absensi · {terminal.id}
         </p>
-        <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
+        <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">{terminalTitle}</h2>
+            <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
+              {terminalTitle}
+            </h2>
             <p className="mt-1 text-sm text-slate-300">{terminal.location}</p>
           </div>
-          <p aria-live="off" className="text-sm font-medium text-slate-200">
+          <p
+            aria-live="off"
+            className="tabular inline-flex items-center gap-2 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium text-slate-100"
+          >
+            <Clock3 size={14} className="text-slate-300" aria-hidden="true" />
             {now ? formatDateTime(now) : "Memuat waktu..."}
           </p>
         </div>
       </header>
 
-      <section className="grid gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(290px,.7fr)]">
+      <section className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(290px,0.65fr)]">
         <AttendanceBarcodeScanner
           key={terminal.id}
           terminal={terminal}
           testEmployee={testEmployee}
         />
 
-        <div className="space-y-5">
-          <article className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
-            <div className="flex items-center gap-3">
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-white text-emerald-800">
-                <Users size={20} />
-              </span>
-              <div>
-                <p className="text-sm font-semibold text-emerald-950">Pegawai scan hari ini</p>
-                <p className="text-xs text-emerald-800">{ready ? today : "Menyiapkan data..."}</p>
-              </div>
-            </div>
-            <p className="mt-4 text-4xl font-bold text-emerald-950">
-              {ready ? scannedEmployeeCount : "—"}
-            </p>
-          </article>
-
-          <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Scan terakhir berhasil</p>
-            {latestSuccessfulScan && latestEmployee ? (
-              <>
-                <p className="mt-3 text-lg font-bold text-slate-900">{latestEmployee.name}</p>
-                <p className="mt-0.5 text-sm text-slate-500">{latestEmployee.id}</p>
-                <p className="mt-3 text-sm font-semibold text-emerald-800">
-                  {formatTime(latestSuccessfulScan.scannedAt)}
-                </p>
-                {latestSuccessfulScan.attendanceRole && (
-                  <p className="mt-1 text-xs text-slate-500">
-                    {getAttendanceRoleLabel(latestSuccessfulScan.attendanceRole)}
+        <div className="space-y-4">
+          <Card className="border-emerald-200 bg-emerald-50/70">
+            <CardContent className="p-5">
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 place-items-center rounded-lg border border-emerald-200 bg-white text-emerald-700">
+                  <Users size={19} />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-emerald-950">
+                    Pegawai scan hari ini
                   </p>
-                )}
-              </>
-            ) : (
-              <p className="mt-3 text-sm text-slate-500">
-                {ready ? "Belum ada scan berhasil hari ini." : "Menyiapkan data scan..."}
+                  <p className="tabular text-xs text-emerald-700">
+                    {ready ? today : "Menyiapkan data..."}
+                  </p>
+                </div>
+              </div>
+              <p className="tabular mt-4 text-4xl font-semibold tracking-tight text-emerald-950">
+                {ready ? scannedEmployeeCount : "—"}
               </p>
-            )}
-          </article>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Scan terakhir berhasil
+              </p>
+              {latestSuccessfulScan && latestEmployee ? (
+                <div className="mt-3 space-y-1">
+                  <p className="text-base font-semibold text-slate-900">
+                    {latestEmployee.name}
+                  </p>
+                  <p className="font-mono text-xs text-slate-500">
+                    {latestEmployee.id}
+                  </p>
+                  <p className="tabular pt-2 text-sm font-semibold text-emerald-700">
+                    {formatTime(latestSuccessfulScan.scannedAt)}
+                  </p>
+                  {latestSuccessfulScan.attendanceRole && (
+                    <Badge tone="neutral">
+                      {getAttendanceRoleLabel(
+                        latestSuccessfulScan.attendanceRole,
+                      )}
+                    </Badge>
+                  )}
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-slate-500">
+                  {ready
+                    ? "Belum ada scan berhasil hari ini."
+                    : "Menyiapkan data scan..."}
+                </p>
+              )}
+            </CardContent>
+          </Card>
         </div>
       </section>
 
       {actionFeedback && (
-        <p
-          role={actionFeedback.success ? "status" : "alert"}
-          className={`rounded-xl border p-4 text-sm ${
-            actionFeedback.success
-              ? "border-green-200 bg-green-50 text-green-900"
-              : "border-red-200 bg-red-50 text-red-800"
-          }`}
-        >
+        <Alert tone={actionFeedback.success ? "success" : "danger"}>
           {actionFeedback.message}
-        </p>
+        </Alert>
       )}
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-4 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-end lg:justify-between">
+      <Card>
+        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h3 className="font-bold text-slate-900">Ringkasan kehadiran terminal</h3>
-            <p className="mt-1 text-xs text-slate-500">
+            <h3 className="text-[15px] font-semibold text-slate-900">
+              Ringkasan Kehadiran Terminal
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
               {ready
                 ? `${summaryRecords.length} catatan · terminal ${terminal.id}`
                 : "Memuat data..."}
             </p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
-            <label className="sr-only" htmlFor="attendance-summary-date">Tanggal ringkasan</label>
             <input
               id="attendance-summary-date"
               type="date"
               value={summaryDate}
-              onChange={(event) => setSummaryDate(event.target.value)}
-              className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+              onChange={(event) => {
+                setSummaryDate(event.target.value);
+                setPage(1);
+              }}
+              aria-label="Tanggal ringkasan"
+              className={`${controlBaseClass} min-h-10 sm:w-44`}
             />
-            <label className="relative">
-              <Search size={16} className="absolute left-3 top-3 text-slate-400" />
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Cari nama atau ID"
-                aria-label="Cari pegawai di ringkasan absensi"
-                className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-3 text-sm sm:w-56"
-              />
-            </label>
-            <button
-              type="button"
+            <SearchInput
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Cari nama atau ID..."
+              aria-label="Cari pegawai di ringkasan absensi"
+              className="w-full sm:w-56"
+            />
+            <Button
+              variant="secondary"
+              size="md"
               onClick={exportDailySummary}
               disabled={!ready || !dateRecords.length}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Download size={16} /> Ekspor CSV
-            </button>
+              <Download size={15} /> Ekspor CSV
+            </Button>
           </div>
         </div>
+
         <div className="overflow-x-auto">
           <table
-            className={`w-full ${categorizedAttendance ? "min-w-[780px]" : "min-w-[700px]"} text-left text-sm`}
+            className={`w-full ${
+              categorizedAttendance ? "min-w-[780px]" : "min-w-[680px]"
+            } text-left text-sm`}
           >
-            <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
+            <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="px-5 py-3">Pegawai</th>
                 {categorizedAttendance && (
-                  <th className="px-5 py-3">Kategori absensi</th>
+                  <th className="px-4 py-3">Kategori</th>
                 )}
-                <th className="px-5 py-3">
-                  {terminal.divisionId === "production" ? "Tipe produksi" : "Divisi"}
+                <th className="px-4 py-3">
+                  {terminal.divisionId === "production"
+                    ? "Tipe produksi"
+                    : "Divisi"}
                 </th>
-                <th className="px-5 py-3">Terminal</th>
-                <th className="px-5 py-3">Tanggal dan waktu scan</th>
-                <th className="px-5 py-3">Sumber</th>
-                <th className="px-5 py-3">Aksi</th>
+                <th className="px-4 py-3">Terminal</th>
+                <th className="px-4 py-3">Tanggal & waktu</th>
+                <th className="px-4 py-3">Sumber</th>
+                <th className="px-5 py-3 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {summaryRecords.map((record) => {
-                const employee = data.employees.find((item) => item.id === record.employeeId);
-                return (
-                  <tr key={record.id}>
-                    <td className="px-5 py-3.5">
-                      <p className="font-semibold text-slate-800">{employee?.name ?? "Pegawai"}</p>
-                      <p className="mt-0.5 text-xs text-slate-400">{employee?.id ?? record.employeeId}</p>
-                    </td>
-                    {categorizedAttendance && (
-                      <td className="px-5 py-3.5 text-slate-600">
-                        {getAttendanceRoleLabel(record.attendanceRole)}
+              {!ready ? (
+                <TableLoadingRow
+                  colSpan={categorizedAttendance ? 7 : 6}
+                  label="Memuat data absensi..."
+                />
+              ) : paginatedRecords.length ? (
+                paginatedRecords.map((record) => {
+                  const employee = data.employees.find(
+                    (item) => item.id === record.employeeId,
+                  );
+                  return (
+                    <tr
+                      key={record.id}
+                      className="transition-colors hover:bg-slate-50/70"
+                    >
+                      <td className="px-5 py-3">
+                        <p className="font-medium text-slate-900">
+                          {employee?.name ?? "Pegawai"}
+                        </p>
+                        <p className="font-mono text-[11px] text-slate-500">
+                          {employee?.id ?? record.employeeId}
+                        </p>
                       </td>
-                    )}
-                    <td className="px-5 py-3.5 text-slate-600">{terminalTitle}</td>
-                    <td className="px-5 py-3.5 text-slate-600">{terminal.id}</td>
-                    <td className="px-5 py-3.5 text-slate-600">
-                      {record.workDate} · {formatTime(record.scannedAt)}
-                    </td>
-                    <td className="px-5 py-3.5 text-slate-600">
-                      {record.method === "manual" ? "Form manual" : "Barcode"}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      {record.reviewedAt ? (
-                        <span className="text-xs text-slate-500">Sudah ditinjau</span>
-                      ) : (
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setEditingRecord(record)}
-                            aria-label={`Edit absensi ${employee?.name ?? record.employeeId}`}
-                            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-                          >
-                            <Pencil size={15} />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={deletingRecordId === record.id}
-                            onClick={() => void removeAttendanceRecord(record)}
-                            aria-label={`Hapus absensi ${employee?.name ?? record.employeeId}`}
-                            className="rounded-lg p-2 text-red-600 hover:bg-red-50 disabled:opacity-50"
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
+                      {categorizedAttendance && (
+                        <td className="px-4 py-3 text-slate-600">
+                          {getAttendanceRoleLabel(record.attendanceRole)}
+                        </td>
                       )}
-                    </td>
-                  </tr>
-                );
-              })}
-              {ready && !summaryRecords.length && (
-                <tr>
-                  <td
-                    colSpan={categorizedAttendance ? 7 : 6}
-                    className="px-5 py-12 text-center text-sm text-slate-500"
-                  >
-                    Tidak ada catatan scan untuk filter ini.
-                  </td>
-                </tr>
-              )}
-              {!ready && (
-                <tr>
-                  <td
-                    colSpan={categorizedAttendance ? 7 : 6}
-                    className="px-5 py-12 text-center text-sm text-slate-500"
-                  >
-                    Memuat data absensi...
-                  </td>
-                </tr>
+                      <td className="px-4 py-3 text-slate-600">
+                        {terminalTitle}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-slate-600">
+                        {terminal.id}
+                      </td>
+                      <td className="tabular px-4 py-3 text-slate-600">
+                        {record.workDate} · {formatTime(record.scannedAt)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge
+                          tone={record.method === "manual" ? "neutral" : "info"}
+                        >
+                          {record.method === "manual"
+                            ? "Form manual"
+                            : "Barcode"}
+                        </Badge>
+                      </td>
+                      <td className="px-5 py-3">
+                        <div className="flex items-center justify-end gap-1">
+                          {record.reviewedAt ? (
+                            <span className="text-xs text-slate-400">
+                              Sudah ditinjau
+                            </span>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setEditingRecord(record)}
+                                aria-label={`Edit absensi ${employee?.name ?? record.employeeId}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                              >
+                                <Pencil size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingRecordId === record.id}
+                                onClick={() => void removeAttendanceRecord(record)}
+                                aria-label={`Hapus absensi ${employee?.name ?? record.employeeId}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <TableEmptyRow
+                  colSpan={categorizedAttendance ? 7 : 6}
+                  title="Tidak ada catatan scan untuk filter ini"
+                  description="Pilih tanggal lain atau lakukan scan barcode pegawai."
+                />
               )}
             </tbody>
           </table>
         </div>
-      </section>
+
+        <Pagination
+          page={safePage}
+          pageSize={PAGE_SIZE}
+          totalItems={summaryRecords.length}
+          onPageChange={setPage}
+        />
+      </Card>
+
       {editingRecord && (
         <AttendanceRecordDialog
           record={editingRecord}

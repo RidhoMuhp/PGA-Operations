@@ -1,44 +1,86 @@
 "use client";
 
-import { Database, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Database, ShieldCheck, XCircle } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
+import { Badge, Card, CardContent, CardHeader, PageHeader } from "@/components/ui";
 
 export default function SettingsPage() {
   const { data, ready, persistenceError } = useOperations();
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
-      <div>
-        <p className="text-sm font-semibold text-emerald-800">Preferensi Sistem</p>
-        <h2 className="mt-1 text-2xl font-bold text-slate-950">Pengaturan</h2>
-        <p className="mt-1 text-sm text-slate-500">Status koneksi dan penyimpanan PGA Operations.</p>
-      </div>
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex gap-4">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800">
-            <Database size={20} />
-          </span>
-          <div>
-            <h3 className="font-bold text-slate-900">Database PostgreSQL</h3>
-            <p className="mt-1 text-sm leading-6 text-slate-500">
-              Absensi dan laporan disimpan di PostgreSQL. Kredensial database hanya digunakan oleh server aplikasi.
-            </p>
-            <p
-              role={persistenceError ? "alert" : "status"}
-              className={`mt-3 text-sm font-semibold ${persistenceError ? "text-red-700" : "text-emerald-800"}`}
-            >
+    <div className="mx-auto max-w-3xl space-y-6">
+      <PageHeader
+        eyebrow="Preferensi Sistem"
+        title="Pengaturan"
+        description="Status koneksi penyimpanan data dan informasi akses internal PGA Operations."
+      />
+
+      <Card>
+        <CardHeader
+          title="Database Operasional"
+          description="Penyimpanan terpusat PostgreSQL untuk absensi dan laporan divisi."
+          icon={
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700">
+              <Database size={18} />
+            </span>
+          }
+          action={
+            !ready ? (
+              <Badge tone="neutral">Memeriksa...</Badge>
+            ) : persistenceError ? (
+              <Badge tone="danger" dot>
+                Terputus
+              </Badge>
+            ) : (
+              <Badge tone="success" dot>
+                Terhubung
+              </Badge>
+            )
+          }
+        />
+        <CardContent className="space-y-4">
+          <p className="text-sm leading-6 text-slate-600">
+            Seluruh data absensi terminal, laporan harian, dan arsip Vault disimpan di server database. Kredensial koneksi hanya dikelola oleh sisi server aplikasi.
+          </p>
+          <div
+            role={persistenceError ? "alert" : "status"}
+            className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-sm font-medium ${
+              !ready
+                ? "border-slate-200 bg-slate-50 text-slate-600"
+                : persistenceError
+                  ? "border-red-200 bg-red-50 text-red-800"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-800"
+            }`}
+          >
+            {persistenceError ? (
+              <XCircle size={17} className="shrink-0 text-red-600" />
+            ) : (
+              <CheckCircle2 size={17} className="shrink-0 text-emerald-600" />
+            )}
+            <span className="tabular">
               {!ready
-                ? "Memeriksa koneksi..."
+                ? "Memeriksa koneksi database..."
                 : persistenceError
                   ? persistenceError
-                  : `Terhubung · ${data.employees.length} pegawai · ${data.terminals.length} terminal`}
+                  : `Terhubung · ${data.employees.length} pegawai · ${data.terminals.length} terminal aktif`}
+            </span>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex items-start gap-3">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600">
+            <ShieldCheck size={18} />
+          </span>
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">Keamanan Akses</h3>
+            <p className="mt-1 text-xs leading-5 text-slate-500">
+              Akses aplikasi dilindungi sesi login bersama internal. Gunakan tombol Keluar pada header setelah selesai bertugas di perangkat bersama.
             </p>
           </div>
-        </div>
-      </section>
-      <p className="flex items-center gap-2 text-xs text-slate-500">
-        <ShieldCheck size={15} /> Profil dan notifikasi pada header hanya elemen visual; autentikasi pengguna belum diaktifkan.
-      </p>
+        </CardContent>
+      </Card>
     </div>
   );
 }

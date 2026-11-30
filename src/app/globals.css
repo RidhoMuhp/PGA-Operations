@@ -1,26 +1,81 @@
 @import "tailwindcss";
 
-:root {
-  --background: #f3f5f7;
-  --foreground: #1e293b;
-  --color-emerald-50: #fff5f5;
-  --color-emerald-100: #ffe7e8;
-  --color-emerald-200: #f5c9cc;
-  --color-emerald-300: #e8a4aa;
-  --color-emerald-400: #d77b84;
-  --color-emerald-500: #c65a65;
-  --color-emerald-600: #ad414d;
-  --color-emerald-700: #93323e;
-  --color-emerald-800: #7b2934;
-  --color-emerald-900: #63202a;
-  --color-emerald-950: #42161d;
+@theme {
+  /* PGA Corporate Brand (Refined Burgundy) */
+  --color-brand-50: #fdf2f3;
+  --color-brand-100: #fce5e7;
+  --color-brand-200: #f7ccd1;
+  --color-brand-300: #efa3ac;
+  --color-brand-400: #dc707d;
+  --color-brand-500: #bd4654;
+  --color-brand-600: #9b2f3d;
+  --color-brand-700: #822532;
+  --color-brand-800: #6b1f2a;
+  --color-brand-900: #561a23;
+  --color-brand-950: #360d14;
+
+  /* PGA Deep Navy (Sidebar & Terminal Chrome) */
+  --color-navy-700: #1e375d;
+  --color-navy-800: #152949;
+  --color-navy-900: #0f1f38;
+  --color-navy-950: #091426;
+
+  /* Enterprise Surfaces & Borders */
+  --color-canvas: #f8fafc;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f1f5f9;
+  --color-border-subtle: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+
+  /* Typography */
+  --font-sans: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-* { box-sizing: border-box; }
+:root {
+  --background: var(--color-canvas);
+  --foreground: #0f172a;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
 body {
   margin: 0;
-  background: var(--background);
+  background-color: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
 }
-button, input, select, textarea { font: inherit; }
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button:not(:disabled),
+a[href] {
+  cursor: pointer;
+}
+
+/* Consistent accessible keyboard focus */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}
+
+/* Numeric tabular alignment helper */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

@@ -2,9 +2,16 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { ArrowLeft, FilePlus2 } from "lucide-react";
+import { FilePlus2, Plus, Trash2, Users } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
+import {
+  Alert,
+  Button,
+  controlBaseClass,
+  controlCompactClass,
+  FieldLabel,
+  PageHeader,
+} from "@/components/ui";
 import { getLocalDateString, ProductionType } from "@/data/mockOperations";
 import type { OperationsReport } from "@/types/operations";
 import {
@@ -1014,32 +1021,32 @@ export default function ProductionReportForm({
     role: AttendanceRole,
     datalistId: string,
   ) => (
-    <section className="rounded-xl border border-slate-200 p-4">
+    <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-sm font-bold text-slate-800">{label}</h4>
+        <h4 className="text-sm font-semibold text-slate-900">{label}</h4>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="xs"
             onClick={() => addSaguName(field)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-50"
           >
-            Tambah nama
-          </button>
-          <button
-            type="button"
+            <Plus size={13} /> Tambah Nama
+          </Button>
+          <Button
+            variant="secondary"
+            size="xs"
             disabled={!attendanceByRole[role].length}
             onClick={() => addAttendedSaguNames(field, role)}
-            className="rounded-lg border border-emerald-700 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-50 disabled:opacity-50"
+            className="border-brand-200 bg-brand-50/60 text-brand-700 hover:bg-brand-50"
           >
-            Tambahkan yang hadir
-          </button>
+            <Users size={13} /> Tambahkan yang Hadir
+          </Button>
         </div>
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         {sagu[field].map((name, index) => (
           <div key={index} className="flex items-end gap-2">
-            <label className="flex-1 text-xs font-semibold text-slate-600">
-              {label} {index + 1}
+            <FieldLabel label={`${label} ${index + 1}`} className="flex-1">
               <input
                 type="text"
                 maxLength={120}
@@ -1048,16 +1055,18 @@ export default function ProductionReportForm({
                 onChange={(event) =>
                   updateSaguName(field, index, event.target.value)
                 }
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                className={`${controlCompactClass} min-h-9`}
               />
-            </label>
-            <button
-              type="button"
+            </FieldLabel>
+            <Button
+              variant="danger-outline"
+              size="xs"
               onClick={() => removeSaguName(field, index)}
-              className="rounded-lg px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+              className="min-h-9"
+              aria-label={`Hapus ${label.toLocaleLowerCase()} ${index + 1}`}
             >
-              Hapus
-            </button>
+              <Trash2 size={13} />
+            </Button>
           </div>
         ))}
       </div>
@@ -1066,8 +1075,12 @@ export default function ProductionReportForm({
           <option key={employee.id} value={employee.name} />
         ))}
       </datalist>
-      <p className="mt-2 text-xs text-slate-500">
-        Absensi tanggal {reportDate}: {ready ? attendanceByRole[role].length : "—"} hadir. Nama lain dapat dimasukkan manual.
+      <p className="mt-2.5 text-xs text-slate-500">
+        Absensi tanggal <span className="tabular font-medium">{reportDate}</span>:{" "}
+        <strong className="tabular text-slate-700">
+          {ready ? attendanceByRole[role].length : "—"}
+        </strong>{" "}
+        hadir. Nama lain dapat dimasukkan manual.
       </p>
     </section>
   );
@@ -1082,55 +1095,48 @@ export default function ProductionReportForm({
     parsedSaguRollInputs.some(
       (count) => count === undefined || count === null,
     ) || !Number.isSafeInteger(parsedSaguRollTotal)
-    ? "—"
-    : parsedSaguRollTotal.toLocaleString("id-ID");
+      ? "—"
+      : parsedSaguRollTotal.toLocaleString("id-ID");
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
-      <div>
-        {initialReport ? (
-          <button
-            type="button"
-            onClick={onCancel ?? (() => router.push(`/divisions/production/${type.id}/reports`))}
-            className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-emerald-800"
-          >
-            <ArrowLeft size={14} /> Kembali ke riwayat
-          </button>
-        ) : (
-          <Link
-            href={`/divisions/production/${type.id}/reports`}
-            className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-emerald-800"
-          >
-            <ArrowLeft size={14} /> Kembali ke riwayat
-          </Link>
-        )}
-        <p className="text-sm font-semibold text-emerald-800">Laporan Harian</p>
-        <h2 className="mt-1 text-2xl font-bold text-slate-950">
-          {type.id.startsWith("tapioka-")
-            ? "Produksi Tepung Tapioka"
-            : type.name}
-        </h2>
-      </div>
+    <div className="mx-auto max-w-5xl space-y-5">
+      <PageHeader
+        eyebrow="Laporan Harian Produksi"
+        title={
+          type.id.startsWith("tapioka-") ? "Produksi Tepung Tapioka" : type.name
+        }
+        description={
+          type.id.startsWith("tapioka-")
+            ? "Pilih varian yang diproduksi, lengkapi data tim, counter mesin, waste, dan hasil produksi."
+            : `Pencatatan operasional harian khusus untuk ${type.product}.`
+        }
+        backHref={
+          initialReport ? undefined : `/divisions/production/${type.id}/reports`
+        }
+        onBack={
+          initialReport
+            ? (onCancel ??
+              (() => router.push(`/divisions/production/${type.id}/reports`)))
+            : undefined
+        }
+        backLabel="Kembali ke riwayat"
+      />
 
-      {error && (
-        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          {error}
-        </div>
-      )}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       <form
         onSubmit={(event) => {
           event.preventDefault();
           save("submitted");
         }}
-        className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+        className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs"
       >
         <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-100 text-emerald-800">
-            <FilePlus2 size={19} />
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-brand-100 bg-brand-50 text-brand-700">
+            <FilePlus2 size={18} />
           </span>
           <div>
-            <h3 className="font-bold text-slate-900">
+            <h3 className="text-[15px] font-semibold text-slate-900">
               {initialReport ? "Edit Informasi Laporan" : "Informasi Laporan"}
             </h3>
             <p className="text-xs text-slate-500">
@@ -1140,36 +1146,47 @@ export default function ProductionReportForm({
             </p>
           </div>
         </div>
+
         {type.id.startsWith("tapioka-") && (
-          <section className="border-b border-slate-100 p-5">
-            <h4 className="text-sm font-bold text-slate-800">
-              Varian produksi dalam laporan *
+          <section className="border-b border-slate-100 bg-slate-50/40 p-5">
+            <h4 className="text-sm font-semibold text-slate-900">
+              Varian produksi dalam laporan <span className="text-red-600">*</span>
             </h4>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-slate-500">
               Pilih satu atau beberapa varian sebelum mengisi detail produksi.
             </p>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              {tapiocaProductTypes.map((productType) => (
-                <label
-                  key={productType}
-                  className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-700"
-                >
-                  <input
-                    type="checkbox"
-                    checked={tapioca.selectedProductTypes.includes(productType)}
-                    onChange={(event) =>
-                      updateTapiocaProductSelection(
-                        productType,
-                        event.target.checked,
-                      )
-                    }
-                    className="h-4 w-4 accent-emerald-700"
-                  />
-                  {productType}
-                </label>
-              ))}
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              {tapiocaProductTypes.map((productType) => {
+                const checked = tapioca.selectedProductTypes.includes(productType);
+                return (
+                  <label
+                    key={productType}
+                    className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition-colors ${
+                      checked
+                        ? "border-brand-300 bg-brand-50/70 font-medium text-brand-900"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(event) =>
+                        updateTapiocaProductSelection(
+                          productType,
+                          event.target.checked,
+                        )
+                      }
+                      className="h-4 w-4 accent-brand-600"
+                    />
+                    <span>{productType}</span>
+                  </label>
+                );
+              })}
             </div>
-            <p aria-live="polite" className="mt-3 text-xs font-semibold text-emerald-900">
+            <p
+              aria-live="polite"
+              className="mt-3 text-xs font-medium text-brand-700"
+            >
               {tapioca.selectedProductTypes.length
                 ? `Judul laporan: Laporan Produksi Harian Tepung Tapioka ${tapioca.selectedProductTypes
                     .map((productType) =>
@@ -1180,54 +1197,58 @@ export default function ProductionReportForm({
             </p>
           </section>
         )}
+
         <div className="grid gap-4 p-5 sm:grid-cols-2">
-          <label className="text-sm font-semibold text-slate-700">
-            Tanggal laporan *
+          <FieldLabel label="Tanggal laporan" required>
             <input
               type="date"
               required
               value={reportDate}
               onChange={(event) => setReportDate(event.target.value)}
-              className="mt-1.5 block w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal"
+              className={`${controlBaseClass} min-h-10`}
             />
-          </label>
-          <label className="text-sm font-semibold text-slate-700">
-            Pegawai pelapor *
+          </FieldLabel>
+          <FieldLabel label="Pegawai pelapor" required>
             <select
               required
               value={submittedBy}
               onChange={(event) => setSubmittedBy(event.target.value)}
-              className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-normal"
+              className={`${controlBaseClass} min-h-10`}
             >
               <option value="">Pilih pegawai</option>
-                  {data.employees.map((employee) => (
-                    <option key={employee.id} value={employee.name}>{employee.name}</option>
+              {data.employees.map((employee) => (
+                <option key={employee.id} value={employee.name}>
+                  {employee.name}
+                </option>
               ))}
             </select>
-          </label>
-          <label className="text-sm font-semibold text-slate-700 sm:col-span-2">
-            Catatan harian
+          </FieldLabel>
+          <FieldLabel label="Catatan harian" className="sm:col-span-2">
             <textarea
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
-              rows={5}
+              rows={3}
               placeholder="Tambahkan catatan operasional untuk laporan ini..."
-              className="mt-1.5 block w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal"
+              className={controlBaseClass}
             />
-          </label>
+          </FieldLabel>
         </div>
+
         {type.id.startsWith("tapioka-") && (
           <TapiocaProductionFields
             value={tapioca}
             onChange={(nextValue) => setTapioca(nextValue)}
           />
         )}
+
         {type.id === "sagu" && (
           <>
             <section className="border-t border-slate-100 p-5">
-              <h3 className="font-bold text-slate-900">Operator, Teknisi, dan Mesin Sagu</h3>
-              <p className="mt-1 text-xs text-slate-500">
-                Nama dapat ditambah tanpa batas tiga orang; pilihan absensi tersedia sebagai saran.
+              <h3 className="text-[15px] font-semibold text-slate-900">
+                Operator, Teknisi, dan Mesin Sagu
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Nama dapat ditambah sesuai jumlah petugas; data absensi tersedia sebagai saran otomatis.
               </p>
               <div className="mt-4 space-y-4">
                 {renderSaguNames(
@@ -1243,8 +1264,7 @@ export default function ProductionReportForm({
                   "sagu-technician-attendance",
                 )}
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="text-sm font-semibold text-slate-700">
-                    Penanggung jawab *
+                  <FieldLabel label="Penanggung jawab" required>
                     <input
                       type="text"
                       maxLength={120}
@@ -1256,36 +1276,35 @@ export default function ProductionReportForm({
                           responsibleName: event.target.value,
                         }))
                       }
-                      className="mt-1.5 block w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal"
+                      className={`${controlBaseClass} min-h-10`}
                     />
-                  </label>
-                  <section className="rounded-xl border border-slate-200 p-4 sm:col-span-2">
+                  </FieldLabel>
+                  <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4 sm:col-span-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <h4 className="text-sm font-bold text-slate-800">
+                        <h4 className="text-sm font-semibold text-slate-900">
                           Pencatatan roll tepung sagu
                         </h4>
-                        <p className="mt-1 text-xs text-slate-500">
+                        <p className="mt-0.5 text-xs text-slate-500">
                           Tambahkan hingga 5 baris; total quantity dijumlahkan otomatis.
                         </p>
                       </div>
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="xs"
                         disabled={sagu.rollCounts.length >= 5}
                         onClick={addSaguRoll}
-                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
                       >
-                        Tambah baris roll
-                      </button>
+                        <Plus size={13} /> Tambah Baris Roll
+                      </Button>
                     </div>
-                    <div className="mt-3 space-y-3">
+                    <div className="mt-3 space-y-2.5">
                       {sagu.rollCounts.map((count, index) => (
                         <div
                           key={index}
-                          className="grid gap-3 sm:grid-cols-[1fr_auto]"
+                          className="grid gap-2.5 sm:grid-cols-[1fr_auto]"
                         >
-                          <label className="text-xs font-semibold text-slate-600">
-                            Quantity roll {index + 1}
+                          <FieldLabel label={`Quantity roll ${index + 1}`}>
                             <input
                               type="number"
                               min="0"
@@ -1294,50 +1313,63 @@ export default function ProductionReportForm({
                               onChange={(event) =>
                                 updateSaguRoll(index, event.target.value)
                               }
-                              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                              className={`${controlCompactClass} tabular min-h-9`}
                             />
-                          </label>
-                          <button
-                            type="button"
+                          </FieldLabel>
+                          <Button
+                            variant="danger-outline"
+                            size="xs"
                             onClick={() => removeSaguRoll(index)}
-                            className="self-end rounded-lg px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                            className="self-end min-h-9"
+                            aria-label={`Hapus roll ${index + 1}`}
                           >
-                            Hapus
-                          </button>
+                            <Trash2 size={13} />
+                          </Button>
                         </div>
                       ))}
                     </div>
-                    <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-900">
+                    <p className="tabular mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-900">
                       Total roll: {saguRollTotal}
                     </p>
                   </section>
                 </div>
-                <section className="rounded-xl border border-slate-200 p-4">
+
+                <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h4 className="text-sm font-bold text-slate-800">Counter Mesin Terpakai</h4>
-                      <p className="mt-1 text-xs text-slate-500">Pilih mesin M1–M12 dan masukkan nilai counternya.</p>
+                      <h4 className="text-sm font-semibold text-slate-900">
+                        Counter Mesin Terpakai
+                      </h4>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        Pilih mesin M1–M12 dan masukkan nilai counternya.
+                      </p>
                     </div>
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="xs"
                       disabled={sagu.machineCounters.length >= 12}
                       onClick={addSaguCounter}
-                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
                     >
-                      Tambah mesin
-                    </button>
+                      <Plus size={13} /> Tambah Mesin
+                    </Button>
                   </div>
                   <div className="mt-3 space-y-3">
                     {sagu.machineCounters.map((row, index) => (
-                      <div key={index} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
-                        <label className="text-xs font-semibold text-slate-600">
-                          Mesin
+                      <div
+                        key={index}
+                        className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]"
+                      >
+                        <FieldLabel label="Mesin">
                           <select
                             value={row.machineNumber}
                             onChange={(event) =>
-                              updateSaguCounter(index, "machineNumber", event.target.value)
+                              updateSaguCounter(
+                                index,
+                                "machineNumber",
+                                event.target.value,
+                              )
                             }
-                            className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"
+                            className={`${controlCompactClass} min-h-9`}
                           >
                             <option value="">Pilih mesin</option>
                             {Array.from({ length: 12 }, (_, machineIndex) => {
@@ -1345,223 +1377,8 @@ export default function ProductionReportForm({
                               const value = String(machineNumber);
                               const alreadySelected = sagu.machineCounters.some(
                                 (other, otherIndex) =>
-                                  otherIndex !== index && other.machineNumber === value,
-                              );
-                              return (
-                                <option key={value} value={value} disabled={alreadySelected}>
-                                  M{machineNumber}
-                                </option>
-                              );
-                            })}
-                          </select>
-                        </label>
-                        <label className="text-xs font-semibold text-slate-600">
-                          Counter
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            value={row.counter}
-                            onChange={(event) =>
-                              updateSaguCounter(index, "counter", event.target.value)
-                            }
-                            className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => removeSaguCounter(index)}
-                          className="self-end rounded-lg px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
-                        >
-                          Hapus
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-                {renderSaguNames(
-                  "productionStaffNames",
-                  "Staf produksi",
-                  "production_staff",
-                  "sagu-production-staff-attendance",
-                )}
-              </div>
-            </section>
-
-            <section className="border-t border-slate-100">
-              <div className="px-5 py-4">
-                <h3 className="font-bold text-slate-900">Hasil Produksi</h3>
-                <p className="mt-1 text-xs text-slate-500">Catat jumlah hasil setiap produk dalam dus.</p>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[460px] text-sm">
-                  <thead className="bg-slate-50 text-left text-xs text-slate-600">
-                    <tr>
-                      <th className="px-5 py-3">Jenis produk</th>
-                      <th className="px-5 py-3">Quantity (dus)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {sagu.products.map((product, index) => (
-                      <tr key={product.productType}>
-                        <th className="px-5 py-3 text-left font-medium text-slate-700">
-                          {product.productType}
-                        </th>
-                        <td className="px-5 py-3">
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            aria-label={`${product.productType} quantity dus`}
-                            value={product.dus}
-                            onChange={(event) => updateSaguProduct(index, event.target.value)}
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2"
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            <section className="border-t border-slate-100">
-              <div className="px-5 py-4">
-                <h3 className="font-bold text-slate-900">Bahan Baku Terpakai</h3>
-                <p className="mt-1 text-xs text-slate-500">Catat pemakaian tepung sagu dalam kilogram dan karung.</p>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] text-sm">
-                  <thead className="bg-slate-50 text-left text-xs text-slate-600">
-                    <tr>
-                      <th className="px-5 py-3">Jenis bahan baku</th>
-                      <th className="px-5 py-3">Quantity (kg)</th>
-                      <th className="px-5 py-3">Quantity (karung)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {sagu.rawMaterials.map((material, index) => (
-                      <tr key={material.materialType}>
-                        <th className="px-5 py-3 text-left font-medium text-slate-700">
-                          {material.materialType}
-                        </th>
-                        <td className="px-5 py-3">
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            aria-label={`${material.materialType} quantity kilogram`}
-                            value={material.kilograms}
-                            onChange={(event) =>
-                              updateSaguMaterial(index, "kilograms", event.target.value)
-                            }
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2"
-                          />
-                        </td>
-                        <td className="px-5 py-3">
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            aria-label={`${material.materialType} quantity karung`}
-                            value={material.sacks}
-                            onChange={(event) =>
-                              updateSaguMaterial(index, "sacks", event.target.value)
-                            }
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2"
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </>
-        )}
-        {type.id === "maizena-rk" && (
-          <>
-            <section className="border-t border-slate-100 p-5">
-              <h3 className="font-bold text-slate-900">Operator dan Mesin Maizena RK</h3>
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <label className="text-sm font-semibold text-slate-700">
-                  Nama operator mesin
-                  <input
-                    type="text"
-                    maxLength={120}
-                    list="maizena-rk-operator-attendance"
-                    value={maizena.operatorName}
-                    onChange={(event) =>
-                      updateMaizenaField("operatorName", event.target.value)
-                    }
-                    className="mt-1.5 block w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal"
-                  />
-                </label>
-                <label className="text-sm font-semibold text-slate-700">
-                  Teknisi
-                  <input
-                    type="text"
-                    maxLength={120}
-                    list="maizena-rk-technician-attendance"
-                    value={maizena.technicianName}
-                    onChange={(event) =>
-                      updateMaizenaField("technicianName", event.target.value)
-                    }
-                    className="mt-1.5 block w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal"
-                  />
-                </label>
-                <label className="text-sm font-semibold text-slate-700">
-                  Jumlah roll Maizena
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={maizena.maizenaRoll}
-                    onChange={(event) =>
-                      updateMaizenaField("maizenaRoll", event.target.value)
-                    }
-                    className="mt-1.5 block w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal"
-                  />
-                </label>
-                <section className="rounded-xl border border-slate-200 p-4 sm:col-span-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-sm font-bold text-slate-800">Counter Mesin Terpakai</h4>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Pilih mesin M1–M12 dan masukkan nilai counternya.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={maizena.machineCounters.length >= 12}
-                      onClick={addMaizenaCounter}
-                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
-                    >
-                      Tambah mesin
-                    </button>
-                  </div>
-                  <div className="mt-3 space-y-3">
-                    {maizena.machineCounters.map((row, index) => (
-                      <div
-                        key={index}
-                        className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]"
-                      >
-                        <label className="text-xs font-semibold text-slate-600">
-                          Mesin
-                          <select
-                            value={row.machineNumber}
-                            onChange={(event) =>
-                              updateMaizenaCounter(index, "machineNumber", event.target.value)
-                            }
-                            className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"
-                          >
-                            <option value="">Pilih mesin</option>
-                            {Array.from({ length: 12 }, (_, machineIndex) => {
-                              const machineNumber = machineIndex + 1;
-                              const value = String(machineNumber);
-                              const alreadySelected = maizena.machineCounters.some(
-                                (other, otherIndex) =>
-                                  otherIndex !== index && other.machineNumber === value,
+                                  otherIndex !== index &&
+                                  other.machineNumber === value,
                               );
                               return (
                                 <option
@@ -1574,71 +1391,345 @@ export default function ProductionReportForm({
                               );
                             })}
                           </select>
-                        </label>
-                        <label className="text-xs font-semibold text-slate-600">
-                          Counter
+                        </FieldLabel>
+                        <FieldLabel label="Counter">
                           <input
                             type="number"
                             min="0"
                             step="1"
                             value={row.counter}
                             onChange={(event) =>
-                              updateMaizenaCounter(index, "counter", event.target.value)
+                              updateSaguCounter(
+                                index,
+                                "counter",
+                                event.target.value,
+                              )
                             }
-                            className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                            className={`${controlCompactClass} tabular min-h-9`}
                           />
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => removeMaizenaCounter(index)}
-                          className="self-end rounded-lg px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                        </FieldLabel>
+                        <Button
+                          variant="danger-outline"
+                          size="xs"
+                          onClick={() => removeSaguCounter(index)}
+                          className="self-end min-h-9"
+                          aria-label={`Hapus mesin ${index + 1}`}
                         >
-                          Hapus
-                        </button>
+                          <Trash2 size={13} />
+                        </Button>
                       </div>
                     ))}
                   </div>
                 </section>
-                <section className="rounded-xl border border-slate-200 p-4 sm:col-span-2">
+
+                {renderSaguNames(
+                  "productionStaffNames",
+                  "Staf produksi",
+                  "production_staff",
+                  "sagu-production-staff-attendance",
+                )}
+              </div>
+            </section>
+
+            <section className="border-t border-slate-100">
+              <div className="px-5 py-4">
+                <h3 className="text-[15px] font-semibold text-slate-900">
+                  Hasil Produksi
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Catat jumlah hasil setiap produk dalam dus.
+                </p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[460px] text-sm">
+                  <thead className="border-y border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-5 py-3">Jenis produk</th>
+                      <th className="px-5 py-3">Quantity (dus)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {sagu.products.map((product, index) => (
+                      <tr key={product.productType}>
+                        <th className="px-5 py-2.5 text-left font-medium text-slate-800">
+                          {product.productType}
+                        </th>
+                        <td className="px-5 py-2.5">
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            aria-label={`${product.productType} quantity dus`}
+                            value={product.dus}
+                            onChange={(event) =>
+                              updateSaguProduct(index, event.target.value)
+                            }
+                            className={`${controlCompactClass} tabular min-h-9`}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section className="border-t border-slate-100">
+              <div className="px-5 py-4">
+                <h3 className="text-[15px] font-semibold text-slate-900">
+                  Bahan Baku Terpakai
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Catat pemakaian tepung sagu dalam kilogram dan karung.
+                </p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[540px] text-sm">
+                  <thead className="border-y border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-5 py-3">Jenis bahan baku</th>
+                      <th className="px-5 py-3">Quantity (kg)</th>
+                      <th className="px-5 py-3">Quantity (karung)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {sagu.rawMaterials.map((material, index) => (
+                      <tr key={material.materialType}>
+                        <th className="px-5 py-2.5 text-left font-medium text-slate-800">
+                          {material.materialType}
+                        </th>
+                        <td className="px-5 py-2.5">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            aria-label={`${material.materialType} quantity kilogram`}
+                            value={material.kilograms}
+                            onChange={(event) =>
+                              updateSaguMaterial(
+                                index,
+                                "kilograms",
+                                event.target.value,
+                              )
+                            }
+                            className={`${controlCompactClass} tabular min-h-9`}
+                          />
+                        </td>
+                        <td className="px-5 py-2.5">
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            aria-label={`${material.materialType} quantity karung`}
+                            value={material.sacks}
+                            onChange={(event) =>
+                              updateSaguMaterial(
+                                index,
+                                "sacks",
+                                event.target.value,
+                              )
+                            }
+                            className={`${controlCompactClass} tabular min-h-9`}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </>
+        )}
+
+        {type.id === "maizena-rk" && (
+          <>
+            <section className="border-t border-slate-100 p-5">
+              <h3 className="text-[15px] font-semibold text-slate-900">
+                Operator dan Mesin Maizena RK
+              </h3>
+              <div className="mt-4 grid gap-4 sm:grid-cols-3">
+                <FieldLabel label="Nama operator mesin">
+                  <input
+                    type="text"
+                    maxLength={120}
+                    list="maizena-rk-operator-attendance"
+                    value={maizena.operatorName}
+                    onChange={(event) =>
+                      updateMaizenaField("operatorName", event.target.value)
+                    }
+                    className={`${controlBaseClass} min-h-10`}
+                  />
+                </FieldLabel>
+                <FieldLabel label="Teknisi">
+                  <input
+                    type="text"
+                    maxLength={120}
+                    list="maizena-rk-technician-attendance"
+                    value={maizena.technicianName}
+                    onChange={(event) =>
+                      updateMaizenaField("technicianName", event.target.value)
+                    }
+                    className={`${controlBaseClass} min-h-10`}
+                  />
+                </FieldLabel>
+                <FieldLabel label="Jumlah roll Maizena">
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={maizena.maizenaRoll}
+                    onChange={(event) =>
+                      updateMaizenaField("maizenaRoll", event.target.value)
+                    }
+                    className={`${controlBaseClass} tabular min-h-10`}
+                  />
+                </FieldLabel>
+
+                <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4 sm:col-span-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h4 className="text-sm font-bold text-slate-800">Staf Produksi</h4>
-                      <p className="mt-1 text-xs text-slate-500">
+                      <h4 className="text-sm font-semibold text-slate-900">
+                        Counter Mesin Terpakai
+                      </h4>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        Pilih mesin M1–M12 dan masukkan nilai counternya.
+                      </p>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      disabled={maizena.machineCounters.length >= 12}
+                      onClick={addMaizenaCounter}
+                    >
+                      <Plus size={13} /> Tambah Mesin
+                    </Button>
+                  </div>
+                  <div className="mt-3 space-y-3">
+                    {maizena.machineCounters.map((row, index) => (
+                      <div
+                        key={index}
+                        className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]"
+                      >
+                        <FieldLabel label="Mesin">
+                          <select
+                            value={row.machineNumber}
+                            onChange={(event) =>
+                              updateMaizenaCounter(
+                                index,
+                                "machineNumber",
+                                event.target.value,
+                              )
+                            }
+                            className={`${controlCompactClass} min-h-9`}
+                          >
+                            <option value="">Pilih mesin</option>
+                            {Array.from({ length: 12 }, (_, machineIndex) => {
+                              const machineNumber = machineIndex + 1;
+                              const value = String(machineNumber);
+                              const alreadySelected =
+                                maizena.machineCounters.some(
+                                  (other, otherIndex) =>
+                                    otherIndex !== index &&
+                                    other.machineNumber === value,
+                                );
+                              return (
+                                <option
+                                  key={value}
+                                  value={value}
+                                  disabled={alreadySelected}
+                                >
+                                  M{machineNumber}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </FieldLabel>
+                        <FieldLabel label="Counter">
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={row.counter}
+                            onChange={(event) =>
+                              updateMaizenaCounter(
+                                index,
+                                "counter",
+                                event.target.value,
+                              )
+                            }
+                            className={`${controlCompactClass} tabular min-h-9`}
+                          />
+                        </FieldLabel>
+                        <Button
+                          variant="danger-outline"
+                          size="xs"
+                          onClick={() => removeMaizenaCounter(index)}
+                          className="self-end min-h-9"
+                          aria-label={`Hapus mesin ${index + 1}`}
+                        >
+                          <Trash2 size={13} />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4 sm:col-span-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-semibold text-slate-900">
+                        Staf Produksi
+                      </h4>
+                      <p className="mt-0.5 text-xs text-slate-500">
                         Tambahkan semua staf yang terlibat.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={addMaizenaStaff}
-                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-50"
-                    >
-                      Tambah staf
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        onClick={addMaizenaStaff}
+                      >
+                        <Plus size={13} /> Tambah Staf
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        disabled={!attendanceByRole.production_staff.length}
+                        onClick={addAttendedMaizenaStaff}
+                        className="border-brand-200 bg-brand-50/60 text-brand-700 hover:bg-brand-50"
+                      >
+                        <Users size={13} /> Tambahkan Staf Hadir
+                      </Button>
+                    </div>
                   </div>
-                  <div className="mt-3 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-950">
-                    <p>
-                      Referensi absensi {reportDate}: operator{" "}
-                      {ready ? attendanceByRole.machine_operator.length : "—"}, teknisi{" "}
-                      {ready ? attendanceByRole.technician.length : "—"}, staf produksi{" "}
-                      {ready ? attendanceByRole.production_staff.length : "—"}.
+                  <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
+                    <p className="tabular">
+                      Referensi absensi <strong>{reportDate}</strong>: operator{" "}
+                      <strong>
+                        {ready ? attendanceByRole.machine_operator.length : "—"}
+                      </strong>
+                      , teknisi{" "}
+                      <strong>
+                        {ready ? attendanceByRole.technician.length : "—"}
+                      </strong>
+                      , staf produksi{" "}
+                      <strong>
+                        {ready ? attendanceByRole.production_staff.length : "—"}
+                      </strong>
+                      .
                     </p>
-                    <p className="mt-1 text-emerald-800">
-                      Nama yang sudah scan tersedia sebagai saran. Nama lain tetap bisa ditambahkan manual.
+                    <p className="mt-0.5 text-blue-700">
+                      Nama yang sudah scan tersedia sebagai saran otomatis. Nama lain tetap dapat dimasukkan manual.
                     </p>
-                    <button
-                      type="button"
-                      disabled={!attendanceByRole.production_staff.length}
-                      onClick={addAttendedMaizenaStaff}
-                      className="mt-2 rounded-md border border-emerald-700 px-2.5 py-1.5 font-semibold text-emerald-900 hover:bg-white disabled:opacity-50"
-                    >
-                      Tambahkan staf yang hadir
-                    </button>
                   </div>
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     {maizena.productionStaffNames.map((name, index) => (
                       <div key={index} className="flex items-end gap-2">
-                        <label className="flex-1 text-xs font-semibold text-slate-600">
-                          Nama staf {index + 1}
+                        <FieldLabel
+                          label={`Nama staf ${index + 1}`}
+                          className="flex-1"
+                        >
                           <input
                             type="text"
                             maxLength={120}
@@ -1647,16 +1738,18 @@ export default function ProductionReportForm({
                             onChange={(event) =>
                               updateMaizenaStaff(index, event.target.value)
                             }
-                            className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                            className={`${controlCompactClass} min-h-9`}
                           />
-                        </label>
-                        <button
-                          type="button"
+                        </FieldLabel>
+                        <Button
+                          variant="danger-outline"
+                          size="xs"
                           onClick={() => removeMaizenaStaff(index)}
-                          className="rounded-lg px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                          className="min-h-9"
+                          aria-label={`Hapus staf ${index + 1}`}
                         >
-                          Hapus
-                        </button>
+                          <Trash2 size={13} />
+                        </Button>
                       </div>
                     ))}
                   </div>
@@ -1681,14 +1774,16 @@ export default function ProductionReportForm({
 
             <section className="border-t border-slate-100">
               <div className="px-5 py-4">
-                <h3 className="font-bold text-slate-900">Hasil Produksi</h3>
-                <p className="mt-1 text-xs text-slate-500">
+                <h3 className="text-[15px] font-semibold text-slate-900">
+                  Hasil Produksi
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
                   Catat jumlah produksi dalam kilogram dan dus untuk setiap jenis produk.
                 </p>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] text-sm">
-                  <thead className="bg-slate-50 text-left text-xs text-slate-600">
+                <table className="w-full min-w-[540px] text-sm">
+                  <thead className="border-y border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
                       <th className="px-5 py-3">Jenis produk</th>
                       <th className="px-5 py-3">Quantity (kg)</th>
@@ -1698,10 +1793,10 @@ export default function ProductionReportForm({
                   <tbody className="divide-y divide-slate-100">
                     {maizena.products.map((product, index) => (
                       <tr key={product.productType}>
-                        <th className="px-5 py-3 text-left font-medium text-slate-700">
+                        <th className="px-5 py-2.5 text-left font-medium text-slate-800">
                           {product.productType}
                         </th>
-                        <td className="px-5 py-3">
+                        <td className="px-5 py-2.5">
                           <input
                             type="number"
                             min="0"
@@ -1709,12 +1804,16 @@ export default function ProductionReportForm({
                             aria-label={`${product.productType} quantity kilogram`}
                             value={product.kilograms}
                             onChange={(event) =>
-                              updateMaizenaProduct(index, "kilograms", event.target.value)
+                              updateMaizenaProduct(
+                                index,
+                                "kilograms",
+                                event.target.value,
+                              )
                             }
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                            className={`${controlCompactClass} tabular min-h-9`}
                           />
                         </td>
-                        <td className="px-5 py-3">
+                        <td className="px-5 py-2.5">
                           <input
                             type="number"
                             min="0"
@@ -1722,9 +1821,13 @@ export default function ProductionReportForm({
                             aria-label={`${product.productType} quantity dus`}
                             value={product.dus}
                             onChange={(event) =>
-                              updateMaizenaProduct(index, "dus", event.target.value)
+                              updateMaizenaProduct(
+                                index,
+                                "dus",
+                                event.target.value,
+                              )
                             }
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                            className={`${controlCompactClass} tabular min-h-9`}
                           />
                         </td>
                       </tr>
@@ -1736,14 +1839,16 @@ export default function ProductionReportForm({
 
             <section className="border-t border-slate-100">
               <div className="px-5 py-4">
-                <h3 className="font-bold text-slate-900">Bahan Baku Terpakai</h3>
-                <p className="mt-1 text-xs text-slate-500">
+                <h3 className="text-[15px] font-semibold text-slate-900">
+                  Bahan Baku Terpakai
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
                   Catat pemakaian setiap bahan dalam kilogram dan karung.
                 </p>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] text-sm">
-                  <thead className="bg-slate-50 text-left text-xs text-slate-600">
+                <table className="w-full min-w-[540px] text-sm">
+                  <thead className="border-y border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
                       <th className="px-5 py-3">Jenis bahan baku</th>
                       <th className="px-5 py-3">Quantity (kg)</th>
@@ -1753,10 +1858,10 @@ export default function ProductionReportForm({
                   <tbody className="divide-y divide-slate-100">
                     {maizena.rawMaterials.map((material, index) => (
                       <tr key={material.materialType}>
-                        <th className="px-5 py-3 text-left font-medium text-slate-700">
+                        <th className="px-5 py-2.5 text-left font-medium text-slate-800">
                           {material.materialType}
                         </th>
-                        <td className="px-5 py-3">
+                        <td className="px-5 py-2.5">
                           <input
                             type="number"
                             min="0"
@@ -1764,12 +1869,16 @@ export default function ProductionReportForm({
                             aria-label={`${material.materialType} quantity kilogram`}
                             value={material.kilograms}
                             onChange={(event) =>
-                              updateMaizenaMaterial(index, "kilograms", event.target.value)
+                              updateMaizenaMaterial(
+                                index,
+                                "kilograms",
+                                event.target.value,
+                              )
                             }
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                            className={`${controlCompactClass} tabular min-h-9`}
                           />
                         </td>
-                        <td className="px-5 py-3">
+                        <td className="px-5 py-2.5">
                           <input
                             type="number"
                             min="0"
@@ -1777,9 +1886,13 @@ export default function ProductionReportForm({
                             aria-label={`${material.materialType} quantity karung`}
                             value={material.sacks}
                             onChange={(event) =>
-                              updateMaizenaMaterial(index, "sacks", event.target.value)
+                              updateMaizenaMaterial(
+                                index,
+                                "sacks",
+                                event.target.value,
+                              )
                             }
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                            className={`${controlCompactClass} tabular min-h-9`}
                           />
                         </td>
                       </tr>
@@ -1790,22 +1903,29 @@ export default function ProductionReportForm({
             </section>
           </>
         )}
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 px-5 py-4 sm:flex-row sm:justify-end">
-          <button
+
+        <div className="flex flex-col-reverse gap-2 border-t border-slate-200 bg-slate-50/80 px-5 py-4 sm:flex-row sm:justify-end">
+          <Button
             type="button"
+            variant="secondary"
+            size="md"
             disabled={saving || !ready}
             onClick={() => save("draft")}
-            className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             {initialReport ? "Simpan Perubahan sebagai Draft" : "Simpan Draft"}
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
+            variant="primary"
+            size="md"
             disabled={saving || !ready}
-            className="rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
           >
-            {saving ? "Menyimpan..." : initialReport ? "Perbarui & Submit" : "Submit Laporan"}
-          </button>
+            {saving
+              ? "Menyimpan..."
+              : initialReport
+                ? "Perbarui & Submit"
+                : "Submit Laporan"}
+          </Button>
         </div>
       </form>
     </div>

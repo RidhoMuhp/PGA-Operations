@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Minus, Plus } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
 import type { OperationsReport } from "@/types/operations";
@@ -10,6 +11,17 @@ import {
   type ProductionHandoverItem,
   type ProductionHandoverRecording,
 } from "@/types/productionHandover";
+import {
+  Alert,
+  Button,
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  controlBaseClass,
+  controlCompactClass,
+  FieldLabel,
+} from "@/components/ui";
 
 export interface ProductionHandoverFormData {
   reportDate: string;
@@ -34,22 +46,25 @@ export default function ProductionHandoverForm({
   const [reportDate, setReportDate] = useState(
     () => initialReport?.reportDate ?? getLocalDateString(),
   );
-  const [recordings, setRecordings] = useState<ProductionHandoverRecording[]>(() => {
-    const handover = initialReport?.productionHandover;
-    const columnCount = handover?.quantityColumnCount ?? 1;
-    return Array.from({ length: columnCount }, (_, index) => {
-      const savedRecording = handover?.recordings?.[index];
-      if (savedRecording) return { ...savedRecording };
+  const [recordings, setRecordings] = useState<ProductionHandoverRecording[]>(
+    () => {
+      const handover = initialReport?.productionHandover;
+      const columnCount = handover?.quantityColumnCount ?? 1;
+      return Array.from({ length: columnCount }, (_, index) => {
+        const savedRecording = handover?.recordings?.[index];
+        if (savedRecording) return { ...savedRecording };
 
-      const hasSavedQuantity =
-        handover?.items.some((item) => (item.quantities[index] ?? 0) > 0) ?? false;
-      return {
-        time: "",
-        giver: hasSavedQuantity ? handover?.giver ?? "" : "",
-        receiver: hasSavedQuantity ? handover?.receiver ?? "" : "",
-      };
-    });
-  });
+        const hasSavedQuantity =
+          handover?.items.some((item) => (item.quantities[index] ?? 0) > 0) ??
+          false;
+        return {
+          time: "",
+          giver: hasSavedQuantity ? (handover?.giver ?? "") : "",
+          receiver: hasSavedQuantity ? (handover?.receiver ?? "") : "",
+        };
+      });
+    },
+  );
   const [products, setProducts] = useState<ProductValues[]>(() =>
     handoverProductTypes.map((productType) => {
       const saved = initialReport?.productionHandover?.items.find(
@@ -69,7 +84,11 @@ export default function ProductionHandoverForm({
   const [saving, setSaving] = useState(false);
   const quantityColumnCount = recordings.length;
 
-  const updateQuantity = (productIndex: number, columnIndex: number, value: string) => {
+  const updateQuantity = (
+    productIndex: number,
+    columnIndex: number,
+    value: string,
+  ) => {
     setProducts((current) =>
       current.map((product, index) =>
         index === productIndex
@@ -179,10 +198,13 @@ export default function ProductionHandoverForm({
       const time = recording.time.trim();
       const recordingGiver = recording.giver.trim();
       const recordingReceiver = recording.receiver.trim();
-      const hasMetadata = time !== "" || recordingGiver !== "" || recordingReceiver !== "";
+      const hasMetadata =
+        time !== "" || recordingGiver !== "" || recordingReceiver !== "";
 
       if (!hasQuantityInColumn && hasMetadata) {
-        setError(`Pencatatan ${index + 1} memiliki nama atau jam, tetapi belum ada quantity.`);
+        setError(
+          `Pencatatan ${index + 1} memiliki nama atau jam, tetapi belum ada quantity.`,
+        );
         return;
       }
       if (
@@ -207,7 +229,8 @@ export default function ProductionHandoverForm({
     const firstCompletedRecordingIndex = recordings.findIndex((_, index) =>
       items.some((item) => (item.quantities[index] ?? 0) > 0),
     );
-    const firstCompletedRecording = savedRecordings[firstCompletedRecordingIndex];
+    const firstCompletedRecording =
+      savedRecordings[firstCompletedRecordingIndex];
 
     setError("");
     setSaving(true);
@@ -236,74 +259,68 @@ export default function ProductionHandoverForm({
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      {error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-        >
-          {error}
-        </div>
-      )}
-      <section className="rounded-xl border border-slate-200 bg-white">
-        <div className="border-b px-5 py-4">
-          <h2 className="font-bold">
-            {initialReport ? "Edit Informasi Serah Terima" : "Informasi Serah Terima"}
-          </h2>
-        </div>
-        <div className="grid gap-4 p-5 sm:grid-cols-3">
-          <label className="text-sm font-medium">
-            Tanggal laporan *
+      {error && <Alert tone="danger">{error}</Alert>}
+
+      <Card>
+        <CardHeader
+          title={
+            initialReport
+              ? "Edit Informasi Serah Terima"
+              : "Informasi Serah Terima"
+          }
+          description="Pilih tanggal pencatatan serah terima hasil produksi."
+        />
+        <CardContent className="grid gap-4 sm:grid-cols-3">
+          <FieldLabel label="Tanggal laporan" required>
             <input
               type="date"
               required
               value={reportDate}
               onChange={(event) => setReportDate(event.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"
+              className={`${controlBaseClass} min-h-10`}
             />
-          </label>
-        </div>
-      </section>
+          </FieldLabel>
+        </CardContent>
+      </Card>
 
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
-          <div>
-            <h2 className="font-bold">Rincian Hasil Produksi</h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Setiap pencatatan memiliki jam serta nama pemberi dan penerima. Quantity berulang tampil pada kolom terpisah di baris jenis produk yang sama.
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={removeQuantityColumn}
-              disabled={quantityColumnCount <= 1 || saving}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"
-            >
-              Hapus kolom terakhir
-            </button>
-            <button
-              type="button"
-              onClick={addQuantityColumn}
-              disabled={saving}
-              className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
-            >
-              Tambah kolom quantity
-            </button>
-          </div>
-        </div>
-        <div className="grid gap-4 border-b bg-slate-50/60 p-5 md:grid-cols-2">
+      <Card>
+        <CardHeader
+          title="Rincian Hasil Produksi"
+          description="Setiap pencatatan memiliki jam serta nama pemberi dan penerima. Quantity berulang tampil pada kolom terpisah."
+          action={
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={removeQuantityColumn}
+                disabled={quantityColumnCount <= 1 || saving}
+              >
+                <Minus size={14} /> Hapus Kolom
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={addQuantityColumn}
+                disabled={saving}
+              >
+                <Plus size={14} /> Tambah Pencatatan
+              </Button>
+            </div>
+          }
+        />
+
+        <div className="grid gap-4 border-b border-slate-100 bg-slate-50/60 p-5 md:grid-cols-2">
           {recordings.map((recording, index) => {
             const hasQuantity = columnHasQuantity(index);
             return (
               <fieldset
                 key={index}
-                className="grid gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-3"
+                className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-3"
               >
-                <legend className="px-1 text-sm font-semibold text-slate-700">
+                <legend className="px-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
                   Pencatatan {index + 1}
                 </legend>
-                <label className="text-xs font-medium text-slate-600">
-                  Jam pencatatan {hasQuantity ? "*" : ""}
+                <FieldLabel label="Jam" required={hasQuantity}>
                   <input
                     type="time"
                     required={hasQuantity}
@@ -311,18 +328,17 @@ export default function ProductionHandoverForm({
                     onChange={(event) =>
                       updateRecording(index, "time", event.target.value)
                     }
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className={`${controlCompactClass} min-h-9`}
                   />
-                </label>
-                <label className="text-xs font-medium text-slate-600">
-                  Pemberi {hasQuantity ? "*" : ""}
+                </FieldLabel>
+                <FieldLabel label="Pemberi" required={hasQuantity}>
                   <select
                     required={hasQuantity}
                     value={recording.giver}
                     onChange={(event) =>
                       updateRecording(index, "giver", event.target.value)
                     }
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className={`${controlCompactClass} min-h-9`}
                   >
                     <option value="">Pilih pemberi</option>
                     {data.employees.map((employee) => (
@@ -331,16 +347,15 @@ export default function ProductionHandoverForm({
                       </option>
                     ))}
                   </select>
-                </label>
-                <label className="text-xs font-medium text-slate-600">
-                  Penerima {hasQuantity ? "*" : ""}
+                </FieldLabel>
+                <FieldLabel label="Penerima" required={hasQuantity}>
                   <select
                     required={hasQuantity}
                     value={recording.receiver}
                     onChange={(event) =>
                       updateRecording(index, "receiver", event.target.value)
                     }
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className={`${controlCompactClass} min-h-9`}
                   >
                     <option value="">Pilih penerima</option>
                     {data.employees.map((employee) => (
@@ -349,32 +364,33 @@ export default function ProductionHandoverForm({
                       </option>
                     ))}
                   </select>
-                </label>
+                </FieldLabel>
               </fieldset>
             );
           })}
         </div>
+
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] border-collapse text-sm">
+          <table className="w-full min-w-[920px] border-collapse text-sm">
             <thead>
-              <tr className="bg-slate-50 text-xs font-semibold text-slate-600">
-                <th className="sticky left-0 z-10 min-w-48 border-b bg-slate-50 px-4 py-3 text-left">
+              <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="sticky left-0 z-10 min-w-48 bg-slate-50 px-4 py-3 text-left">
                   Jenis produk
                 </th>
                 {Array.from({ length: quantityColumnCount }, (_, index) => (
-                  <th key={index} className="min-w-32 border-b px-3 py-3 text-center">
+                  <th key={index} className="min-w-32 px-3 py-3 text-center">
                     {recordings[index].time
                       ? `Jam ${recordings[index].time}`
                       : `Pencatatan ${index + 1}`}
                   </th>
                 ))}
-                <th className="min-w-64 border-b px-3 py-3 text-left">Keterangan</th>
+                <th className="min-w-60 px-3 py-3 text-left">Keterangan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {products.map((product, productIndex) => (
                 <tr key={product.productType}>
-                  <th className="sticky left-0 z-10 bg-white px-4 py-3 text-left font-medium text-slate-700">
+                  <th className="sticky left-0 z-10 bg-white px-4 py-2.5 text-left font-medium text-slate-800">
                     {product.productType}
                   </th>
                   {product.quantities.map((quantity, columnIndex) => (
@@ -386,9 +402,13 @@ export default function ProductionHandoverForm({
                         aria-label={`Quantity pencatatan ${columnIndex + 1} ${product.productType}`}
                         value={quantity}
                         onChange={(event) =>
-                          updateQuantity(productIndex, columnIndex, event.target.value)
+                          updateQuantity(
+                            productIndex,
+                            columnIndex,
+                            event.target.value,
+                          )
                         }
-                        className="w-full rounded-md border border-slate-300 px-2 py-2 text-center focus:border-[#2e9e6b] focus:outline-none"
+                        className={`${controlCompactClass} tabular min-h-9 text-center`}
                       />
                     </td>
                   ))}
@@ -397,8 +417,10 @@ export default function ProductionHandoverForm({
                       type="text"
                       aria-label={`Keterangan ${product.productType}`}
                       value={product.notes}
-                      onChange={(event) => updateNotes(productIndex, event.target.value)}
-                      className="w-full rounded-md border border-slate-300 px-3 py-2 focus:border-[#2e9e6b] focus:outline-none"
+                      onChange={(event) =>
+                        updateNotes(productIndex, event.target.value)
+                      }
+                      className={`${controlCompactClass} min-h-9`}
                       placeholder="Opsional"
                     />
                   </td>
@@ -407,25 +429,34 @@ export default function ProductionHandoverForm({
             </tbody>
           </table>
         </div>
-        <div className="flex flex-col-reverse gap-3 border-t px-5 py-4 sm:flex-row sm:justify-end">
-          <button
-            type="button"
+
+        <CardFooter className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button
+            variant="secondary"
+            size="md"
             disabled={saving}
             onClick={() => void submit("draft")}
-            className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60"
           >
-            {saving ? "Menyimpan..." : initialReport ? "Simpan Perubahan sebagai Draft" : "Simpan Draft"}
-          </button>
-          <button
-            type="button"
+            {saving
+              ? "Menyimpan..."
+              : initialReport
+                ? "Simpan Perubahan sebagai Draft"
+                : "Simpan Draft"}
+          </Button>
+          <Button
+            variant="primary"
+            size="md"
             disabled={saving}
             onClick={() => void submit("submitted")}
-            className="rounded-lg bg-[#247f58] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1d6d4b] disabled:opacity-60"
           >
-            {saving ? "Menyimpan..." : initialReport ? "Perbarui & Submit" : "Submit Laporan"}
-          </button>
-        </div>
-      </section>
+            {saving
+              ? "Menyimpan..."
+              : initialReport
+                ? "Perbarui & Submit"
+                : "Submit Laporan"}
+          </Button>
+        </CardFooter>
+      </Card>
     </div>
   );
 }

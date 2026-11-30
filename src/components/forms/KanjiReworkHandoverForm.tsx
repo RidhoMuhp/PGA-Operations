@@ -1,10 +1,25 @@
 "use client";
 
 import { useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
 import type { OperationsReport } from "@/types/operations";
-import type { KanjiReworkHandover, KanjiReworkItem } from "@/types/kanjiReworkHandover";
+import type {
+  KanjiReworkHandover,
+  KanjiReworkItem,
+} from "@/types/kanjiReworkHandover";
+import {
+  Alert,
+  Button,
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  controlBaseClass,
+  controlCompactClass,
+  FieldLabel,
+} from "@/components/ui";
 
 export interface KanjiReworkHandoverFormData {
   reportDate: string;
@@ -38,11 +53,12 @@ export default function KanjiReworkHandoverForm({
   const [receiverConfirmed, setReceiverConfirmed] = useState(
     () => initialReport?.kanjiReworkHandover?.receiverConfirmed ?? false,
   );
-  const [items, setItems] = useState<ItemValues[]>(() =>
-    initialReport?.kanjiReworkHandover?.items.map((item) => ({
-      ...item,
-      quantity: String(item.quantity),
-    })) ?? initialItems(),
+  const [items, setItems] = useState<ItemValues[]>(
+    () =>
+      initialReport?.kanjiReworkHandover?.items.map((item) => ({
+        ...item,
+        quantity: String(item.quantity),
+      })) ?? initialItems(),
   );
   const [notes, setNotes] = useState(
     () => initialReport?.kanjiReworkHandover?.notes ?? "",
@@ -60,12 +76,16 @@ export default function KanjiReworkHandoverForm({
 
   const submit = async (nextStatus: "draft" | "submitted") => {
     if (!reportDate || !giver.trim() || !receiver.trim()) {
-      setError("Tanggal, nama penyerah, dan nama penanggung jawab gudang wajib diisi.");
+      setError(
+        "Tanggal, nama penyerah, dan nama penanggung jawab gudang wajib diisi.",
+      );
       return;
     }
 
     if (nextStatus === "submitted" && !receiverConfirmed) {
-      setError("Penanggung jawab gudang harus mengonfirmasi penerimaan sebelum laporan dikirim.");
+      setError(
+        "Penanggung jawab gudang harus mengonfirmasi penerimaan sebelum laporan dikirim.",
+      );
       return;
     }
 
@@ -81,7 +101,9 @@ export default function KanjiReworkHandoverForm({
         Number(quantity.toFixed(2)) !== quantity ||
         !item.quantityUnit.trim()
       ) {
-        setError(`Periksa kembali nama barang, quantity, dan satuan pada baris ${index + 1}.`);
+        setError(
+          `Periksa kembali nama barang, quantity, dan satuan pada baris ${index + 1}.`,
+        );
         return;
       }
 
@@ -120,30 +142,25 @@ export default function KanjiReworkHandoverForm({
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      {error && (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-        </div>
-      )}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <section className="rounded-xl border border-slate-200 bg-white">
-        <div className="border-b px-5 py-4">
-          <h2 className="font-bold">Informasi Serah Terima</h2>
-        </div>
-        <div className="grid gap-4 p-5 sm:grid-cols-3">
-          <label className="text-sm font-medium">
-            Tanggal laporan *
+      <Card>
+        <CardHeader
+          title="Informasi Serah Terima"
+          description="Lengkapi tanggal serta nama penyerah dari produksi dan penerima di gudang barang jadi."
+        />
+        <CardContent className="grid gap-4 sm:grid-cols-3">
+          <FieldLabel label="Tanggal laporan" required>
             <input
               type="date"
               required
               disabled={saving}
               value={reportDate}
               onChange={(event) => setReportDate(event.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"
+              className={`${controlBaseClass} min-h-10`}
             />
-          </label>
-          <label className="text-sm font-medium">
-            Nama penyerah dari produksi *
+          </FieldLabel>
+          <FieldLabel label="Penyerah dari produksi" required>
             <input
               list="kanji-handover-employees"
               required
@@ -151,12 +168,11 @@ export default function KanjiReworkHandoverForm({
               disabled={saving}
               value={giver}
               onChange={(event) => setGiver(event.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"
+              className={`${controlBaseClass} min-h-10`}
               placeholder="Masukkan nama"
             />
-          </label>
-          <label className="text-sm font-medium">
-            Admin / penanggung jawab gudang barang jadi *
+          </FieldLabel>
+          <FieldLabel label="Penanggung jawab gudang" required>
             <input
               list="kanji-handover-employees"
               required
@@ -164,67 +180,72 @@ export default function KanjiReworkHandoverForm({
               disabled={saving}
               value={receiver}
               onChange={(event) => setReceiver(event.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"
+              className={`${controlBaseClass} min-h-10`}
               placeholder="Masukkan nama penerima"
             />
-          </label>
+          </FieldLabel>
           <datalist id="kanji-handover-employees">
             {data.employees.map((employee) => (
               <option key={employee.id} value={employee.name} />
             ))}
           </datalist>
-        </div>
-      </section>
+        </CardContent>
+      </Card>
 
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
-          <div>
-            <h2 className="font-bold">
-              {initialReport ? "Edit Rincian Kanji Perbaikan" : "Rincian Kanji Perbaikan"}
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Cantumkan nama barang, jumlah, satuan, dan keterangan.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={saving || items.length >= 50}
-            onClick={() =>
-              setItems((current) => [
-                ...current,
-                { itemName: "", quantity: "", quantityUnit: "kg", notes: "" },
-              ])
-            }
-            className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
-          >
-            Tambah barang
-          </button>
-        </div>
+      <Card>
+        <CardHeader
+          title={
+            initialReport
+              ? "Edit Rincian Kanji Perbaikan"
+              : "Rincian Kanji Perbaikan"
+          }
+          description="Cantumkan nama barang, jumlah, satuan, dan keterangan."
+          action={
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={saving || items.length >= 50}
+              onClick={() =>
+                setItems((current) => [
+                  ...current,
+                  { itemName: "", quantity: "", quantityUnit: "kg", notes: "" },
+                ])
+              }
+            >
+              <Plus size={14} /> Tambah Barang
+            </Button>
+          }
+        />
+
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[850px] border-collapse text-sm">
-            <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
+          <table className="w-full min-w-[820px] border-collapse text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="w-12 px-3 py-3 text-center">No</th>
                 <th className="min-w-52 px-3 py-3 text-left">Nama barang</th>
                 <th className="min-w-36 px-3 py-3 text-left">Quantity</th>
                 <th className="min-w-32 px-3 py-3 text-left">Satuan</th>
-                <th className="min-w-64 px-3 py-3 text-left">Keterangan</th>
-                <th className="w-28 px-3 py-3" />
+                <th className="min-w-60 px-3 py-3 text-left">Keterangan</th>
+                <th className="w-20 px-3 py-3 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {items.map((item, index) => (
                 <tr key={index}>
-                  <td className="px-3 py-3 text-center text-slate-500">{index + 1}</td>
+                  <td className="tabular px-3 py-2.5 text-center text-slate-500">
+                    {index + 1}
+                  </td>
                   <td className="px-2 py-2">
                     <input
                       required
                       maxLength={100}
                       disabled={saving}
                       value={item.itemName}
-                      onChange={(event) => updateItem(index, { itemName: event.target.value })}
+                      onChange={(event) =>
+                        updateItem(index, { itemName: event.target.value })
+                      }
                       aria-label={`Nama barang baris ${index + 1}`}
-                      className="w-full rounded-md border border-slate-300 px-3 py-2"
+                      className={`${controlCompactClass} min-h-9`}
                       placeholder="Kanji perbaikan"
                     />
                   </td>
@@ -236,9 +257,11 @@ export default function KanjiReworkHandoverForm({
                       step="0.01"
                       disabled={saving}
                       value={item.quantity}
-                      onChange={(event) => updateItem(index, { quantity: event.target.value })}
+                      onChange={(event) =>
+                        updateItem(index, { quantity: event.target.value })
+                      }
                       aria-label={`Quantity baris ${index + 1}`}
-                      className="w-full rounded-md border border-slate-300 px-3 py-2"
+                      className={`${controlCompactClass} tabular min-h-9`}
                     />
                   </td>
                   <td className="px-2 py-2">
@@ -247,9 +270,11 @@ export default function KanjiReworkHandoverForm({
                       maxLength={30}
                       disabled={saving}
                       value={item.quantityUnit}
-                      onChange={(event) => updateItem(index, { quantityUnit: event.target.value })}
+                      onChange={(event) =>
+                        updateItem(index, { quantityUnit: event.target.value })
+                      }
                       aria-label={`Satuan baris ${index + 1}`}
-                      className="w-full rounded-md border border-slate-300 px-3 py-2"
+                      className={`${controlCompactClass} min-h-9`}
                       placeholder="kg / karung"
                     />
                   </td>
@@ -258,72 +283,88 @@ export default function KanjiReworkHandoverForm({
                       maxLength={2000}
                       disabled={saving}
                       value={item.notes}
-                      onChange={(event) => updateItem(index, { notes: event.target.value })}
+                      onChange={(event) =>
+                        updateItem(index, { notes: event.target.value })
+                      }
                       aria-label={`Keterangan baris ${index + 1}`}
-                      className="w-full rounded-md border border-slate-300 px-3 py-2"
+                      className={`${controlCompactClass} min-h-9`}
                       placeholder="Opsional"
                     />
                   </td>
-                  <td className="px-2 py-2 text-center">
-                    <button
-                      type="button"
+                  <td className="px-3 py-2 text-right">
+                    <Button
+                      variant="danger-outline"
+                      size="xs"
                       disabled={saving || items.length === 1}
-                      onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))}
-                      className="rounded-md border border-slate-300 px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                      onClick={() =>
+                        setItems((current) =>
+                          current.filter((_, itemIndex) => itemIndex !== index),
+                        )
+                      }
+                      aria-label={`Hapus baris ${index + 1}`}
                     >
-                      Hapus
-                    </button>
+                      <Trash2 size={13} />
+                    </Button>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <div className="space-y-4 border-t p-5">
-          <label className="block text-sm font-medium">
-            Keterangan serah terima
+
+        <CardContent className="space-y-4 border-t border-slate-100">
+          <FieldLabel label="Keterangan serah terima">
             <textarea
               value={notes}
               disabled={saving}
               onChange={(event) => setNotes(event.target.value)}
               rows={3}
               maxLength={2000}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"
+              className={controlBaseClass}
               placeholder="Tambahkan keterangan umum (opsional)"
             />
-          </label>
-          <label className="flex items-start gap-2 text-sm text-slate-700">
+          </FieldLabel>
+          <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 text-sm text-slate-700">
             <input
               type="checkbox"
               checked={receiverConfirmed}
               disabled={saving}
               onChange={(event) => setReceiverConfirmed(event.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-emerald-700"
+              className="mt-0.5 h-4 w-4 accent-brand-600"
             />
             <span>
               Admin / penanggung jawab gudang barang jadi telah mengetahui dan mengonfirmasi barang diterima.
             </span>
           </label>
-        </div>
-        <div className="flex flex-col-reverse gap-3 border-t px-5 py-4 sm:flex-row sm:justify-end">
-          <button
-            type="button"
+        </CardContent>
+
+        <CardFooter className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button
+            variant="secondary"
+            size="md"
             disabled={saving}
             onClick={() => void submit("draft")}
-            className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60"
           >
-            {saving ? "Menyimpan..." : initialReport ? "Simpan Perubahan sebagai Draft" : "Simpan Draft"}
-          </button>
-          <button
-            type="button"
+            {saving
+              ? "Menyimpan..."
+              : initialReport
+                ? "Simpan Perubahan sebagai Draft"
+                : "Simpan Draft"}
+          </Button>
+          <Button
+            variant="primary"
+            size="md"
             disabled={saving}
             onClick={() => void submit("submitted")}
-            className="rounded-lg bg-[#247f58] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1d6d4b] disabled:opacity-60"
           >
-            {saving ? "Mengirim..." : initialReport ? "Perbarui & Kirim" : "Konfirmasi & Kirim"}
-          </button>
-        </div>
-      </section>
+            {saving
+              ? "Mengirim..."
+              : initialReport
+                ? "Perbarui & Kirim"
+                : "Konfirmasi & Kirim"}
+          </Button>
+        </CardFooter>
+      </Card>
     </div>
   );
 }

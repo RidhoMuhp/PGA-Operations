@@ -1,10 +1,17 @@
 "use client";
 
+import { Plus, Trash2 } from "lucide-react";
 import {
   tapiocaCounterProductTypes,
   tapiocaStaffTaskOptions,
   type TapiocaProductionFormValues,
 } from "@/types/tapiocaProduction";
+import {
+  Button,
+  controlBaseClass,
+  controlCompactClass,
+  FieldLabel,
+} from "@/components/ui";
 
 /** Form detail laporan Tapioka, dipisah agar input produksi tetap mudah dirawat. */
 export default function TapiocaProductionFields({
@@ -63,9 +70,7 @@ export default function TapiocaProductionFields({
     onChange({
       ...value,
       machineCounters: value.machineCounters.map((row, rowIndex) =>
-        rowIndex === index
-          ? { ...row, [field]: nextValue }
-          : row,
+        rowIndex === index ? { ...row, [field]: nextValue } : row,
       ),
     });
   };
@@ -88,7 +93,8 @@ export default function TapiocaProductionFields({
             ...row,
             task,
             machineNumber: task === "tumpah" ? row.machineNumber : "",
-            sewingMachineNumber: task === "packing" ? row.sewingMachineNumber : "",
+            sewingMachineNumber:
+              task === "packing" ? row.sewingMachineNumber : "",
             color: task === "packing" ? row.color : "",
           };
         }
@@ -99,7 +105,12 @@ export default function TapiocaProductionFields({
 
   const updateWaste = (
     index: number,
-    field: keyof Omit<TapiocaProductionFormValues["wasteRecords"][number], "machineNumber"> | "machineNumber",
+    field:
+      | keyof Omit<
+          TapiocaProductionFormValues["wasteRecords"][number],
+          "machineNumber"
+        >
+      | "machineNumber",
     nextValue: string,
   ) => {
     onChange({
@@ -146,39 +157,39 @@ export default function TapiocaProductionFields({
     field: "operatorNames" | "technicianNames",
     label: string,
   ) => (
-    <section className="rounded-xl border border-slate-200 p-4">
+    <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
       <div className="flex items-center justify-between gap-2">
-        <h4 className="text-sm font-bold text-slate-800">{label}</h4>
-        <button
-          type="button"
+        <h4 className="text-sm font-semibold text-slate-900">{label}</h4>
+        <Button
+          variant="secondary"
+          size="xs"
           disabled={value[field].length >= 100}
           onClick={() => addName(field)}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
         >
-          Tambah nama
-        </button>
+          <Plus size={13} /> Tambah
+        </Button>
       </div>
-      <div className="mt-3 space-y-2">
+      <div className="mt-3 space-y-2.5">
         {value[field].map((name, index) => (
-          <div key={index} className="flex gap-2">
-            <label className="flex-1 text-xs font-semibold text-slate-600">
-              {label} {index + 1}
+          <div key={index} className="flex items-end gap-2">
+            <FieldLabel label={`${label} ${index + 1}`} className="flex-1">
               <input
                 type="text"
                 maxLength={120}
                 value={name}
                 onChange={(event) => updateName(field, index, event.target.value)}
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                className={`${controlCompactClass} min-h-9`}
               />
-            </label>
-            <button
-              type="button"
+            </FieldLabel>
+            <Button
+              variant="danger-outline"
+              size="xs"
               onClick={() => removeName(field, index)}
-              className="mt-5 rounded-lg px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
               aria-label={`Hapus ${label.toLocaleLowerCase()} ${index + 1}`}
+              className="min-h-9"
             >
-              Hapus
-            </button>
+              <Trash2 size={13} />
+            </Button>
           </div>
         ))}
       </div>
@@ -188,19 +199,24 @@ export default function TapiocaProductionFields({
   return (
     <>
       <section className="border-t border-slate-100 p-5">
-        <h3 className="font-bold text-slate-900">Operator, Teknisi, dan Counter Mesin</h3>
-        <p className="mt-1 text-xs text-slate-500">
+        <h3 className="text-[15px] font-semibold text-slate-900">
+          Operator, Teknisi, dan Counter Mesin
+        </h3>
+        <p className="mt-0.5 text-xs text-slate-500">
           Tambahkan semua operator dan teknisi. Counter dicatat per varian dan mesin M1–M12.
         </p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           {renderNames("operatorNames", "Operator mesin")}
           {renderNames("technicianNames", "Teknisi")}
         </div>
-        <div className="mt-5 rounded-xl border border-slate-200 p-4">
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-sm font-bold text-slate-800">Counter mesin per varian</h4>
-            <button
-              type="button"
+            <h4 className="text-sm font-semibold text-slate-900">
+              Counter mesin per varian
+            </h4>
+            <Button
+              variant="secondary"
+              size="xs"
               disabled={
                 !value.selectedProductTypes.length ||
                 value.machineCounters.length >=
@@ -221,26 +237,23 @@ export default function TapiocaProductionFields({
                   ],
                 });
               }}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
             >
-              Tambah counter
-            </button>
+              <Plus size={13} /> Tambah Counter
+            </Button>
           </div>
           <div className="mt-3 space-y-3">
             {value.machineCounters.map((row, index) => (
-              <div key={index} className="grid gap-3 sm:grid-cols-[1.4fr_1fr_1fr_auto]">
-                <label className="text-xs font-semibold text-slate-600">
-                  Varian
+              <div
+                key={index}
+                className="grid gap-3 sm:grid-cols-[1.4fr_1fr_1fr_auto]"
+              >
+                <FieldLabel label="Varian">
                   <select
                     value={row.productType}
                     onChange={(event) =>
-                      updateCounter(
-                        index,
-                        "productType",
-                        event.target.value,
-                      )
+                      updateCounter(index, "productType", event.target.value)
                     }
-                    className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"
+                    className={`${controlCompactClass} min-h-9`}
                   >
                     {tapiocaCounterProductTypes
                       .filter((productType) =>
@@ -252,15 +265,14 @@ export default function TapiocaProductionFields({
                         </option>
                       ))}
                   </select>
-                </label>
-                <label className="text-xs font-semibold text-slate-600">
-                  Mesin
+                </FieldLabel>
+                <FieldLabel label="Mesin">
                   <select
                     value={row.machineNumber}
                     onChange={(event) =>
                       updateCounter(index, "machineNumber", event.target.value)
                     }
-                    className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"
+                    className={`${controlCompactClass} min-h-9`}
                   >
                     <option value="">Pilih mesin</option>
                     {Array.from({ length: 12 }, (_, machineIndex) => {
@@ -282,9 +294,8 @@ export default function TapiocaProductionFields({
                       );
                     })}
                   </select>
-                </label>
-                <label className="text-xs font-semibold text-slate-600">
-                  Counter
+                </FieldLabel>
+                <FieldLabel label="Counter">
                   <input
                     type="number"
                     min="0"
@@ -293,11 +304,12 @@ export default function TapiocaProductionFields({
                     onChange={(event) =>
                       updateCounter(index, "counter", event.target.value)
                     }
-                    className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                    className={`${controlCompactClass} tabular min-h-9`}
                   />
-                </label>
-                <button
-                  type="button"
+                </FieldLabel>
+                <Button
+                  variant="danger-outline"
+                  size="xs"
                   onClick={() =>
                     onChange({
                       ...value,
@@ -306,10 +318,11 @@ export default function TapiocaProductionFields({
                       ),
                     })
                   }
-                  className="self-end rounded-lg px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                  className="self-end min-h-9"
+                  aria-label={`Hapus counter baris ${index + 1}`}
                 >
-                  Hapus
-                </button>
+                  <Trash2 size={13} />
+                </Button>
               </div>
             ))}
           </div>
@@ -317,34 +330,62 @@ export default function TapiocaProductionFields({
       </section>
 
       <section className="border-t border-slate-100 p-5">
-        <div>
-          <h3 className="font-bold text-slate-900">Staf Produksi dan Pembagian Tugas</h3>
-          <p className="mt-1 text-xs text-slate-500">
-            Packing membutuhkan kode mesin jahit MJ1–MJ12 dan warna; tumpah menggunakan mesin M1–M12.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[15px] font-semibold text-slate-900">
+              Staf Produksi dan Pembagian Tugas
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Packing membutuhkan kode mesin jahit MJ1–MJ12 dan warna; tumpah menggunakan mesin M1–M12.
+            </p>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={value.staffAssignments.length >= 100}
+            onClick={() =>
+              onChange({
+                ...value,
+                staffAssignments: [
+                  ...value.staffAssignments,
+                  {
+                    name: "",
+                    task: "packing",
+                    machineNumber: "",
+                    sewingMachineNumber: "",
+                    color: "",
+                  },
+                ],
+              })
+            }
+          >
+            <Plus size={14} /> Tambah Staf
+          </Button>
         </div>
         <div className="mt-4 space-y-3">
           {value.staffAssignments.map((row, index) => (
             <div
               key={index}
-              className="grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2"
+              className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/40 p-4 sm:grid-cols-2"
             >
-              <label className="text-xs font-semibold text-slate-600">
-                Nama staf
+              <FieldLabel label="Nama staf">
                 <input
                   type="text"
                   maxLength={120}
                   value={row.name}
-                  onChange={(event) => updateStaff(index, "name", event.target.value)}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                  onChange={(event) =>
+                    updateStaff(index, "name", event.target.value)
+                  }
+                  className={`${controlCompactClass} min-h-9`}
                 />
-              </label>
-              <label className="text-xs font-semibold text-slate-600">
-                Tugas
+              </FieldLabel>
+              <FieldLabel label="Tugas">
                 <select
                   value={row.task}
-                  onChange={(event) => updateStaff(index, "task", event.target.value)}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"
+                  onChange={(event) =>
+                    updateStaff(index, "task", event.target.value)
+                  }
+                  className={`${controlCompactClass} min-h-9`}
                 >
                   {tapiocaStaffTaskOptions.map((task) => (
                     <option key={task.value} value={task.value}>
@@ -352,17 +393,20 @@ export default function TapiocaProductionFields({
                     </option>
                   ))}
                 </select>
-              </label>
+              </FieldLabel>
               {row.task === "packing" && (
                 <>
-                  <label className="text-xs font-semibold text-slate-600">
-                    Mesin jahit
+                  <FieldLabel label="Mesin jahit">
                     <select
                       value={row.sewingMachineNumber}
                       onChange={(event) =>
-                        updateStaff(index, "sewingMachineNumber", event.target.value)
+                        updateStaff(
+                          index,
+                          "sewingMachineNumber",
+                          event.target.value,
+                        )
                       }
-                      className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"
+                      className={`${controlCompactClass} min-h-9`}
                     >
                       <option value="">Pilih mesin jahit</option>
                       {Array.from({ length: 12 }, (_, machineIndex) => (
@@ -371,29 +415,29 @@ export default function TapiocaProductionFields({
                         </option>
                       ))}
                     </select>
-                  </label>
-                  <label className="text-xs font-semibold text-slate-600">
-                    Warna benang
+                  </FieldLabel>
+                  <FieldLabel label="Warna benang">
                     <input
                       type="text"
                       maxLength={80}
                       value={row.color}
-                      onChange={(event) => updateStaff(index, "color", event.target.value)}
+                      onChange={(event) =>
+                        updateStaff(index, "color", event.target.value)
+                      }
                       placeholder="Contoh: hijau"
-                      className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                      className={`${controlCompactClass} min-h-9`}
                     />
-                  </label>
+                  </FieldLabel>
                 </>
               )}
               {row.task === "tumpah" && (
-                <label className="text-xs font-semibold text-slate-600">
-                  Mesin tumpah
+                <FieldLabel label="Mesin tumpah">
                   <select
                     value={row.machineNumber}
                     onChange={(event) =>
                       updateStaff(index, "machineNumber", event.target.value)
                     }
-                    className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"
+                    className={`${controlCompactClass} min-h-9`}
                   >
                     <option value="">Pilih mesin</option>
                     {Array.from({ length: 12 }, (_, machineIndex) => (
@@ -402,52 +446,31 @@ export default function TapiocaProductionFields({
                       </option>
                     ))}
                   </select>
-                </label>
+                </FieldLabel>
               )}
-              <button
-                type="button"
-                onClick={() =>
-                  onChange({
-                    ...value,
-                    staffAssignments: value.staffAssignments.filter(
-                      (_, rowIndex) => rowIndex !== index,
-                    ),
-                  })
-                }
-                className="justify-self-start rounded-lg px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
-              >
-                Hapus staf
-              </button>
+              <div className="sm:col-span-2">
+                <Button
+                  variant="danger-outline"
+                  size="xs"
+                  onClick={() =>
+                    onChange({
+                      ...value,
+                      staffAssignments: value.staffAssignments.filter(
+                        (_, rowIndex) => rowIndex !== index,
+                      ),
+                    })
+                  }
+                >
+                  <Trash2 size={13} /> Hapus staf
+                </Button>
+              </div>
             </div>
           ))}
         </div>
-        <button
-          type="button"
-          disabled={value.staffAssignments.length >= 100}
-          onClick={() =>
-            onChange({
-              ...value,
-              staffAssignments: [
-                ...value.staffAssignments,
-                {
-                  name: "",
-                  task: "packing",
-                  machineNumber: "",
-                  sewingMachineNumber: "",
-                  color: "",
-                },
-              ],
-            })
-          }
-          className="mt-3 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
-        >
-          Tambah staf produksi
-        </button>
       </section>
 
       <section className="grid gap-4 border-t border-slate-100 p-5 sm:grid-cols-3">
-        <label className="text-sm font-semibold text-slate-700">
-          Counter conveyor
+        <FieldLabel label="Counter conveyor">
           <input
             type="number"
             min="0"
@@ -456,11 +479,10 @@ export default function TapiocaProductionFields({
             onChange={(event) =>
               onChange({ ...value, conveyorCounter: event.target.value })
             }
-            className="mt-1.5 block w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal"
+            className={`${controlBaseClass} tabular min-h-10`}
           />
-        </label>
-        <label className="text-sm font-semibold text-slate-700">
-          Selisih counter
+        </FieldLabel>
+        <FieldLabel label="Selisih counter">
           <input
             type="number"
             step="1"
@@ -468,11 +490,10 @@ export default function TapiocaProductionFields({
             onChange={(event) =>
               onChange({ ...value, counterDifference: event.target.value })
             }
-            className="mt-1.5 block w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal"
+            className={`${controlBaseClass} tabular min-h-10`}
           />
-        </label>
-        <label className="text-sm font-semibold text-slate-700">
-          Timbangan plastik roll 1 kg (kg)
+        </FieldLabel>
+        <FieldLabel label="Timbangan plastik roll 1 kg (kg)">
           <input
             type="number"
             min="0"
@@ -481,39 +502,63 @@ export default function TapiocaProductionFields({
             onChange={(event) =>
               onChange({ ...value, plasticRollKilograms: event.target.value })
             }
-            className="mt-1.5 block w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal"
+            className={`${controlBaseClass} tabular min-h-10`}
           />
-        </label>
+        </FieldLabel>
       </section>
 
       <section className="border-t border-slate-100">
-        <div className="px-5 py-4">
-          <h3 className="font-bold text-slate-900">Catatan Waste per Mesin</h3>
-          <p className="mt-1 text-xs text-slate-500">
-            Hanya daun bekas dan PE lembar yang dirinci per mesin M1–M12.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
+          <div>
+            <h3 className="text-[15px] font-semibold text-slate-900">
+              Catatan Waste per Mesin
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Hanya daun bekas dan PE lembar yang dirinci per mesin M1–M12.
+            </p>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={value.wasteRecords.length >= 12}
+            onClick={() =>
+              onChange({
+                ...value,
+                wasteRecords: [
+                  ...value.wasteRecords,
+                  {
+                    machineNumber: "",
+                    usedLeavesKg: "",
+                    peSheets: "",
+                  },
+                ],
+              })
+            }
+          >
+            <Plus size={14} /> Tambah Mesin Waste
+          </Button>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] text-sm">
-            <thead className="bg-slate-50 text-left text-xs text-slate-600">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead className="border-y border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
-                <th className="px-3 py-3">Mesin</th>
-                <th className="px-3 py-3">Daun bekas (kg)</th>
-                <th className="px-3 py-3">Waste PE (lembar)</th>
-                <th className="px-3 py-3">Aksi</th>
+                <th className="px-4 py-3">Mesin</th>
+                <th className="px-4 py-3">Daun bekas (kg)</th>
+                <th className="px-4 py-3">Waste PE (lembar)</th>
+                <th className="px-4 py-3 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {value.wasteRecords.map((row, index) => (
                 <tr key={index}>
-                  <td className="px-3 py-3">
+                  <td className="px-4 py-2.5">
                     <select
                       value={row.machineNumber}
                       onChange={(event) =>
                         updateWaste(index, "machineNumber", event.target.value)
                       }
                       aria-label={`Mesin waste baris ${index + 1}`}
-                      className="rounded-lg border border-slate-300 bg-white px-2 py-2"
+                      className={`${controlCompactClass} min-h-9 w-28`}
                     >
                       <option value="">Pilih</option>
                       {Array.from({ length: 12 }, (_, machineIndex) => {
@@ -541,7 +586,7 @@ export default function TapiocaProductionFields({
                       ["peSheets", "Waste PE lembar"],
                     ] as const
                   ).map(([field, label]) => (
-                    <td key={field} className="px-3 py-3">
+                    <td key={field} className="px-4 py-2.5">
                       <input
                         type="number"
                         min="0"
@@ -551,13 +596,14 @@ export default function TapiocaProductionFields({
                           updateWaste(index, field, event.target.value)
                         }
                         aria-label={`${label} mesin ${row.machineNumber || index + 1}`}
-                        className="w-32 rounded-lg border border-slate-300 px-2 py-2"
+                        className={`${controlCompactClass} tabular min-h-9 w-36`}
                       />
                     </td>
                   ))}
-                  <td className="px-3 py-3">
-                    <button
-                      type="button"
+                  <td className="px-4 py-2.5 text-right">
+                    <Button
+                      variant="danger-outline"
+                      size="xs"
                       onClick={() =>
                         onChange({
                           ...value,
@@ -566,27 +612,26 @@ export default function TapiocaProductionFields({
                           ),
                         })
                       }
-                      className="rounded-lg px-2 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                      aria-label={`Hapus waste baris ${index + 1}`}
                     >
-                      Hapus
-                    </button>
+                      <Trash2 size={13} />
+                    </Button>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <div className="grid gap-3 border-t border-slate-100 p-5 sm:grid-cols-2">
+        <div className="grid gap-4 border-t border-slate-100 p-5 sm:grid-cols-2 lg:grid-cols-4">
           {(
             [
               ["rejectSheets", "Total reject (lembar)", "1"],
               ["wastePeKg", "Total waste PE (kg)", "0.01"],
-              ["wasteCoverRollKg", "Total waste cover roll (kg)", "0.01"],
-              ["wasteCardboardRollKg", "Total waste kardus roll (kg)", "0.01"],
+              ["wasteCoverRollKg", "Total cover roll (kg)", "0.01"],
+              ["wasteCardboardRollKg", "Total kardus roll (kg)", "0.01"],
             ] as const
           ).map(([field, label, step]) => (
-            <label key={field} className="text-sm font-semibold text-slate-700">
-              {label}
+            <FieldLabel key={field} label={label}>
               <input
                 type="number"
                 min="0"
@@ -595,43 +640,25 @@ export default function TapiocaProductionFields({
                 onChange={(event) =>
                   updateWasteTotal(field, event.target.value)
                 }
-                className="mt-1.5 block w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal"
+                className={`${controlBaseClass} tabular min-h-10`}
               />
-            </label>
+            </FieldLabel>
           ))}
         </div>
-        <button
-          type="button"
-          disabled={value.wasteRecords.length >= 12}
-          onClick={() =>
-            onChange({
-              ...value,
-              wasteRecords: [
-                ...value.wasteRecords,
-                {
-                  machineNumber: "",
-                  usedLeavesKg: "",
-                  peSheets: "",
-                },
-              ],
-            })
-          }
-          className="m-5 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
-        >
-          Tambah mesin waste
-        </button>
       </section>
 
       <section className="border-t border-slate-100">
         <div className="px-5 py-4">
-          <h3 className="font-bold text-slate-900">Hasil Produksi</h3>
-          <p className="mt-1 text-xs text-slate-500">
+          <h3 className="text-[15px] font-semibold text-slate-900">
+            Hasil Produksi
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-500">
             Catat jumlah produk dalam satuan zak.
           </p>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[480px] text-sm">
-            <thead className="bg-slate-50 text-left text-xs text-slate-600">
+          <table className="w-full min-w-[460px] text-sm">
+            <thead className="border-y border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="px-5 py-3">Varian produk</th>
                 <th className="px-5 py-3">Quantity (zak)</th>
@@ -640,18 +667,20 @@ export default function TapiocaProductionFields({
             <tbody className="divide-y divide-slate-100">
               {value.products.map((row, index) => (
                 <tr key={row.productType}>
-                  <th className="px-5 py-3 text-left font-medium text-slate-700">
+                  <th className="px-5 py-2.5 text-left font-medium text-slate-800">
                     {row.productType}
                   </th>
-                  <td className="px-5 py-3">
+                  <td className="px-5 py-2.5">
                     <input
                       type="number"
                       min="0"
                       step="1"
                       value={row.sacks}
-                      onChange={(event) => updateProduct(index, event.target.value)}
+                      onChange={(event) =>
+                        updateProduct(index, event.target.value)
+                      }
                       aria-label={`${row.productType} quantity zak`}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                      className={`${controlCompactClass} tabular min-h-9`}
                     />
                   </td>
                 </tr>
@@ -663,14 +692,16 @@ export default function TapiocaProductionFields({
 
       <section className="border-t border-slate-100">
         <div className="px-5 py-4">
-          <h3 className="font-bold text-slate-900">Bahan Baku Terpakai</h3>
-          <p className="mt-1 text-xs text-slate-500">
+          <h3 className="text-[15px] font-semibold text-slate-900">
+            Bahan Baku Terpakai
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-500">
             Catat bahan Tapioka dan Tereos dalam kg dan karung.
           </p>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-sm">
-            <thead className="bg-slate-50 text-left text-xs text-slate-600">
+          <table className="w-full min-w-[540px] text-sm">
+            <thead className="border-y border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="px-5 py-3">Jenis bahan baku</th>
                 <th className="px-5 py-3">Quantity (kg)</th>
@@ -680,10 +711,10 @@ export default function TapiocaProductionFields({
             <tbody className="divide-y divide-slate-100">
               {value.rawMaterials.map((row, index) => (
                 <tr key={row.materialType}>
-                  <th className="px-5 py-3 text-left font-medium text-slate-700">
+                  <th className="px-5 py-2.5 text-left font-medium text-slate-800">
                     {row.materialType}
                   </th>
-                  <td className="px-5 py-3">
+                  <td className="px-5 py-2.5">
                     <input
                       type="number"
                       min="0"
@@ -693,10 +724,10 @@ export default function TapiocaProductionFields({
                         updateMaterial(index, "kilograms", event.target.value)
                       }
                       aria-label={`${row.materialType} quantity kilogram`}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                      className={`${controlCompactClass} tabular min-h-9`}
                     />
                   </td>
-                  <td className="px-5 py-3">
+                  <td className="px-5 py-2.5">
                     <input
                       type="number"
                       min="0"
@@ -706,7 +737,7 @@ export default function TapiocaProductionFields({
                         updateMaterial(index, "sacks", event.target.value)
                       }
                       aria-label={`${row.materialType} quantity karung`}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                      className={`${controlCompactClass} tabular min-h-9`}
                     />
                   </td>
                 </tr>
