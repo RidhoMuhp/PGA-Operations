@@ -12,6 +12,7 @@ import type {
   OperationsReportRow,
   TerminalRow,
 } from "@/lib/postgres/database.types";
+import type { OperationsReport } from "@/types/operations";
 import { listWasteReports } from "@/lib/wasteReports";
 
 export const runtime = "nodejs";
@@ -44,8 +45,24 @@ export async function GET(request: Request) {
       );
     }
 
+    const validOperationsReports: OperationsReport[] = [];
+    for (const row of reports.rows) {
+      try {
+        validOperationsReports.push(mapOperationsReportRow(row));
+      } catch (rowError) {
+        console.error("Skipping operations report row with invalid payload", {
+          id: row.id,
+          reportNumber: row.report_number,
+          reportName: row.report_name,
+          reportTypeSlug: row.report_type_slug,
+          productionTypeId: row.production_type_id,
+          error: rowError instanceof Error ? rowError.message : String(rowError),
+        });
+      }
+    }
+
     const mappedReports = [
-      ...reports.rows.map(mapOperationsReportRow),
+      ...validOperationsReports,
       ...wasteReports.reports,
     ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 

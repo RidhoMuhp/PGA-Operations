@@ -1,11 +1,15 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, Users } from "lucide-react";
 import {
   tapiocaCounterProductTypes,
   tapiocaStaffTaskOptions,
   type TapiocaProductionFormValues,
 } from "@/types/tapiocaProduction";
+import type { AttendanceRole } from "@/types/operations";
+import AttendanceNameInput, {
+  type AttendedEmployeeOption,
+} from "@/components/operations/AttendanceNameInput";
 import {
   Button,
   controlBaseClass,
@@ -17,9 +21,15 @@ import {
 export default function TapiocaProductionFields({
   value,
   onChange,
+  attendanceByRole,
+  reportDate,
+  ready = true,
 }: {
   value: TapiocaProductionFormValues;
   onChange: (value: TapiocaProductionFormValues) => void;
+  attendanceByRole: Record<AttendanceRole, AttendedEmployeeOption[]>;
+  reportDate: string;
+  ready?: boolean;
 }) {
   const updateName = (
     field: "operatorNames" | "technicianNames",
@@ -153,48 +163,119 @@ export default function TapiocaProductionFields({
     });
   };
 
+  const addAttendedNames = (
+    field: "operatorNames" | "technicianNames",
+    role: AttendanceRole,
+  ) => {
+    const presentNames = attendanceByRole[role].map((employee) => employee.name);
+    const currentNames = value[field].map((name) => name.trim()).filter(Boolean);
+    const existingNames = new Set(
+      currentNames.map((name) => name.toLocaleLowerCase()),
+    );
+    const newNames = presentNames.filter(
+      (name) => !existingNames.has(name.toLocaleLowerCase()),
+    );
+    onChange({
+      ...value,
+      [field]: [...currentNames, ...newNames].slice(0, 100),
+    });
+  };
+
+  const addAttendedStaff = () => {
+    const presentNames = attendanceByRole.production_staff.map(
+      (employee) => employee.name,
+    );
+    const nonEmptyRows = value.staffAssignments.filter(
+      (row) =>
+        row.name.trim() ||
+        row.machineNumber ||
+        row.sewingMachineNumber ||
+        row.color.trim(),
+    );
+    const existingNames = new Set(
+      nonEmptyRows.map((row) => row.name.trim().toLocaleLowerCase()),
+    );
+    const newRows = presentNames
+      .filter((name) => !existingNames.has(name.toLocaleLowerCase()))
+      .map((name) => ({
+        name,
+        task: "packing" as const,
+        machineNumber: "",
+        sewingMachineNumber: "",
+        color: "",
+      }));
+    onChange({
+      ...value,
+      staffAssignments: [...nonEmptyRows, ...newRows].slice(0, 100),
+    });
+  };
+
   const renderNames = (
     field: "operatorNames" | "technicianNames",
     label: string,
-  ) => (
-    <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <h4 className="text-sm font-semibold text-slate-900">{label}</h4>
-        <Button
-          variant="secondary"
-          size="xs"
-          disabled={value[field].length >= 100}
-          onClick={() => addName(field)}
-        >
-          <Plus size={13} /> Tambah
-        </Button>
-      </div>
-      <div className="mt-3 space-y-2.5">
-        {value[field].map((name, index) => (
-          <div key={index} className="flex items-end gap-2">
-            <FieldLabel label={`${label} ${index + 1}`} className="flex-1">
-              <input
-                type="text"
-                maxLength={120}
-                value={name}
-                onChange={(event) => updateName(field, index, event.target.value)}
-                className={`${controlCompactClass} min-h-9`}
-              />
-            </FieldLabel>
+    role: AttendanceRole,
+  ) => {
+    const attended = attendanceByRole[role];
+    return (
+      <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-semibold text-slate-900">{label}</h4>
+          <div className="flex flex-wrap gap-1.5">
             <Button
-              variant="danger-outline"
+              variant="secondary"
               size="xs"
-              onClick={() => removeName(field, index)}
-              aria-label={`Hapus ${label.toLocaleLowerCase()} ${index + 1}`}
-              className="min-h-9"
+              disabled={value[field].length >= 100}
+              onClick={() => addName(field)}
             >
-              <Trash2 size={13} />
+              <Plus size={13} /> Tambah
+            </Button>
+            <Button
+              variant="secondary"
+              size="xs"
+              disabled={!attended.length || value[field].length >= 100}
+              onClick={() => addAttendedNames(field, role)}
+              className="border-brand-200 bg-brand-50/60 text-brand-700 hover:bg-brand-50"
+            >
+              <Users size={13} /> Tambahkan yang Hadir
             </Button>
           </div>
-        ))}
-      </div>
-    </section>
-  );
+        </div>
+        <div className="mt-3 space-y-2.5">
+          {value[field].map((name, index) => (
+            <div key={index} className="flex items-end gap-2">
+              <FieldLabel label={`${label} ${index + 1}`} className="flex-1">
+                <AttendanceNameInput
+                  value={name}
+                  onChange={(nextName) => updateName(field, index, nextName)}
+                  attendedEmployees={attended}
+                  placeholder={`Masukkan nama ${label.toLocaleLowerCase()}`}
+                />
+              </FieldLabel>
+              <Button
+                variant="danger-outline"
+                size="xs"
+                onClick={() => removeName(field, index)}
+                aria-label={`Hapus ${label.toLocaleLowerCase()} ${index + 1}`}
+                className="min-h-9"
+              >
+                <Trash2 size={13} />
+              </Button>
+            </div>
+          ))}
+        </div>
+        <p className="mt-2.5 text-xs text-slate-500">
+          Absensi tanggal <span className="tabular font-medium">{reportDate}</span>:{" "}
+          <strong className="tabular text-slate-700">
+            {ready ? attended.length : "—"}
+          </strong>{" "}
+          hadir.{" "}
+          {attended.length
+            ? "Pilih dari dropdown atau gunakan Input manual."
+            : "Nama dapat dimasukkan manual."}
+        </p>
+      </section>
+    );
+  };
 
   return (
     <>
@@ -206,8 +287,8 @@ export default function TapiocaProductionFields({
           Tambahkan semua operator dan teknisi. Counter dicatat per varian dan mesin M1–M12.
         </p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          {renderNames("operatorNames", "Operator mesin")}
-          {renderNames("technicianNames", "Teknisi")}
+          {renderNames("operatorNames", "Operator mesin", "machine_operator")}
+          {renderNames("technicianNames", "Teknisi", "technician")}
         </div>
         <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -339,29 +420,54 @@ export default function TapiocaProductionFields({
               Packing membutuhkan kode mesin jahit MJ1–MJ12 dan warna; tumpah menggunakan mesin M1–M12.
             </p>
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={value.staffAssignments.length >= 100}
-            onClick={() =>
-              onChange({
-                ...value,
-                staffAssignments: [
-                  ...value.staffAssignments,
-                  {
-                    name: "",
-                    task: "packing",
-                    machineNumber: "",
-                    sewingMachineNumber: "",
-                    color: "",
-                  },
-                ],
-              })
-            }
-          >
-            <Plus size={14} /> Tambah Staf
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={value.staffAssignments.length >= 100}
+              onClick={() =>
+                onChange({
+                  ...value,
+                  staffAssignments: [
+                    ...value.staffAssignments,
+                    {
+                      name: "",
+                      task: "packing",
+                      machineNumber: "",
+                      sewingMachineNumber: "",
+                      color: "",
+                    },
+                  ],
+                })
+              }
+            >
+              <Plus size={14} /> Tambah Staf
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={
+                !attendanceByRole.production_staff.length ||
+                value.staffAssignments.length >= 100
+              }
+              onClick={addAttendedStaff}
+              className="border-brand-200 bg-brand-50/60 text-brand-700 hover:bg-brand-50"
+            >
+              <Users size={14} /> Tambahkan Staf Hadir
+            </Button>
+          </div>
         </div>
+        <p className="mt-2.5 text-xs text-slate-500">
+          Absensi staf produksi tanggal{" "}
+          <span className="tabular font-medium">{reportDate}</span>:{" "}
+          <strong className="tabular text-slate-700">
+            {ready ? attendanceByRole.production_staff.length : "—"}
+          </strong>{" "}
+          hadir.{" "}
+          {attendanceByRole.production_staff.length
+            ? "Pilih dari dropdown atau gunakan Input manual."
+            : "Nama staf dapat dimasukkan manual."}
+        </p>
         <div className="mt-4 space-y-3">
           {value.staffAssignments.map((row, index) => (
             <div
@@ -369,14 +475,11 @@ export default function TapiocaProductionFields({
               className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/40 p-4 sm:grid-cols-2"
             >
               <FieldLabel label="Nama staf">
-                <input
-                  type="text"
-                  maxLength={120}
+                <AttendanceNameInput
                   value={row.name}
-                  onChange={(event) =>
-                    updateStaff(index, "name", event.target.value)
-                  }
-                  className={`${controlCompactClass} min-h-9`}
+                  onChange={(nextName) => updateStaff(index, "name", nextName)}
+                  attendedEmployees={attendanceByRole.production_staff}
+                  placeholder="Masukkan nama staf"
                 />
               </FieldLabel>
               <FieldLabel label="Tugas">

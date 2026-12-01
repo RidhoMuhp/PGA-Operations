@@ -11,6 +11,7 @@ import {
 import type { ReactNode } from "react";
 import { attendanceStatusOptions } from "@/types/operations";
 import type {
+  AttendanceEventType,
   AttendanceRole,
   AttendanceRecord,
   AttendanceTerminal,
@@ -68,6 +69,7 @@ interface OperationsContextValue {
     barcode: string,
     terminalId: string,
     attendanceRole?: AttendanceRole,
+    attendanceType?: AttendanceEventType,
   ) => Promise<AttendanceResult>;
   createManualAttendance: (
     record: ManualAttendanceSubmission,
@@ -82,7 +84,7 @@ interface OperationsContextValue {
       | "attendanceRole"
       | "attendanceStatus"
       | "notes"
-    >,
+    > & { checkOutAt?: string | null },
   ) => Promise<AttendanceRecord>;
   deleteAttendanceRecord: (recordId: string) => Promise<void>;
   saveReport: (
@@ -177,6 +179,12 @@ function isAttendanceRecord(value: unknown): value is AttendanceRecord {
     ["production", "warehouse", "operations", "cleaning"].includes(String(value.divisionId)) &&
     typeof value.workDate === "string" &&
     typeof value.scannedAt === "string" &&
+    (value.checkInAt === undefined || typeof value.checkInAt === "string") &&
+    (value.checkOutAt === undefined || typeof value.checkOutAt === "string") &&
+    (value.workDurationMinutes === undefined ||
+      (typeof value.workDurationMinutes === "number" &&
+        Number.isInteger(value.workDurationMinutes) &&
+        value.workDurationMinutes >= 0)) &&
     (value.method === "barcode" || value.method === "manual") &&
     (value.productionTypeId === undefined || typeof value.productionTypeId === "string") &&
     (value.terminalId === undefined || typeof value.terminalId === "string") &&
@@ -448,7 +456,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
   );
 
   const recordAttendance = useCallback<OperationsContextValue["recordAttendance"]>(
-    async (barcode, terminalId, attendanceRole) => {
+    async (barcode, terminalId, attendanceRole, attendanceType) => {
       try {
         const response = await fetch("/api/operations/attendance", {
           method: "POST",
@@ -457,6 +465,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
             barcode,
             terminalId,
             ...(attendanceRole ? { attendanceRole } : {}),
+            ...(attendanceType ? { attendanceType } : {}),
             workDate: getLocalDateString(),
           }),
         });
@@ -475,10 +484,17 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           throw new Error("Respons scan dari database tidak valid.");
         }
         const record = payload.record;
-        setData((current) => ({
-          ...current,
-          attendance: [record, ...current.attendance],
-        }));
+        setData((current) => {
+          const exists = current.attendance.some((item) => item.id === record.id);
+          return {
+            ...current,
+            attendance: exists
+              ? current.attendance.map((item) =>
+                  item.id === record.id ? record : item,
+                )
+              : [record, ...current.attendance],
+          };
+        });
         setPersistenceError("");
         return {
           success: true,

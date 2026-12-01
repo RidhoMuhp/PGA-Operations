@@ -64,6 +64,11 @@ export function mapAttendanceRow(row: AttendanceRow): AttendanceRecord {
     ...(row.session_id ? { sessionId: row.session_id } : {}),
     workDate: row.work_date,
     scannedAt: row.scanned_at,
+    ...(row.check_in_at ? { checkInAt: row.check_in_at } : {}),
+    ...(row.check_out_at ? { checkOutAt: row.check_out_at } : {}),
+    ...(typeof row.work_duration_minutes === "number"
+      ? { workDurationMinutes: row.work_duration_minutes }
+      : {}),
     method: row.method,
     ...(row.reviewed_at ? { reviewedAt: row.reviewed_at } : {}),
   };

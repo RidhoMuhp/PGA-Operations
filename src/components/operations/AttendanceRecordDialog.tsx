@@ -11,7 +11,18 @@ import {
   type AttendanceRole,
   type Employee,
 } from "@/types/operations";
-import { Alert, Button, controlBaseClass, FieldLabel, Modal } from "@/components/ui";
+import {
+  calculateWorkDurationMinutes,
+  formatWorkDuration,
+  getAttendanceCheckInAt,
+} from "@/lib/attendance";
+import {
+  Alert,
+  Button,
+  controlBaseClass,
+  FieldLabel,
+  Modal,
+} from "@/components/ui";
 
 /** Mengubah waktu ISO tersimpan menjadi format lokal yang diterima input `datetime-local`. */
 function toLocalDateTime(value: string): string {
@@ -45,18 +56,25 @@ export default function AttendanceRecordDialog({
       | "attendanceRole"
       | "attendanceStatus"
       | "notes"
-    >,
+    > & { checkOutAt?: string | null },
   ) => Promise<AttendanceRecord>;
   onDelete: (recordId: string) => Promise<void>;
 }) {
+  const isProductionAttendance = record.divisionId === "production";
+  const isStaffAttendance =
+    record.divisionId === "warehouse" || record.divisionId === "cleaning";
+
   const [employeeId, setEmployeeId] = useState(record.employeeId);
   const [workDate, setWorkDate] = useState(record.workDate);
-  const [scannedAt, setScannedAt] = useState(() => toLocalDateTime(record.scannedAt));
+  const [scannedAt, setScannedAt] = useState(() =>
+    toLocalDateTime(getAttendanceCheckInAt(record)),
+  );
+  const [checkOutAt, setCheckOutAt] = useState(() =>
+    record.checkOutAt ? toLocalDateTime(record.checkOutAt) : "",
+  );
   const [attendanceRole, setAttendanceRole] = useState<AttendanceRole | "">(
     record.attendanceRole ?? "",
   );
-  const isStaffAttendance =
-    record.divisionId === "warehouse" || record.divisionId === "cleaning";
   const [attendanceStatus, setAttendanceStatus] = useState<AttendanceStatus>(
     record.attendanceStatus ?? "present",
   );
@@ -64,14 +82,42 @@ export default function AttendanceRecordDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const previewDuration =
+    isProductionAttendance && scannedAt && checkOutAt
+      ? calculateWorkDurationMinutes(
+          new Date(scannedAt).toISOString(),
+          new Date(checkOutAt).toISOString(),
+        )
+      : null;
+
   const save = async () => {
     if (!employeeId || !workDate || !scannedAt) {
-      setError("Pegawai, tanggal kerja, dan waktu scan wajib diisi.");
+      setError(
+        isProductionAttendance
+          ? "Pegawai, tanggal kerja, dan waktu masuk wajib diisi."
+          : "Pegawai, tanggal kerja, dan waktu scan wajib diisi.",
+      );
       return;
     }
     if (usesAttendanceRole(record.productionTypeId) && !attendanceRole) {
-      setError("Kategori absensi wajib dipilih untuk terminal Sagu atau Maizena RK.");
+      setError(
+        "Kategori absensi wajib dipilih untuk terminal produksi ini.",
+      );
       return;
+    }
+
+    const scannedAtIso = new Date(scannedAt).toISOString();
+    let checkOutAtIso: string | null | undefined;
+    if (isProductionAttendance) {
+      if (checkOutAt) {
+        checkOutAtIso = new Date(checkOutAt).toISOString();
+        if (calculateWorkDurationMinutes(scannedAtIso, checkOutAtIso) === null) {
+          setError("Waktu pulang tidak boleh lebih awal dari waktu masuk.");
+          return;
+        }
+      } else {
+        checkOutAtIso = null;
+      }
     }
 
     setSaving(true);
@@ -80,11 +126,12 @@ export default function AttendanceRecordDialog({
       await onSave(record.id, {
         employeeId,
         workDate,
-        scannedAt: new Date(scannedAt).toISOString(),
+        scannedAt: scannedAtIso,
         ...(attendanceRole ? { attendanceRole } : {}),
         ...(isStaffAttendance
           ? { attendanceStatus, notes: notes.trim() }
           : {}),
+        ...(isProductionAttendance ? { checkOutAt: checkOutAtIso } : {}),
       });
       onClose();
     } catch (saveError) {
@@ -251,7 +298,10 @@ export default function AttendanceRecordDialog({
               className={`${controlBaseClass} min-h-10`}
             />
           </FieldLabel>
-          <FieldLabel label="Waktu scan" required>
+          <FieldLabel
+            label={isProductionAttendance ? "Waktu masuk" : "Waktu scan"}
+            required
+          >
             <input
               type="datetime-local"
               required
@@ -262,6 +312,47 @@ export default function AttendanceRecordDialog({
             />
           </FieldLabel>
         </div>
+
+        {isProductionAttendance && (
+          <div className="space-y-2">
+            <div className="flex items-end gap-2">
+              <FieldLabel
+                label="Waktu pulang (opsional)"
+                hint="Kosongkan jika pekerja belum melakukan Check Out (Belum Lengkap)."
+                className="flex-1"
+              >
+                <input
+                  type="datetime-local"
+                  disabled={saving}
+                  value={checkOutAt}
+                  onChange={(event) => setCheckOutAt(event.target.value)}
+                  className={`${controlBaseClass} min-h-10`}
+                />
+              </FieldLabel>
+              {checkOutAt && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={saving}
+                  onClick={() => setCheckOutAt("")}
+                  className="mb-6"
+                >
+                  Kosongkan
+                </Button>
+              )}
+            </div>
+            {checkOutAt && (
+              <p className="tabular rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                Estimasi durasi kerja:{" "}
+                <strong className="text-slate-900">
+                  {previewDuration !== null
+                    ? formatWorkDuration(previewDuration)
+                    : "Waktu pulang harus >= waktu masuk"}
+                </strong>
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </Modal>
   );

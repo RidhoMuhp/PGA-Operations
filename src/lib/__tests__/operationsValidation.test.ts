@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   isValidDate,
   parseKanjiReworkHandover,
+  parseMaizenaProduction,
   parseProductionHandover,
   parseProductionMaterialUsage,
   parseProductionWeighing,
   parseReportSubmission,
+  parseSaguProduction,
   parseWasteMaterialSubmission,
 } from "@/lib/operationsValidation";
 import { handoverProductTypes } from "@/types/productionHandover";
@@ -192,5 +194,103 @@ describe("operationsValidation", () => {
       kanjiReworkHandover: kanji,
     });
     expect(unconfirmedSubmission).toBeNull();
+  });
+
+  it("keeps legacy Sagu and weighing payloads compatible when Sagu Merpati 88 is renamed to Sagu Merpati 88 500 gr", () => {
+    const legacySagu = parseSaguProduction({
+      operatorNames: ["Budi"],
+      technicianNames: ["Andi"],
+      machineCounters: [{ machineNumber: 1, counter: 120 }],
+      productionStaffNames: ["Siti"],
+      rollCounts: [4],
+      responsibleName: "Supervisor",
+      products: [
+        { productType: "Sagu Merpati 88", dus: 15 },
+        { productType: "Sagu Merpati 200 gr", dus: 10 },
+        { productType: "Sagu Merpati 500 gr", dus: 20 },
+        { productType: "Sagu Merpati 1 kg", dus: null },
+      ],
+      rawMaterials: [{ materialType: "Tepung Sagu", kilograms: 250, sacks: 10 }],
+    });
+    expect(legacySagu).not.toBeNull();
+    expect(legacySagu?.products).toEqual([
+      { productType: "Sagu Merpati 88 500 gr", dus: 15 },
+      { productType: "Sagu Merpati 200 gr", dus: 10 },
+      { productType: "Sagu Merpati 500 gr", dus: 20 },
+      { productType: "Sagu Merpati 1 kg", dus: null },
+    ]);
+
+    const legacyWeighing = parseProductionWeighing({
+      products: productionWeighingProductTypes.map((productType) => ({
+        productType:
+          productType === "Sagu Merpati 88 500 gr"
+            ? "Sagu Merpati 88"
+            : productType,
+        palletRecords:
+          productType === "Sagu Merpati 88 500 gr"
+            ? [{ palletLabel: "Palet 1", quantityZak: 25 }]
+            : [],
+      })),
+    });
+    expect(legacyWeighing).not.toBeNull();
+    expect(legacyWeighing?.products.length).toBe(
+      productionWeighingProductTypes.length,
+    );
+    expect(
+      legacyWeighing?.products.find(
+        (item) => item.productType === "Sagu Merpati 88 500 gr",
+      ),
+    ).toEqual({
+      productType: "Sagu Merpati 88 500 gr",
+      palletRecords: [{ palletLabel: "Palet 1", quantityZak: 25 }],
+    });
+  });
+
+  it("normalizes legacy subsets for Maizena and Material Usage while rejecting unknown types", () => {
+    const legacyMaterialUsage = makeMaterialUsagePayload();
+    legacyMaterialUsage.materials = legacyMaterialUsage.materials.slice(0, 3);
+    const parsedMaterials = parseProductionMaterialUsage(legacyMaterialUsage);
+    expect(parsedMaterials).not.toBeNull();
+    expect(parsedMaterials?.materials.length).toBe(
+      productionMaterialTypes.length,
+    );
+    expect(parsedMaterials?.materials[4].machines.length).toBe(12);
+
+    const legacyMaizena = parseMaizenaProduction({
+      operatorName: "Budi",
+      technicianName: "Andi",
+      machineCounters: [{ machineNumber: 1, counter: 50 }],
+      productionStaffNames: ["Siti"],
+      maizenaRoll: 3,
+      products: [
+        { productType: "Maizena Rumah Kelinci 1 kg", kilograms: 100, dus: 10 },
+      ],
+      rawMaterials: [{ materialType: "Mekar Mas", kilograms: 120, sacks: 5 }],
+    });
+    expect(legacyMaizena).not.toBeNull();
+    expect(
+      legacyMaizena?.products.find(
+        (p) => p.productType === "Maizena Rumah Kelinci 1 kg",
+      ),
+    ).toEqual({
+      productType: "Maizena Rumah Kelinci 1 kg",
+      kilograms: 100,
+      dus: 10,
+    });
+    expect(legacyMaizena?.rawMaterials).toEqual([
+      { materialType: "Mekar Mas", kilograms: 120, sacks: 5 },
+      { materialType: "Tereos", kilograms: null, sacks: null },
+    ]);
+
+    const unknownProductMaizena = parseMaizenaProduction({
+      operatorName: "Budi",
+      technicianName: "Andi",
+      machineCounters: [{ machineNumber: 1, counter: 50 }],
+      productionStaffNames: ["Siti"],
+      maizenaRoll: 3,
+      products: [{ productType: "Produk Tidak Dikenal", kilograms: 10, dus: 1 }],
+      rawMaterials: [{ materialType: "Mekar Mas", kilograms: 120, sacks: 5 }],
+    });
+    expect(unknownProductMaizena).toBeNull();
   });
 });

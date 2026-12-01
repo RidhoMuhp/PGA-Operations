@@ -22,6 +22,7 @@ import {
 import {
   saguProductTypes,
   saguRawMaterialTypes,
+  type SaguProductType,
   type SaguProduction,
 } from "@/types/saguProduction";
 import {
@@ -34,11 +35,13 @@ import {
 } from "@/types/tapiocaProduction";
 import {
   productionMaterialTypes,
+  type ProductionMaterialType,
   type ProductionMaterialUsage,
 } from "@/types/productionMaterialUsage";
 import {
   productionWeighingProductTypes,
   type ProductionWeighing,
+  type ProductionWeighingProductType,
 } from "@/types/productionWeighing";
 
 const divisionIds: DivisionId[] = ["production", "warehouse", "operations", "cleaning"];
@@ -184,21 +187,40 @@ function parseSignedAmount(
   return value;
 }
 
-/** Validates the five material matrices, including each machine's pallet balance. */
+/**
+ * Validates the material matrices, including each machine's pallet balance.
+ * Matches by materialType so saved reports remain readable if new materials are added.
+ */
 export function parseProductionMaterialUsage(
   value: unknown,
 ): ProductionMaterialUsage | null {
-  if (!isRecord(value) || !Array.isArray(value.materials)) return null;
-  if (value.materials.length !== productionMaterialTypes.length) return null;
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.materials) ||
+    value.materials.length === 0 ||
+    value.materials.length > productionMaterialTypes.length
+  ) {
+    return null;
+  }
 
-  const parsedMaterials: ProductionMaterialUsage["materials"] = [];
-  for (const [materialIndex, material] of value.materials.entries()) {
+  const machinesByMaterial = new Map<
+    ProductionMaterialType,
+    ProductionMaterialUsage["materials"][number]["machines"]
+  >();
+
+  for (const material of value.materials) {
     if (
       !isRecord(material) ||
-      material.materialType !== productionMaterialTypes[materialIndex] ||
       !Array.isArray(material.machines) ||
       material.machines.length !== 12
     ) {
+      return null;
+    }
+
+    const matchedType = productionMaterialTypes.find(
+      (allowedType) => allowedType === material.materialType,
+    );
+    if (!matchedType || machinesByMaterial.has(matchedType)) {
       return null;
     }
 
@@ -251,35 +273,75 @@ export function parseProductionMaterialUsage(
       });
     }
 
-    parsedMaterials.push({
-      materialType: productionMaterialTypes[materialIndex],
-      machines: parsedMachines,
-    });
+    machinesByMaterial.set(matchedType, parsedMachines);
   }
+
+  const parsedMaterials: ProductionMaterialUsage["materials"] =
+    productionMaterialTypes.map((materialType) => ({
+      materialType,
+      machines:
+        machinesByMaterial.get(materialType) ??
+        Array.from({ length: 12 }, (_, machineIndex) => ({
+          machineNumber: machineIndex + 1,
+          openingStock: 0,
+          palletQuantities: Array.from({ length: 20 }, () => 0),
+          used: 0,
+          remaining: 0,
+        })),
+    }));
 
   return { materials: parsedMaterials };
 }
 
-/** Validates the daily weighing entries and unique pallet labels for each product. */
+const legacySaguProductTypeMap: Record<string, SaguProductType> = {
+  "Sagu Merpati 88": "Sagu Merpati 88 500 gr",
+};
+
+function normalizeSaguProductType(value: unknown): SaguProductType | null {
+  if (typeof value !== "string") return null;
+  const canonical = legacySaguProductTypeMap[value] ?? value;
+  return (
+    saguProductTypes.find((allowedType) => allowedType === canonical) ?? null
+  );
+}
+
+/**
+ * Validates the daily weighing entries and unique pallet labels for each product.
+ * Matches by productType so previously saved reports remain valid when new product variants are added.
+ */
 export function parseProductionWeighing(
   value: unknown,
 ): ProductionWeighing | null {
   if (
     !isRecord(value) ||
     !Array.isArray(value.products) ||
-    value.products.length !== productionWeighingProductTypes.length
+    value.products.length === 0 ||
+    value.products.length > productionWeighingProductTypes.length
   ) {
     return null;
   }
 
-  const parsedProducts: ProductionWeighing["products"] = [];
-  for (const [productIndex, product] of value.products.entries()) {
+  const palletsByProductType = new Map<
+    ProductionWeighingProductType,
+    ProductionWeighing["products"][number]["palletRecords"]
+  >();
+  for (const product of value.products) {
     if (
       !isRecord(product) ||
-      product.productType !== productionWeighingProductTypes[productIndex] ||
       !Array.isArray(product.palletRecords) ||
       product.palletRecords.length > 200
     ) {
+      return null;
+    }
+
+    const canonicalProductType =
+      typeof product.productType === "string"
+        ? (legacySaguProductTypeMap[product.productType] ?? product.productType)
+        : product.productType;
+    const matchedType = productionWeighingProductTypes.find(
+      (allowedType) => allowedType === canonicalProductType,
+    );
+    if (!matchedType || palletsByProductType.has(matchedType)) {
       return null;
     }
 
@@ -308,11 +370,14 @@ export function parseProductionWeighing(
       palletRecords.push({ palletLabel: palletLabel.trim(), quantityZak });
     }
 
-    parsedProducts.push({
-      productType: productionWeighingProductTypes[productIndex],
-      palletRecords,
-    });
+    palletsByProductType.set(matchedType, palletRecords);
   }
+
+  const parsedProducts: ProductionWeighing["products"] =
+    productionWeighingProductTypes.map((productType) => ({
+      productType,
+      palletRecords: palletsByProductType.get(productType) ?? [],
+    }));
 
   return { products: parsedProducts };
 }
@@ -372,9 +437,11 @@ export function parseMaizenaProduction(value: unknown): MaizenaProduction | null
     typeof technicianName !== "string" ||
     technicianName.length > 120 ||
     !Array.isArray(products) ||
-    products.length !== maizenaProductTypes.length ||
+    products.length === 0 ||
+    products.length > maizenaProductTypes.length ||
     !Array.isArray(rawMaterials) ||
-    rawMaterials.length !== maizenaRawMaterialTypes.length
+    rawMaterials.length === 0 ||
+    rawMaterials.length > maizenaRawMaterialTypes.length
   ) {
     return null;
   }
@@ -418,40 +485,58 @@ export function parseMaizenaProduction(value: unknown): MaizenaProduction | null
   const parsedMaizenaRoll = parseNonNegativeAmount(maizenaRoll, true);
   if (parsedMaizenaRoll === undefined) return null;
 
-  const parsedProducts: MaizenaProduction["products"] = [];
-  for (const [index, product] of products.entries()) {
-    if (!isRecord(product) || product.productType !== maizenaProductTypes[index]) {
+  const productsByType = new Map<
+    (typeof maizenaProductTypes)[number],
+    { kilograms: number | null; dus: number | null }
+  >();
+  for (const product of products) {
+    if (!isRecord(product)) return null;
+    const matchedType = maizenaProductTypes.find(
+      (allowedType) => allowedType === product.productType,
+    );
+    if (!matchedType || productsByType.has(matchedType)) {
       return null;
     }
 
     const kilograms = parseNonNegativeAmount(product.kilograms, false);
     const dus = parseNonNegativeAmount(product.dus, true);
     if (kilograms === undefined || dus === undefined) return null;
-    parsedProducts.push({
-      productType: maizenaProductTypes[index],
-      kilograms,
-      dus,
-    });
+    productsByType.set(matchedType, { kilograms, dus });
   }
 
-  const parsedRawMaterials: MaizenaProduction["rawMaterials"] = [];
-  for (const [index, material] of rawMaterials.entries()) {
-    if (
-      !isRecord(material) ||
-      material.materialType !== maizenaRawMaterialTypes[index]
-    ) {
+  const parsedProducts: MaizenaProduction["products"] = maizenaProductTypes.map(
+    (productType) => ({
+      productType,
+      kilograms: productsByType.get(productType)?.kilograms ?? null,
+      dus: productsByType.get(productType)?.dus ?? null,
+    }),
+  );
+
+  const rawMaterialsByType = new Map<
+    (typeof maizenaRawMaterialTypes)[number],
+    { kilograms: number | null; sacks: number | null }
+  >();
+  for (const material of rawMaterials) {
+    if (!isRecord(material)) return null;
+    const matchedType = maizenaRawMaterialTypes.find(
+      (allowedType) => allowedType === material.materialType,
+    );
+    if (!matchedType || rawMaterialsByType.has(matchedType)) {
       return null;
     }
 
     const kilograms = parseNonNegativeAmount(material.kilograms, false);
     const sacks = parseNonNegativeAmount(material.sacks, true);
     if (kilograms === undefined || sacks === undefined) return null;
-    parsedRawMaterials.push({
-      materialType: maizenaRawMaterialTypes[index],
-      kilograms,
-      sacks,
-    });
+    rawMaterialsByType.set(matchedType, { kilograms, sacks });
   }
+
+  const parsedRawMaterials: MaizenaProduction["rawMaterials"] =
+    maizenaRawMaterialTypes.map((materialType) => ({
+      materialType,
+      kilograms: rawMaterialsByType.get(materialType)?.kilograms ?? null,
+      sacks: rawMaterialsByType.get(materialType)?.sacks ?? null,
+    }));
 
   return {
     operatorName: operatorName.trim(),
@@ -527,40 +612,58 @@ export function parseSaguProduction(value: unknown): SaguProduction | null {
     typeof responsibleName !== "string" ||
     responsibleName.length > 120 ||
     !Array.isArray(products) ||
-    products.length !== saguProductTypes.length ||
+    products.length === 0 ||
+    products.length > saguProductTypes.length ||
     !Array.isArray(rawMaterials) ||
-    rawMaterials.length !== saguRawMaterialTypes.length
+    rawMaterials.length === 0 ||
+    rawMaterials.length > saguRawMaterialTypes.length
   ) {
     return null;
   }
 
-  const parsedProducts: SaguProduction["products"] = [];
-  for (const [index, product] of products.entries()) {
-    if (!isRecord(product) || product.productType !== saguProductTypes[index]) {
+  const productDusByType = new Map<SaguProductType, number | null>();
+  for (const product of products) {
+    if (!isRecord(product)) return null;
+    const matchedType = normalizeSaguProductType(product.productType);
+    if (!matchedType || productDusByType.has(matchedType)) {
       return null;
     }
     const dus = parseNonNegativeAmount(product.dus, true);
     if (dus === undefined) return null;
-    parsedProducts.push({ productType: saguProductTypes[index], dus });
+    productDusByType.set(matchedType, dus);
   }
 
-  const parsedRawMaterials: SaguProduction["rawMaterials"] = [];
-  for (const [index, material] of rawMaterials.entries()) {
-    if (
-      !isRecord(material) ||
-      material.materialType !== saguRawMaterialTypes[index]
-    ) {
+  const parsedProducts: SaguProduction["products"] = saguProductTypes.map(
+    (productType) => ({
+      productType,
+      dus: productDusByType.get(productType) ?? null,
+    }),
+  );
+
+  const rawMaterialsByType = new Map<
+    (typeof saguRawMaterialTypes)[number],
+    { kilograms: number | null; sacks: number | null }
+  >();
+  for (const material of rawMaterials) {
+    if (!isRecord(material)) return null;
+    const matchedType = saguRawMaterialTypes.find(
+      (allowedType) => allowedType === material.materialType,
+    );
+    if (!matchedType || rawMaterialsByType.has(matchedType)) {
       return null;
     }
     const kilograms = parseNonNegativeAmount(material.kilograms, false);
     const sacks = parseNonNegativeAmount(material.sacks, true);
     if (kilograms === undefined || sacks === undefined) return null;
-    parsedRawMaterials.push({
-      materialType: saguRawMaterialTypes[index],
-      kilograms,
-      sacks,
-    });
+    rawMaterialsByType.set(matchedType, { kilograms, sacks });
   }
+
+  const parsedRawMaterials: SaguProduction["rawMaterials"] =
+    saguRawMaterialTypes.map((materialType) => ({
+      materialType,
+      kilograms: rawMaterialsByType.get(materialType)?.kilograms ?? null,
+      sacks: rawMaterialsByType.get(materialType)?.sacks ?? null,
+    }));
 
   return {
     operatorNames: parsedOperatorNames,

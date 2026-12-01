@@ -12,7 +12,12 @@ import {
   FieldLabel,
   PageHeader,
 } from "@/components/ui";
-import { getLocalDateString, ProductionType } from "@/data/mockOperations";
+import {
+  getLocalDateString,
+  isTapiocaProductionTypeId,
+  ProductionType,
+} from "@/data/mockOperations";
+import AttendanceNameInput from "@/components/operations/AttendanceNameInput";
 import type { OperationsReport } from "@/types/operations";
 import {
   maizenaProductTypes,
@@ -275,11 +280,15 @@ export default function ProductionReportForm({
       production_staff: new Map(),
     };
 
-    if (type.id === "maizena-rk" || type.id === "sagu") {
+    const isTapioca = isTapiocaProductionTypeId(type.id);
+    if (type.id === "maizena-rk" || type.id === "sagu" || isTapioca) {
       for (const record of data.attendance) {
+        const matchesLine = isTapioca
+          ? isTapiocaProductionTypeId(record.productionTypeId)
+          : record.productionTypeId === type.id;
         if (
           record.workDate !== reportDate ||
-          record.productionTypeId !== type.id ||
+          !matchesLine ||
           !record.attendanceRole
         ) {
           continue;
@@ -1015,11 +1024,24 @@ export default function ProductionReportForm({
     }
   };
 
+  const allAttendedInLine = useMemo(() => {
+    const merged = new Map<string, { id: string; name: string }>();
+    for (const employee of [
+      ...attendanceByRole.machine_operator,
+      ...attendanceByRole.technician,
+      ...attendanceByRole.production_staff,
+    ]) {
+      merged.set(employee.id, employee);
+    }
+    return Array.from(merged.values()).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+  }, [attendanceByRole]);
+
   const renderSaguNames = (
     field: "operatorNames" | "technicianNames" | "productionStaffNames",
     label: string,
     role: AttendanceRole,
-    datalistId: string,
   ) => (
     <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1047,15 +1069,11 @@ export default function ProductionReportForm({
         {sagu[field].map((name, index) => (
           <div key={index} className="flex items-end gap-2">
             <FieldLabel label={`${label} ${index + 1}`} className="flex-1">
-              <input
-                type="text"
-                maxLength={120}
-                list={datalistId}
+              <AttendanceNameInput
                 value={name}
-                onChange={(event) =>
-                  updateSaguName(field, index, event.target.value)
-                }
-                className={`${controlCompactClass} min-h-9`}
+                onChange={(nextName) => updateSaguName(field, index, nextName)}
+                attendedEmployees={attendanceByRole[role]}
+                placeholder={`Masukkan nama ${label.toLocaleLowerCase()}`}
               />
             </FieldLabel>
             <Button
@@ -1070,17 +1088,15 @@ export default function ProductionReportForm({
           </div>
         ))}
       </div>
-      <datalist id={datalistId}>
-        {attendanceByRole[role].map((employee) => (
-          <option key={employee.id} value={employee.name} />
-        ))}
-      </datalist>
       <p className="mt-2.5 text-xs text-slate-500">
         Absensi tanggal <span className="tabular font-medium">{reportDate}</span>:{" "}
         <strong className="tabular text-slate-700">
           {ready ? attendanceByRole[role].length : "—"}
         </strong>{" "}
-        hadir. Nama lain dapat dimasukkan manual.
+        hadir.{" "}
+        {attendanceByRole[role].length
+          ? "Pilih dari dropdown atau gunakan Input manual."
+          : "Nama dapat dimasukkan manual."}
       </p>
     </section>
   );
@@ -1238,6 +1254,9 @@ export default function ProductionReportForm({
           <TapiocaProductionFields
             value={tapioca}
             onChange={(nextValue) => setTapioca(nextValue)}
+            attendanceByRole={attendanceByRole}
+            reportDate={reportDate}
+            ready={ready}
           />
         )}
 
@@ -1248,35 +1267,32 @@ export default function ProductionReportForm({
                 Operator, Teknisi, dan Mesin Sagu
               </h3>
               <p className="mt-0.5 text-xs text-slate-500">
-                Nama dapat ditambah sesuai jumlah petugas; data absensi tersedia sebagai saran otomatis.
+                Nama dapat ditambah sesuai jumlah petugas; pilihan dropdown muncul otomatis jika sudah ada absensi.
               </p>
               <div className="mt-4 space-y-4">
                 {renderSaguNames(
                   "operatorNames",
                   "Operator mesin",
                   "machine_operator",
-                  "sagu-operator-attendance",
                 )}
                 {renderSaguNames(
                   "technicianNames",
                   "Teknisi",
                   "technician",
-                  "sagu-technician-attendance",
                 )}
                 <div className="grid gap-4 sm:grid-cols-2">
                   <FieldLabel label="Penanggung jawab" required>
-                    <input
-                      type="text"
-                      maxLength={120}
-                      list="sagu-production-staff-attendance"
+                    <AttendanceNameInput
                       value={sagu.responsibleName}
-                      onChange={(event) =>
+                      onChange={(nextName) =>
                         setSagu((current) => ({
                           ...current,
-                          responsibleName: event.target.value,
+                          responsibleName: nextName,
                         }))
                       }
-                      className={`${controlBaseClass} min-h-10`}
+                      attendedEmployees={allAttendedInLine}
+                      placeholder="Masukkan nama penanggung jawab"
+                      compact={false}
                     />
                   </FieldLabel>
                   <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4 sm:col-span-2">
@@ -1426,7 +1442,6 @@ export default function ProductionReportForm({
                   "productionStaffNames",
                   "Staf produksi",
                   "production_staff",
-                  "sagu-production-staff-attendance",
                 )}
               </div>
             </section>
@@ -1548,30 +1563,64 @@ export default function ProductionReportForm({
                 Operator dan Mesin Maizena RK
               </h3>
               <div className="mt-4 grid gap-4 sm:grid-cols-3">
-                <FieldLabel label="Nama operator mesin">
-                  <input
-                    type="text"
-                    maxLength={120}
-                    list="maizena-rk-operator-attendance"
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-medium text-slate-700">
+                      Nama operator mesin
+                    </span>
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      disabled={!attendanceByRole.machine_operator.length}
+                      onClick={() => {
+                        const first = attendanceByRole.machine_operator[0];
+                        if (first) updateMaizenaField("operatorName", first.name);
+                      }}
+                      className="border-brand-200 bg-brand-50/60 text-brand-700 hover:bg-brand-50"
+                    >
+                      <Users size={12} /> Isi dari Hadir
+                    </Button>
+                  </div>
+                  <AttendanceNameInput
                     value={maizena.operatorName}
-                    onChange={(event) =>
-                      updateMaizenaField("operatorName", event.target.value)
+                    onChange={(nextName) =>
+                      updateMaizenaField("operatorName", nextName)
                     }
-                    className={`${controlBaseClass} min-h-10`}
+                    attendedEmployees={attendanceByRole.machine_operator}
+                    placeholder="Masukkan nama operator"
+                    ariaLabel="Nama operator mesin"
+                    compact={false}
                   />
-                </FieldLabel>
-                <FieldLabel label="Teknisi">
-                  <input
-                    type="text"
-                    maxLength={120}
-                    list="maizena-rk-technician-attendance"
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-medium text-slate-700">
+                      Teknisi
+                    </span>
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      disabled={!attendanceByRole.technician.length}
+                      onClick={() => {
+                        const first = attendanceByRole.technician[0];
+                        if (first) updateMaizenaField("technicianName", first.name);
+                      }}
+                      className="border-brand-200 bg-brand-50/60 text-brand-700 hover:bg-brand-50"
+                    >
+                      <Users size={12} /> Isi dari Hadir
+                    </Button>
+                  </div>
+                  <AttendanceNameInput
                     value={maizena.technicianName}
-                    onChange={(event) =>
-                      updateMaizenaField("technicianName", event.target.value)
+                    onChange={(nextName) =>
+                      updateMaizenaField("technicianName", nextName)
                     }
-                    className={`${controlBaseClass} min-h-10`}
+                    attendedEmployees={attendanceByRole.technician}
+                    placeholder="Masukkan nama teknisi"
+                    ariaLabel="Teknisi"
+                    compact={false}
                   />
-                </FieldLabel>
+                </div>
                 <FieldLabel label="Jumlah roll Maizena">
                   <input
                     type="number"
@@ -1720,7 +1769,7 @@ export default function ProductionReportForm({
                       .
                     </p>
                     <p className="mt-0.5 text-blue-700">
-                      Nama yang sudah scan tersedia sebagai saran otomatis. Nama lain tetap dapat dimasukkan manual.
+                      Nama yang sudah scan otomatis tampil sebagai pilihan dropdown. Pilih &ldquo;+ Input manual...&rdquo; jika perlu memasukkan nama lain.
                     </p>
                   </div>
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -1730,15 +1779,13 @@ export default function ProductionReportForm({
                           label={`Nama staf ${index + 1}`}
                           className="flex-1"
                         >
-                          <input
-                            type="text"
-                            maxLength={120}
-                            list="maizena-rk-production-staff-attendance"
+                          <AttendanceNameInput
                             value={name}
-                            onChange={(event) =>
-                              updateMaizenaStaff(index, event.target.value)
+                            onChange={(nextName) =>
+                              updateMaizenaStaff(index, nextName)
                             }
-                            className={`${controlCompactClass} min-h-9`}
+                            attendedEmployees={attendanceByRole.production_staff}
+                            placeholder="Masukkan nama staf"
                           />
                         </FieldLabel>
                         <Button
@@ -1753,21 +1800,6 @@ export default function ProductionReportForm({
                       </div>
                     ))}
                   </div>
-                  <datalist id="maizena-rk-operator-attendance">
-                    {attendanceByRole.machine_operator.map((employee) => (
-                      <option key={employee.id} value={employee.name} />
-                    ))}
-                  </datalist>
-                  <datalist id="maizena-rk-technician-attendance">
-                    {attendanceByRole.technician.map((employee) => (
-                      <option key={employee.id} value={employee.name} />
-                    ))}
-                  </datalist>
-                  <datalist id="maizena-rk-production-staff-attendance">
-                    {attendanceByRole.production_staff.map((employee) => (
-                      <option key={employee.id} value={employee.name} />
-                    ))}
-                  </datalist>
                 </section>
               </div>
             </section>

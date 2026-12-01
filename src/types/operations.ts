@@ -24,7 +24,14 @@ export type ProductionTypeId =
 export function usesAttendanceRole(
   productionTypeId: ProductionTypeId | null | undefined,
 ) {
-  return productionTypeId === "maizena-rk" || productionTypeId === "sagu";
+  return (
+    productionTypeId === "maizena-rk" ||
+    productionTypeId === "sagu" ||
+    productionTypeId === "tapioka-1kg" ||
+    productionTypeId === "tapioka-200gr" ||
+    productionTypeId === "tapioka-500gr" ||
+    productionTypeId === "tapioka-2kg"
+  );
 }
 
 export const attendanceStatusOptions = [
@@ -60,6 +67,14 @@ export interface AttendanceTerminal {
   location: string;
 }
 
+export const attendanceEventOptions = [
+  { value: "check_in", label: "Masuk (Check In)" },
+  { value: "check_out", label: "Pulang (Check Out)" },
+] as const;
+
+export type AttendanceEventType =
+  (typeof attendanceEventOptions)[number]["value"];
+
 export interface AttendanceRecord {
   id: string;
   employeeId: string;
@@ -72,6 +87,9 @@ export interface AttendanceRecord {
   sessionId?: string;
   workDate: string;
   scannedAt: string;
+  checkInAt?: string;
+  checkOutAt?: string;
+  workDurationMinutes?: number;
   method: "barcode" | "manual";
   reviewedAt?: string;
 }

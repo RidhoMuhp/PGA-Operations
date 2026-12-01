@@ -1,5 +1,5 @@
 export const saguProductTypes = [
-  "Sagu Merpati 88",
+  "Sagu Merpati 88 500 gr",
   "Sagu Merpati 200 gr",
   "Sagu Merpati 500 gr",
   "Sagu Merpati 1 kg",

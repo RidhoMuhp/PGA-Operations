@@ -6,6 +6,13 @@ import AttendanceBarcodeScanner from "@/components/operations/AttendanceBarcodeS
 import AttendanceRecordDialog from "@/components/operations/AttendanceRecordDialog";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import {
+  formatWorkDuration,
+  getAttendanceCheckInAt,
+  getAttendanceDurationMinutes,
+  getAttendancePresenceLabel,
+  getProductionAttendanceCompletionStatus,
+} from "@/lib/attendance";
+import {
   Alert,
   Badge,
   Button,
@@ -81,6 +88,8 @@ export default function TerminalAttendanceScreen({
     success: boolean;
     message: string;
   } | null>(null);
+
+  const isProductionTerminal = terminal.divisionId === "production";
   const categorizedAttendance = usesAttendanceRole(terminal.productionTypeId);
 
   const productionType = productionTypes.find(
@@ -97,11 +106,18 @@ export default function TerminalAttendanceScreen({
           (record) =>
             record.terminalId === terminal.id && record.workDate === today,
         )
-        .sort((a, b) => b.scannedAt.localeCompare(a.scannedAt)),
+        .sort((a, b) =>
+          (b.checkOutAt ?? b.checkInAt ?? b.scannedAt).localeCompare(
+            a.checkOutAt ?? a.checkInAt ?? a.scannedAt,
+          ),
+        ),
     [data.attendance, terminal.id, today],
   );
   const todayScans = todayRecords.filter((record) => record.method === "barcode");
   const latestSuccessfulScan = todayScans[0];
+  const todayCheckedOutCount = todayScans.filter((record) =>
+    Boolean(record.checkOutAt),
+  ).length;
 
   const dateRecords = useMemo(
     () =>
@@ -110,7 +126,9 @@ export default function TerminalAttendanceScreen({
           (record) =>
             record.terminalId === terminal.id && record.workDate === summaryDate,
         )
-        .sort((a, b) => b.scannedAt.localeCompare(a.scannedAt)),
+        .sort((a, b) =>
+          getAttendanceCheckInAt(b).localeCompare(getAttendanceCheckInAt(a)),
+        ),
     [data.attendance, summaryDate, terminal.id],
   );
 
@@ -177,7 +195,21 @@ export default function TerminalAttendanceScreen({
     if (categorizedAttendance) {
       header.push("Kategori Absensi");
     }
-    header.push("ID Pegawai", "Nama Pegawai", "Waktu Scan", "Sumber");
+    if (isProductionTerminal) {
+      header.push(
+        "ID Pegawai",
+        "Nama Pegawai",
+        "Jam Masuk",
+        "Jam Pulang",
+        "Durasi Kerja",
+        "Status Kehadiran",
+        "Kelengkapan",
+        "Sumber",
+      );
+    } else {
+      header.push("ID Pegawai", "Nama Pegawai", "Waktu Scan", "Sumber");
+    }
+
     const rows = [
       header,
       ...data.attendance
@@ -185,7 +217,9 @@ export default function TerminalAttendanceScreen({
           (record) =>
             record.terminalId === terminal.id && record.workDate === summaryDate,
         )
-        .sort((a, b) => a.scannedAt.localeCompare(b.scannedAt))
+        .sort((a, b) =>
+          getAttendanceCheckInAt(a).localeCompare(getAttendanceCheckInAt(b)),
+        )
         .map((record) => {
           const employee = data.employees.find(
             (item) => item.id === record.employeeId,
@@ -194,16 +228,27 @@ export default function TerminalAttendanceScreen({
           if (categorizedAttendance) {
             row.push(getAttendanceRoleLabel(record.attendanceRole));
           }
-          row.push(
-            employee?.id ?? record.employeeId,
-            employee?.name ?? "Pegawai",
-            new Intl.DateTimeFormat("id-ID", {
-              hour: "2-digit",
-              minute: "2-digit",
-              second: "2-digit",
-            }).format(new Date(record.scannedAt)),
-            record.method === "manual" ? "Form manual" : "Barcode",
-          );
+          if (isProductionTerminal) {
+            const durationMinutes = getAttendanceDurationMinutes(record);
+            const completion = getProductionAttendanceCompletionStatus(record);
+            row.push(
+              employee?.id ?? record.employeeId,
+              employee?.name ?? "Pegawai",
+              formatTime(getAttendanceCheckInAt(record)),
+              record.checkOutAt ? formatTime(record.checkOutAt) : "—",
+              formatWorkDuration(durationMinutes),
+              getAttendancePresenceLabel(record),
+              completion === "complete" ? "Lengkap" : "Belum Lengkap",
+              record.method === "manual" ? "Form manual" : "Barcode",
+            );
+          } else {
+            row.push(
+              employee?.id ?? record.employeeId,
+              employee?.name ?? "Pegawai",
+              formatTime(record.scannedAt),
+              record.method === "manual" ? "Form manual" : "Barcode",
+            );
+          }
           return row;
         }),
     ];
@@ -224,6 +269,9 @@ export default function TerminalAttendanceScreen({
         (employee) => employee.id === latestSuccessfulScan.employeeId,
       )
     : undefined;
+  const latestDuration = latestSuccessfulScan
+    ? getAttendanceDurationMinutes(latestSuccessfulScan)
+    : null;
   const testEmployee = data.employees.find((employee) => employee.isTestRecord);
 
   const totalPages = Math.max(1, Math.ceil(summaryRecords.length / PAGE_SIZE));
@@ -232,6 +280,14 @@ export default function TerminalAttendanceScreen({
     (safePage - 1) * PAGE_SIZE,
     safePage * PAGE_SIZE,
   );
+
+  const tableColSpan = isProductionTerminal
+    ? categorizedAttendance
+      ? 8
+      : 7
+    : categorizedAttendance
+      ? 7
+      : 6;
 
   return (
     <div className="space-y-6">
@@ -272,7 +328,7 @@ export default function TerminalAttendanceScreen({
                 </span>
                 <div>
                   <p className="text-sm font-semibold text-emerald-950">
-                    Pegawai scan hari ini
+                    Pegawai hadir hari ini
                   </p>
                   <p className="tabular text-xs text-emerald-700">
                     {ready ? today : "Menyiapkan data..."}
@@ -282,6 +338,15 @@ export default function TerminalAttendanceScreen({
               <p className="tabular mt-4 text-4xl font-semibold tracking-tight text-emerald-950">
                 {ready ? scannedEmployeeCount : "—"}
               </p>
+              {isProductionTerminal && ready && (
+                <p className="tabular mt-2 text-xs text-emerald-800">
+                  Sudah pulang: <strong>{todayCheckedOutCount}</strong> · Belum
+                  lengkap:{" "}
+                  <strong>
+                    {Math.max(0, todayScans.length - todayCheckedOutCount)}
+                  </strong>
+                </p>
+              )}
             </CardContent>
           </Card>
 
@@ -291,22 +356,59 @@ export default function TerminalAttendanceScreen({
                 Scan terakhir berhasil
               </p>
               {latestSuccessfulScan && latestEmployee ? (
-                <div className="mt-3 space-y-1">
+                <div className="mt-3 space-y-1.5">
                   <p className="text-base font-semibold text-slate-900">
                     {latestEmployee.name}
                   </p>
                   <p className="font-mono text-xs text-slate-500">
                     {latestEmployee.id}
                   </p>
-                  <p className="tabular pt-2 text-sm font-semibold text-emerald-700">
-                    {formatTime(latestSuccessfulScan.scannedAt)}
-                  </p>
-                  {latestSuccessfulScan.attendanceRole && (
-                    <Badge tone="neutral">
-                      {getAttendanceRoleLabel(
-                        latestSuccessfulScan.attendanceRole,
+                  {isProductionTerminal ? (
+                    <div className="tabular space-y-1 pt-1.5 text-xs text-slate-700">
+                      <p>
+                        Masuk:{" "}
+                        <strong className="text-emerald-700">
+                          {formatTime(
+                            getAttendanceCheckInAt(latestSuccessfulScan),
+                          )}
+                        </strong>
+                      </p>
+                      <p>
+                        Pulang:{" "}
+                        <strong
+                          className={
+                            latestSuccessfulScan.checkOutAt
+                              ? "text-blue-700"
+                              : "text-amber-700"
+                          }
+                        >
+                          {latestSuccessfulScan.checkOutAt
+                            ? formatTime(latestSuccessfulScan.checkOutAt)
+                            : "Belum pulang"}
+                        </strong>
+                      </p>
+                      {latestDuration !== null && (
+                        <p>
+                          Durasi:{" "}
+                          <strong className="text-slate-900">
+                            {formatWorkDuration(latestDuration)}
+                          </strong>
+                        </p>
                       )}
-                    </Badge>
+                    </div>
+                  ) : (
+                    <p className="tabular pt-2 text-sm font-semibold text-emerald-700">
+                      {formatTime(latestSuccessfulScan.scannedAt)}
+                    </p>
+                  )}
+                  {latestSuccessfulScan.attendanceRole && (
+                    <div className="pt-1">
+                      <Badge tone="neutral">
+                        {getAttendanceRoleLabel(
+                          latestSuccessfulScan.attendanceRole,
+                        )}
+                      </Badge>
+                    </div>
                   )}
                 </div>
               ) : (
@@ -375,7 +477,13 @@ export default function TerminalAttendanceScreen({
         <div className="overflow-x-auto">
           <table
             className={`w-full ${
-              categorizedAttendance ? "min-w-[780px]" : "min-w-[680px]"
+              isProductionTerminal
+                ? categorizedAttendance
+                  ? "min-w-[920px]"
+                  : "min-w-[820px]"
+                : categorizedAttendance
+                  ? "min-w-[780px]"
+                  : "min-w-[680px]"
             } text-left text-sm`}
           >
             <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -384,21 +492,29 @@ export default function TerminalAttendanceScreen({
                 {categorizedAttendance && (
                   <th className="px-4 py-3">Kategori</th>
                 )}
-                <th className="px-4 py-3">
-                  {terminal.divisionId === "production"
-                    ? "Tipe produksi"
-                    : "Divisi"}
-                </th>
-                <th className="px-4 py-3">Terminal</th>
-                <th className="px-4 py-3">Tanggal & waktu</th>
-                <th className="px-4 py-3">Sumber</th>
+                {isProductionTerminal ? (
+                  <>
+                    <th className="px-4 py-3">Jam Masuk</th>
+                    <th className="px-4 py-3">Jam Pulang</th>
+                    <th className="px-4 py-3">Durasi Kerja</th>
+                    <th className="px-4 py-3">Kehadiran</th>
+                    <th className="px-4 py-3">Kelengkapan</th>
+                  </>
+                ) : (
+                  <>
+                    <th className="px-4 py-3">Divisi</th>
+                    <th className="px-4 py-3">Terminal</th>
+                    <th className="px-4 py-3">Tanggal & waktu</th>
+                    <th className="px-4 py-3">Sumber</th>
+                  </>
+                )}
                 <th className="px-5 py-3 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {!ready ? (
                 <TableLoadingRow
-                  colSpan={categorizedAttendance ? 7 : 6}
+                  colSpan={tableColSpan}
                   label="Memuat data absensi..."
                 />
               ) : paginatedRecords.length ? (
@@ -406,6 +522,11 @@ export default function TerminalAttendanceScreen({
                   const employee = data.employees.find(
                     (item) => item.id === record.employeeId,
                   );
+                  const checkInAt = getAttendanceCheckInAt(record);
+                  const durationMinutes = getAttendanceDurationMinutes(record);
+                  const completion =
+                    getProductionAttendanceCompletionStatus(record);
+
                   return (
                     <tr
                       key={record.id}
@@ -424,24 +545,61 @@ export default function TerminalAttendanceScreen({
                           {getAttendanceRoleLabel(record.attendanceRole)}
                         </td>
                       )}
-                      <td className="px-4 py-3 text-slate-600">
-                        {terminalTitle}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-600">
-                        {terminal.id}
-                      </td>
-                      <td className="tabular px-4 py-3 text-slate-600">
-                        {record.workDate} · {formatTime(record.scannedAt)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge
-                          tone={record.method === "manual" ? "neutral" : "info"}
-                        >
-                          {record.method === "manual"
-                            ? "Form manual"
-                            : "Barcode"}
-                        </Badge>
-                      </td>
+                      {isProductionTerminal ? (
+                        <>
+                          <td className="tabular px-4 py-3 font-medium text-slate-800">
+                            {formatTime(checkInAt)}
+                          </td>
+                          <td className="tabular px-4 py-3 text-slate-700">
+                            {record.checkOutAt
+                              ? formatTime(record.checkOutAt)
+                              : "—"}
+                          </td>
+                          <td className="tabular px-4 py-3 text-slate-700">
+                            {formatWorkDuration(durationMinutes)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge tone="success" dot>
+                              {getAttendancePresenceLabel(record)}
+                            </Badge>
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge
+                              tone={
+                                completion === "complete" ? "info" : "warning"
+                              }
+                              dot
+                            >
+                              {completion === "complete"
+                                ? "Lengkap"
+                                : "Belum Lengkap"}
+                            </Badge>
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="px-4 py-3 text-slate-600">
+                            {terminalTitle}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-xs text-slate-600">
+                            {terminal.id}
+                          </td>
+                          <td className="tabular px-4 py-3 text-slate-600">
+                            {record.workDate} · {formatTime(record.scannedAt)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge
+                              tone={
+                                record.method === "manual" ? "neutral" : "info"
+                              }
+                            >
+                              {record.method === "manual"
+                                ? "Form manual"
+                                : "Barcode"}
+                            </Badge>
+                          </td>
+                        </>
+                      )}
                       <td className="px-5 py-3">
                         <div className="flex items-center justify-end gap-1">
                           {record.reviewedAt ? (
@@ -461,7 +619,9 @@ export default function TerminalAttendanceScreen({
                               <button
                                 type="button"
                                 disabled={deletingRecordId === record.id}
-                                onClick={() => void removeAttendanceRecord(record)}
+                                onClick={() =>
+                                  void removeAttendanceRecord(record)
+                                }
                                 aria-label={`Hapus absensi ${employee?.name ?? record.employeeId}`}
                                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
                               >
@@ -476,7 +636,7 @@ export default function TerminalAttendanceScreen({
                 })
               ) : (
                 <TableEmptyRow
-                  colSpan={categorizedAttendance ? 7 : 6}
+                  colSpan={tableColSpan}
                   title="Tidak ada catatan scan untuk filter ini"
                   description="Pilih tanggal lain atau lakukan scan barcode pegawai."
                 />

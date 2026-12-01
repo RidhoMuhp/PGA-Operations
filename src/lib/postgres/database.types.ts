@@ -37,6 +37,9 @@ export interface AttendanceRow extends QueryResultRow {
   session_id: string | null;
   work_date: string;
   scanned_at: string;
+  check_in_at?: string | null;
+  check_out_at?: string | null;
+  work_duration_minutes?: number | null;
   method: "barcode" | "manual";
   reviewed_at: string | null;
 }

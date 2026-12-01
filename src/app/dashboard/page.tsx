@@ -14,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
+import DashboardAttendanceOverview from "@/components/operations/DashboardAttendanceOverview";
 import DivisionCard from "@/components/operations/DivisionCard";
 import ReportDetail from "@/components/reports/ReportDetail";
 import ReportStatusBadge from "@/components/reports/ReportStatusBadge";
@@ -521,6 +522,14 @@ export default function DashboardPage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Attendance History Overview Table */}
+      <DashboardAttendanceOverview
+        attendance={data.attendance}
+        employees={data.employees}
+        today={today}
+        ready={ready}
+      />
 
       <ReportDetail
         report={selectedReport}
