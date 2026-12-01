@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Safe, manual Production deployment, preflight, status, and rollback utility for PGA Operations.
 
@@ -195,7 +195,7 @@ function Test-ProductionHealth {
           return @{
             Ok = $true
             Mode = "/api/health"
-            Detail = "HTTP 200 · database connected"
+            Detail = "HTTP 200 | database connected"
           }
         }
         $lastError = "Respons /api/health degraded ($($healthResp.Content))"
@@ -724,7 +724,7 @@ if ($Mode -eq "Deploy") {
     }
 
     if (-not (Test-Path (Join-Path $ResolvedProdPath ".env.local"))) {
-      throw ".env.local hilang setelah proses update — memicu rollback!"
+      throw ".env.local hilang setelah proses update - memicu rollback!"
     }
 
     Invoke-Stage "Start service $ServiceName" {
