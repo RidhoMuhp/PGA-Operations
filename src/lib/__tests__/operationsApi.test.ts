@@ -159,27 +159,19 @@ describe("DELETE /api/operations/employees/[id]", () => {
   }
 
   it.each<AuthRole>(["admin_staff", "manager", "developer"])(
-    "allows %s to delete production staff even when attendance history exists",
+    "allows %s to delete any employee (including production/cleaning/warehouse) with attendance history",
     async (role) => {
       mockCurrentRole = role;
       mockClientQuery
         .mockResolvedValueOnce({ rows: [] }) // BEGIN
-        .mockResolvedValueOnce({
-          rows: [
-            {
-              employee_id: "EMP-001",
-              full_name: "Siti Rahmawati",
-              role: "Operator Produksi",
-            },
-          ],
-        }) // SELECT FOR UPDATE
+        .mockResolvedValueOnce({ rows: [{ employee_id: "EMP-007" }] }) // SELECT FOR UPDATE
         .mockResolvedValueOnce({
           rows: [{ id: "att-1" }, { id: "att-2" }],
         }) // DELETE attendance records
-        .mockResolvedValueOnce({ rows: [{ employee_id: "EMP-001" }] }) // DELETE employee
+        .mockResolvedValueOnce({ rows: [{ employee_id: "EMP-007" }] }) // DELETE employee
         .mockResolvedValueOnce({ rows: [] }); // COMMIT
 
-      const response = await callDeleteEmployee("EMP-001");
+      const response = await callDeleteEmployee("EMP-007");
       const body = await response.json();
 
       expect(response.status).toBe(200);
@@ -191,32 +183,23 @@ describe("DELETE /api/operations/employees/[id]", () => {
   it("rejects production_spv from deleting employees with 403", async () => {
     mockCurrentRole = "production_spv";
 
-    const response = await callDeleteEmployee("EMP-001");
+    const response = await callDeleteEmployee("EMP-007");
     expect(response.status).toBe(403);
     expect(mockClientQuery).not.toHaveBeenCalled();
   });
 
-  it("blocks deleting warehouse/cleaning staff when attendance history exists (409)", async () => {
+  it("returns 404 and rolls back cleanly when employee does not exist", async () => {
     mockCurrentRole = "admin_staff";
     mockClientQuery
       .mockResolvedValueOnce({ rows: [] }) // BEGIN
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            employee_id: "EMP-006",
-            full_name: "Rina Marlina",
-            role: "Petugas Gudang",
-          },
-        ],
-      }) // SELECT FOR UPDATE
-      .mockRejectedValueOnce({ code: "23503" }) // FK violation on DELETE employee
+      .mockResolvedValueOnce({ rows: [] }) // SELECT FOR UPDATE -> not found
       .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
 
-    const response = await callDeleteEmployee("EMP-006");
+    const response = await callDeleteEmployee("EMP-999");
     const body = await response.json();
 
-    expect(response.status).toBe(409);
-    expect(body.error).toContain("Gudang/Kebersihan");
+    expect(response.status).toBe(404);
+    expect(body.error).toContain("tidak ditemukan");
     expect(mockClientRelease).toHaveBeenCalledTimes(1);
   });
 });

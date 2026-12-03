@@ -1,8 +1,7 @@
 import { MASTER_DATA_ROLES } from "@/lib/authRoles";
-import { isProductionStaffRole } from "@/lib/attendance";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import { mapEmployeeRow } from "@/lib/operationsMappers";
-import { getDatabasePool, isPostgresErrorCode, query } from "@/lib/postgres/db";
+import { getDatabasePool, query } from "@/lib/postgres/db";
 import type { EmployeeRow } from "@/lib/postgres/database.types";
 import { isRecord } from "@/lib/operationsValidation";
 
@@ -81,10 +80,8 @@ export async function DELETE(
 
     const { rows: employeeRows } = await client.query<{
       employee_id: string;
-      full_name: string;
-      role: string;
     }>(
-      `select employee_id, full_name, role
+      `select employee_id
        from public.operations_employees
        where employee_id = $1
        for update`,
@@ -97,16 +94,13 @@ export async function DELETE(
       return Response.json({ error: "Pegawai tidak ditemukan." }, { status: 404 });
     }
 
-    let deletedAttendanceCount = 0;
-    if (isProductionStaffRole(employee.role)) {
-      const { rows: deletedAttendance } = await client.query<{ id: string }>(
-        `delete from public.operations_attendance_records
-         where employee_id = $1
-         returning id`,
-        [employee.employee_id],
-      );
-      deletedAttendanceCount = deletedAttendance.length;
-    }
+    const { rows: deletedAttendance } = await client.query<{ id: string }>(
+      `delete from public.operations_attendance_records
+       where employee_id = $1
+       returning id`,
+      [employee.employee_id],
+    );
+    const deletedAttendanceCount = deletedAttendance.length;
 
     const { rows: deletedEmployee } = await client.query<{ employee_id: string }>(
       `delete from public.operations_employees
@@ -125,15 +119,6 @@ export async function DELETE(
     return Response.json({ success: true, deletedAttendanceCount });
   } catch (error) {
     if (transactionStarted) await client.query("rollback").catch(() => undefined);
-    if (isPostgresErrorCode(error, "23503")) {
-      return Response.json(
-        {
-          error:
-            "Pegawai divisi Gudang/Kebersihan memiliki riwayat absensi sehingga tidak dapat dihapus. Nama pegawai masih dapat diedit.",
-        },
-        { status: 409 },
-      );
-    }
     console.error("PostgreSQL employee deletion failed", error);
     return Response.json({ error: "Pegawai gagal dihapus." }, { status: 503 });
   } finally {

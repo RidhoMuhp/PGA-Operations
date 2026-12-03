@@ -16,7 +16,6 @@ import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import BarcodeGraphic from "@/components/operations/BarcodeGraphic";
 import DownloadBarcodeButton from "@/components/operations/DownloadBarcodeButton";
 import { useOperations } from "@/components/operations/OperationsProvider";
-import { isProductionStaffRole } from "@/lib/attendance";
 import { MASTER_DATA_ROLES } from "@/lib/authRoles";
 import {
   Alert,
@@ -121,21 +120,12 @@ export default function MasterDataPage() {
       return;
     }
 
-    const isProductionStaff = isProductionStaffRole(employee.role);
     const attendanceCount = attendanceCountByEmployee.get(employee.id) ?? 0;
 
-    if (!isProductionStaff && attendanceCount > 0) {
-      setEmployeeError(
-        "Pegawai divisi Gudang/Kebersihan memiliki riwayat absensi sehingga tidak dapat dihapus. Nama pegawai masih dapat diedit.",
-      );
-      return;
-    }
-
-    const confirmMessage = isProductionStaff
-      ? attendanceCount > 0
-        ? `Hapus staff produksi ${employee.name} beserta ${attendanceCount} riwayat absensinya? Tindakan ini tidak dapat dibatalkan.`
-        : `Hapus staff produksi ${employee.name}? Tindakan ini tidak dapat dibatalkan.`
-      : `Hapus pegawai ${employee.name}? Tindakan ini tidak dapat dibatalkan.`;
+    const confirmMessage =
+      attendanceCount > 0
+        ? `Hapus pegawai ${employee.name} (${employee.role}) beserta ${attendanceCount} riwayat absensinya? Tindakan ini tidak dapat dibatalkan.`
+        : `Hapus pegawai ${employee.name} (${employee.role})? Tindakan ini tidak dapat dibatalkan.`;
 
     if (!window.confirm(confirmMessage)) {
       return;
@@ -148,7 +138,7 @@ export default function MasterDataPage() {
       const result = await deleteEmployee(employee.id);
       setEmployeeNotice(
         result.deletedAttendanceCount > 0
-          ? `Staff produksi ${employee.name} beserta ${result.deletedAttendanceCount} riwayat absensinya berhasil dihapus.`
+          ? `Pegawai ${employee.name} beserta ${result.deletedAttendanceCount} riwayat absensinya berhasil dihapus.`
           : `Pegawai ${employee.name} berhasil dihapus.`,
       );
     } catch (error) {
@@ -332,9 +322,6 @@ export default function MasterDataPage() {
                 paginatedEmployees.map((employee) => {
                   const attendanceCount =
                     attendanceCountByEmployee.get(employee.id) ?? 0;
-                  const isProductionStaff = isProductionStaffRole(employee.role);
-                  const deleteBlockedByAttendance =
-                    !isProductionStaff && attendanceCount > 0;
 
                   return (
                   <tr
@@ -473,18 +460,13 @@ export default function MasterDataPage() {
                               type="button"
                               variant="danger-outline"
                               size="xs"
-                              disabled={
-                                savingEmployeeId !== null ||
-                                deleteBlockedByAttendance
-                              }
+                              disabled={savingEmployeeId !== null}
                               onClick={() => void removeEmployee(employee)}
                               aria-label={`Hapus ${employee.name}`}
                               title={
-                                deleteBlockedByAttendance
-                                  ? "Pegawai Gudang/Kebersihan dengan riwayat absensi tidak dapat dihapus"
-                                  : isProductionStaff && attendanceCount > 0
-                                    ? `Hapus staff produksi beserta ${attendanceCount} riwayat absensinya`
-                                    : "Hapus pegawai"
+                                attendanceCount > 0
+                                  ? `Hapus pegawai beserta ${attendanceCount} riwayat absensinya`
+                                  : "Hapus pegawai"
                               }
                             >
                               <Trash2 size={14} />
