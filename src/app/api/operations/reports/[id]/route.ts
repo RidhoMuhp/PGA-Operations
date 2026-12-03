@@ -288,6 +288,10 @@ export async function PATCH(
     }
   }
 
+  if (!uuidPattern.test(id)) {
+    return Response.json({ error: "ID laporan tidak valid." }, { status: 400 });
+  }
+
   try {
     const { rows: currentRows } = await query<OperationsReportRow>(
       "select * from public.operations_reports where id = $1",

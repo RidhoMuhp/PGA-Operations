@@ -8,6 +8,7 @@ import {
   getAttendanceRemarkInfo,
   getProductionAttendanceCompletionStatus,
   isAttendancePresent,
+  isProductionStaffRole,
 } from "@/lib/attendance";
 import { mapAttendanceRow } from "@/lib/operationsMappers";
 import type { AttendanceRow } from "@/lib/postgres/database.types";
@@ -117,6 +118,15 @@ describe("attendance domain helpers", () => {
     expect(usesAttendanceRole("maizena")).toBe(false);
     expect(usesAttendanceRole(null)).toBe(false);
     expect(usesAttendanceRole(undefined)).toBe(false);
+  });
+
+  it("identifies production staff roles separately from warehouse and cleaning staff", () => {
+    expect(isProductionStaffRole("Operator Produksi")).toBe(true);
+    expect(isProductionStaffRole("Staff Produksi")).toBe(true);
+    expect(isProductionStaffRole("Petugas Gudang")).toBe(false);
+    expect(isProductionStaffRole("Warehouse Staff")).toBe(false);
+    expect(isProductionStaffRole("Petugas Kebersihan")).toBe(false);
+    expect(isProductionStaffRole("Cleaning Service")).toBe(false);
   });
 
   it("separates Hadir vs Tidak Hadir status from Keterangan (Sakit, Izin, Cuti, Alpa, Belum Lengkap, Sudah Pulang)", () => {

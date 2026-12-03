@@ -27,6 +27,14 @@ export function getStaffAttendanceDivision(
 }
 
 /**
+ * Returns true when the employee belongs to Production staff (not dedicated
+ * to Warehouse or Cleaning staff attendance).
+ */
+export function isProductionStaffRole(role: string): boolean {
+  return getStaffAttendanceDivision(role) === null;
+}
+
+/**
  * Computes raw elapsed work duration in whole minutes from check-in to check-out.
  * Does NOT deduct break time automatically because break policy is not yet defined.
  * Returns null if either timestamp is invalid or check-out precedes check-in.

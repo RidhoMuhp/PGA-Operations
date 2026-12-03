@@ -64,7 +64,7 @@ interface OperationsContextValue {
   markNotificationsRead: () => void;
   registerEmployee: (name: string) => Promise<Employee>;
   updateEmployee: (employeeId: string, name: string) => Promise<Employee>;
-  deleteEmployee: (employeeId: string) => Promise<void>;
+  deleteEmployee: (employeeId: string) => Promise<{ deletedAttendanceCount: number }>;
   recordAttendance: (
     barcode: string,
     terminalId: string,
@@ -441,11 +441,20 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           throw new Error("Respons penghapusan pegawai tidak valid.");
         }
 
+        const deletedAttendanceCount =
+          typeof payload.deletedAttendanceCount === "number" &&
+          Number.isFinite(payload.deletedAttendanceCount) &&
+          payload.deletedAttendanceCount >= 0
+            ? payload.deletedAttendanceCount
+            : 0;
+
         setData((current) => ({
           ...current,
           employees: current.employees.filter((employee) => employee.id !== employeeId),
+          attendance: current.attendance.filter((record) => record.employeeId !== employeeId),
         }));
         setPersistenceError("");
+        return { deletedAttendanceCount };
       } catch (error) {
         const message = errorText(error, "Pegawai gagal dihapus.");
         setPersistenceError(message);

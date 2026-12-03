@@ -10,11 +10,14 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { FormEvent, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import Link from "next/link";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import BarcodeGraphic from "@/components/operations/BarcodeGraphic";
 import DownloadBarcodeButton from "@/components/operations/DownloadBarcodeButton";
 import { useOperations } from "@/components/operations/OperationsProvider";
+import { isProductionStaffRole } from "@/lib/attendance";
+import { MASTER_DATA_ROLES } from "@/lib/authRoles";
 import {
   Alert,
   Badge,
@@ -49,11 +52,23 @@ export default function MasterDataPage() {
   const [savingEmployeeId, setSavingEmployeeId] = useState<string | null>(null);
   const [employeeError, setEmployeeError] = useState("");
   const [employeeNotice, setEmployeeNotice] = useState("");
+  const { authenticated, role } = useAuthSession();
+  const canDeleteEmployee = Boolean(
+    authenticated && role && MASTER_DATA_ROLES.includes(role),
+  );
   const { data, ready, registerEmployee, updateEmployee, deleteEmployee } =
     useOperations();
 
+  const attendanceCountByEmployee = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const record of data.attendance) {
+      counts.set(record.employeeId, (counts.get(record.employeeId) ?? 0) + 1);
+    }
+    return counts;
+  }, [data.attendance]);
+
   const employees = data.employees.filter((employee) =>
-    `${employee.name} ${employee.id} ${employee.barcode}`
+    `${employee.name} ${employee.id} ${employee.barcode} ${employee.role}`
       .toLocaleLowerCase()
       .includes(query.trim().toLocaleLowerCase()),
   );
@@ -101,11 +116,28 @@ export default function MasterDataPage() {
   };
 
   const removeEmployee = async (employee: Employee) => {
-    if (
-      !window.confirm(
-        `Hapus pegawai ${employee.name}? Penghapusan tidak dapat dilakukan jika pegawai memiliki riwayat absensi.`,
-      )
-    ) {
+    if (!canDeleteEmployee) {
+      setEmployeeError("Level akun Anda tidak memiliki izin untuk menghapus pegawai.");
+      return;
+    }
+
+    const isProductionStaff = isProductionStaffRole(employee.role);
+    const attendanceCount = attendanceCountByEmployee.get(employee.id) ?? 0;
+
+    if (!isProductionStaff && attendanceCount > 0) {
+      setEmployeeError(
+        "Pegawai divisi Gudang/Kebersihan memiliki riwayat absensi sehingga tidak dapat dihapus. Nama pegawai masih dapat diedit.",
+      );
+      return;
+    }
+
+    const confirmMessage = isProductionStaff
+      ? attendanceCount > 0
+        ? `Hapus staff produksi ${employee.name} beserta ${attendanceCount} riwayat absensinya? Tindakan ini tidak dapat dibatalkan.`
+        : `Hapus staff produksi ${employee.name}? Tindakan ini tidak dapat dibatalkan.`
+      : `Hapus pegawai ${employee.name}? Tindakan ini tidak dapat dibatalkan.`;
+
+    if (!window.confirm(confirmMessage)) {
       return;
     }
 
@@ -113,8 +145,12 @@ export default function MasterDataPage() {
     setEmployeeError("");
     setEmployeeNotice("");
     try {
-      await deleteEmployee(employee.id);
-      setEmployeeNotice(`Pegawai ${employee.name} berhasil dihapus.`);
+      const result = await deleteEmployee(employee.id);
+      setEmployeeNotice(
+        result.deletedAttendanceCount > 0
+          ? `Staff produksi ${employee.name} beserta ${result.deletedAttendanceCount} riwayat absensinya berhasil dihapus.`
+          : `Pegawai ${employee.name} berhasil dihapus.`,
+      );
     } catch (error) {
       setEmployeeError(
         error instanceof Error ? error.message : "Pegawai gagal dihapus.",
@@ -293,7 +329,14 @@ export default function MasterDataPage() {
               {!ready ? (
                 <TableLoadingRow colSpan={5} />
               ) : paginatedEmployees.length ? (
-                paginatedEmployees.map((employee) => (
+                paginatedEmployees.map((employee) => {
+                  const attendanceCount =
+                    attendanceCountByEmployee.get(employee.id) ?? 0;
+                  const isProductionStaff = isProductionStaffRole(employee.role);
+                  const deleteBlockedByAttendance =
+                    !isProductionStaff && attendanceCount > 0;
+
+                  return (
                   <tr
                     key={employee.id}
                     className="transition-colors hover:bg-slate-50/70"
@@ -322,11 +365,19 @@ export default function MasterDataPage() {
                           />
                         </form>
                       ) : (
-                        <div className="flex items-center gap-2">
-                          <span>{employee.name}</span>
-                          {employee.isTestRecord && (
-                            <Badge tone="warning">Uji Coba</Badge>
-                          )}
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span>{employee.name}</span>
+                            {employee.isTestRecord && (
+                              <Badge tone="warning">Uji Coba</Badge>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs font-normal text-slate-500">
+                            {employee.role}
+                            {attendanceCount > 0
+                              ? ` · ${attendanceCount} riwayat absensi`
+                              : ""}
+                          </p>
                         </div>
                       )}
                     </td>
@@ -416,23 +467,35 @@ export default function MasterDataPage() {
                           >
                             <Pencil size={14} />
                           </Button>
-                          <Button
-                            key="delete-employee"
-                            type="button"
-                            variant="danger-outline"
-                            size="xs"
-                            disabled={savingEmployeeId !== null}
-                            onClick={() => void removeEmployee(employee)}
-                            aria-label={`Hapus ${employee.name}`}
-                            title="Hapus pegawai"
-                          >
-                            <Trash2 size={14} />
-                          </Button>
+                          {canDeleteEmployee && (
+                            <Button
+                              key="delete-employee"
+                              type="button"
+                              variant="danger-outline"
+                              size="xs"
+                              disabled={
+                                savingEmployeeId !== null ||
+                                deleteBlockedByAttendance
+                              }
+                              onClick={() => void removeEmployee(employee)}
+                              aria-label={`Hapus ${employee.name}`}
+                              title={
+                                deleteBlockedByAttendance
+                                  ? "Pegawai Gudang/Kebersihan dengan riwayat absensi tidak dapat dihapus"
+                                  : isProductionStaff && attendanceCount > 0
+                                    ? `Hapus staff produksi beserta ${attendanceCount} riwayat absensinya`
+                                    : "Hapus pegawai"
+                              }
+                            >
+                              <Trash2 size={14} />
+                            </Button>
+                          )}
                         </div>
                       )}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               ) : (
                 <TableEmptyRow
                   colSpan={5}

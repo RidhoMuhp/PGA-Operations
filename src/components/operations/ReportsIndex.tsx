@@ -3,10 +3,12 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, RotateCcw } from "lucide-react";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import ExportActionBar from "@/components/operations/ExportActionBar";
 import ReportDetail from "@/components/reports/ReportDetail";
 import ReportStatusBadge from "@/components/reports/ReportStatusBadge";
 import { useOperations } from "@/components/operations/OperationsProvider";
+import { OPERATIONAL_ROLES } from "@/lib/authRoles";
 import {
   Button,
   Card,
@@ -35,6 +37,12 @@ const PAGE_SIZE = 15;
 
 export default function ReportsIndex({ history = false }: { history?: boolean }) {
   const router = useRouter();
+  const { authenticated, role } = useAuthSession();
+  const activeRole = authenticated ? role : null;
+  const canEditReports = Boolean(
+    activeRole && OPERATIONAL_ROLES.includes(activeRole),
+  );
+  const canDeleteReports = Boolean(activeRole);
   const { data, ready, deleteReport, deleteWasteReport } = useOperations();
   const [search, setSearch] = useState("");
   const [division, setDivision] = useState("all");
@@ -44,6 +52,7 @@ export default function ReportsIndex({ history = false }: { history?: boolean })
   const [selected, setSelected] = useState<OperationsReport | null>(null);
 
   const selectedIsEditable =
+    canEditReports &&
     !!selected &&
     ["draft", "revision_requested"].includes(selected.status) &&
     (selected.productionTypeId !== undefined ||
@@ -281,6 +290,7 @@ export default function ReportsIndex({ history = false }: { history?: boolean })
             : undefined
         }
         onDelete={
+          canDeleteReports &&
           selected &&
           ["draft", "revision_requested"].includes(selected.status)
             ? async () => {
