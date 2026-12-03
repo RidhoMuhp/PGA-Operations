@@ -1,4 +1,5 @@
 import type { QueryResultRow } from "pg";
+import { REVIEW_ARCHIVE_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import { query } from "@/lib/postgres/db";
 import type { ReportStatus } from "@/types/report";
@@ -19,7 +20,9 @@ interface DeletedReportRow extends QueryResultRow {
 }
 
 export async function GET(request: Request) {
-  const unavailable = getOperationsApiUnavailableResponse(request);
+  const unavailable = getOperationsApiUnavailableResponse(request, {
+    allowedRoles: REVIEW_ARCHIVE_ROLES,
+  });
   if (unavailable) return unavailable;
 
   try {

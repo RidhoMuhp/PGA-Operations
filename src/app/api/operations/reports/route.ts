@@ -1,3 +1,4 @@
+import { OPERATIONAL_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import { mapOperationsReportRow, reportPayload } from "@/lib/operationsMappers";
 import { isPostgresErrorCode, query } from "@/lib/postgres/db";
@@ -14,7 +15,9 @@ function reportPrefix(divisionId: string): string {
 }
 
 export async function POST(request: Request) {
-  const unavailable = getOperationsApiUnavailableResponse(request);
+  const unavailable = getOperationsApiUnavailableResponse(request, {
+    allowedRoles: OPERATIONAL_ROLES,
+  });
   if (unavailable) return unavailable;
 
   let body: unknown;

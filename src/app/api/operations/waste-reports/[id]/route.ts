@@ -1,3 +1,4 @@
+import { ALL_STAFF_ROLES, OPERATIONAL_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import { parseWasteMaterialSubmission } from "@/lib/operationsValidation";
 import { getDatabasePool, isPostgresErrorCode, query } from "@/lib/postgres/db";
@@ -13,7 +14,9 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const unavailable = getOperationsApiUnavailableResponse(request);
+  const unavailable = getOperationsApiUnavailableResponse(request, {
+    allowedRoles: OPERATIONAL_ROLES,
+  });
   if (unavailable) return unavailable;
 
   const { id: rawId } = await params;
@@ -98,7 +101,9 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const unavailable = getOperationsApiUnavailableResponse(request);
+  const unavailable = getOperationsApiUnavailableResponse(request, {
+    allowedRoles: ALL_STAFF_ROLES,
+  });
   if (unavailable) return unavailable;
 
   const { id: rawId } = await params;

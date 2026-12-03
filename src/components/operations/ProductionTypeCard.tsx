@@ -1,16 +1,7 @@
 import Link from "next/link";
-import { ArrowRight, Factory, Package } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import ProductionLineIcon from "@/components/operations/ProductionLineIcon";
 import { ProductionType } from "@/data/mockOperations";
-
-const toneStyles: Record<string, string> = {
-  amber: "bg-amber-50 text-amber-700 border-amber-100",
-  blue: "bg-blue-50 text-blue-700 border-blue-100",
-  violet: "bg-violet-50 text-violet-700 border-violet-100",
-  cyan: "bg-cyan-50 text-cyan-700 border-cyan-100",
-  orange: "bg-orange-50 text-orange-700 border-orange-100",
-  green: "bg-emerald-50 text-emerald-700 border-emerald-100",
-  rose: "bg-brand-50 text-brand-700 border-brand-100",
-};
 
 export default function ProductionTypeCard({
   type,
@@ -21,20 +12,17 @@ export default function ProductionTypeCard({
   attendanceCount: number | string;
   reportCount: number | string;
 }) {
-  const iconTone = toneStyles[type.tone] ?? toneStyles.rose;
-  const Icon = type.icon === "factory" ? Factory : Package;
-
   return (
     <Link
       href={`/divisions/production/${type.id}`}
       className="group flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-colors hover:border-brand-300 hover:bg-brand-50/15"
     >
       <div className="flex items-start justify-between gap-3">
-        <div
-          className={`grid h-10 w-10 place-items-center rounded-lg border ${iconTone}`}
-        >
-          <Icon size={19} />
-        </div>
+        <ProductionLineIcon
+          productionTypeId={type.id}
+          size="lg"
+          className="transition-transform duration-200 group-hover:scale-105"
+        />
         <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
           Lini produksi
         </span>

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, RotateCcw } from "lucide-react";
+import ExportActionBar from "@/components/operations/ExportActionBar";
 import ReportDetail from "@/components/reports/ReportDetail";
 import ReportStatusBadge from "@/components/reports/ReportStatusBadge";
 import { useOperations } from "@/components/operations/OperationsProvider";
@@ -94,6 +95,17 @@ export default function ReportsIndex({ history = false }: { history?: boolean })
           history
             ? "Telusuri dan tinjau arsip laporan operasional dari seluruh divisi."
             : "Daftar lengkap laporan lintas divisi termasuk draft, antrean tinjauan, dan laporan disetujui."
+        }
+        actions={
+          <ExportActionBar
+            module="all-reports"
+            filters={{
+              date,
+              division,
+              status,
+              search,
+            }}
+          />
         }
       />
 

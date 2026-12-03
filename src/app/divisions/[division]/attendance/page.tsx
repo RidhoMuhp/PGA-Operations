@@ -7,6 +7,7 @@ import { ArrowRight, Clock3, Pencil, Trash2 } from "lucide-react";
 import AttendanceRecordDialog from "@/components/operations/AttendanceRecordDialog";
 import AttendanceBarcodeScanner from "@/components/operations/AttendanceBarcodeScanner";
 import DivisionAttendanceForm from "@/components/operations/DivisionAttendanceForm";
+import ExportActionBar from "@/components/operations/ExportActionBar";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import {
   Alert,
@@ -126,6 +127,16 @@ export default function DivisionAttendancePage() {
         description="Catat kehadiran melalui form manual atau scan barcode, lalu tinjau riwayat harian."
         backHref={`/divisions/${division.id}`}
         backLabel="Kembali ke workspace"
+        actions={
+          <ExportActionBar
+            module="attendance"
+            filters={{
+              date: workDate,
+              division: division.id,
+              search,
+            }}
+          />
+        }
       />
 
       {division.id === "warehouse" && attendanceTerminal && (

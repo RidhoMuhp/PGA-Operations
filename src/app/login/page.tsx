@@ -1,4 +1,5 @@
-import { PackageOpen, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, PackageOpen, ShieldCheck } from "lucide-react";
 import LoginForm from "@/components/auth/LoginForm";
 import { Alert } from "@/components/ui/Alert";
 
@@ -27,7 +28,7 @@ export default async function LoginPage({
         </div>
 
         <p className="mb-5 text-sm text-slate-600">
-          Masukkan kata sandi internal untuk mengakses sistem manajemen operasional.
+          Masukkan kata sandi anda.
         </p>
 
         {params.setup === "required" && (
@@ -38,9 +39,18 @@ export default async function LoginPage({
 
         <LoginForm nextPath={params.next} />
 
-        <div className="mt-6 flex items-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500">
-          <ShieldCheck size={15} className="shrink-0 text-slate-400" aria-hidden="true" />
-          <span>Khusus personel internal PT Pancaran Gemilang Abadi.</span>
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500">
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck size={15} className="shrink-0 text-slate-400" aria-hidden="true" />
+            <span>Khusus personel internal PGA</span>
+          </span>
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center gap-1 font-medium text-brand-700 hover:text-brand-800 hover:underline"
+          >
+            <ArrowLeft size={13} aria-hidden="true" />
+            Dashboard Umum
+          </Link>
         </div>
       </section>
     </main>

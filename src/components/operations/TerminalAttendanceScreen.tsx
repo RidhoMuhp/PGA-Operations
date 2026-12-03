@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Clock3, Download, Pencil, Trash2, Users } from "lucide-react";
+import { Clock3, Pencil, Trash2, Users } from "lucide-react";
 import AttendanceBarcodeScanner from "@/components/operations/AttendanceBarcodeScanner";
 import AttendanceRecordDialog from "@/components/operations/AttendanceRecordDialog";
+import ExportActionBar from "@/components/operations/ExportActionBar";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import {
   formatWorkDuration,
@@ -15,7 +16,6 @@ import {
 import {
   Alert,
   Badge,
-  Button,
   Card,
   CardContent,
   controlBaseClass,
@@ -55,10 +55,6 @@ function formatDateTime(value: Date) {
     minute: "2-digit",
     second: "2-digit",
   }).format(value);
-}
-
-function csvCell(value: string) {
-  return `"${value.replaceAll('"', '""')}"`;
 }
 
 function getAttendanceRoleLabel(role?: AttendanceRole) {
@@ -188,80 +184,6 @@ export default function TerminalAttendanceScreen({
     } finally {
       setDeletingRecordId("");
     }
-  };
-
-  const exportDailySummary = () => {
-    const header = ["Tanggal", "Terminal", "Divisi / Tipe Produksi"];
-    if (categorizedAttendance) {
-      header.push("Kategori Absensi");
-    }
-    if (isProductionTerminal) {
-      header.push(
-        "ID Pegawai",
-        "Nama Pegawai",
-        "Jam Masuk",
-        "Jam Pulang",
-        "Durasi Kerja",
-        "Status Kehadiran",
-        "Kelengkapan",
-        "Sumber",
-      );
-    } else {
-      header.push("ID Pegawai", "Nama Pegawai", "Waktu Scan", "Sumber");
-    }
-
-    const rows = [
-      header,
-      ...data.attendance
-        .filter(
-          (record) =>
-            record.terminalId === terminal.id && record.workDate === summaryDate,
-        )
-        .sort((a, b) =>
-          getAttendanceCheckInAt(a).localeCompare(getAttendanceCheckInAt(b)),
-        )
-        .map((record) => {
-          const employee = data.employees.find(
-            (item) => item.id === record.employeeId,
-          );
-          const row = [record.workDate, terminal.id, terminalTitle];
-          if (categorizedAttendance) {
-            row.push(getAttendanceRoleLabel(record.attendanceRole));
-          }
-          if (isProductionTerminal) {
-            const durationMinutes = getAttendanceDurationMinutes(record);
-            const completion = getProductionAttendanceCompletionStatus(record);
-            row.push(
-              employee?.id ?? record.employeeId,
-              employee?.name ?? "Pegawai",
-              formatTime(getAttendanceCheckInAt(record)),
-              record.checkOutAt ? formatTime(record.checkOutAt) : "—",
-              formatWorkDuration(durationMinutes),
-              getAttendancePresenceLabel(record),
-              completion === "complete" ? "Lengkap" : "Belum Lengkap",
-              record.method === "manual" ? "Form manual" : "Barcode",
-            );
-          } else {
-            row.push(
-              employee?.id ?? record.employeeId,
-              employee?.name ?? "Pegawai",
-              formatTime(record.scannedAt),
-              record.method === "manual" ? "Form manual" : "Barcode",
-            );
-          }
-          return row;
-        }),
-    ];
-    const csv = `\uFEFF${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}`;
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${terminal.id}-${summaryDate}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => window.URL.revokeObjectURL(url), 0);
   };
 
   const latestEmployee = latestSuccessfulScan
@@ -463,14 +385,15 @@ export default function TerminalAttendanceScreen({
               aria-label="Cari pegawai di ringkasan absensi"
               className="w-full sm:w-56"
             />
-            <Button
-              variant="secondary"
-              size="md"
-              onClick={exportDailySummary}
-              disabled={!ready || !dateRecords.length}
-            >
-              <Download size={15} /> Ekspor CSV
-            </Button>
+            <ExportActionBar
+              module="attendance"
+              filters={{
+                date: summaryDate,
+                division: terminal.divisionId,
+                productionType: terminal.productionTypeId ?? undefined,
+                search,
+              }}
+            />
           </div>
         </div>
 

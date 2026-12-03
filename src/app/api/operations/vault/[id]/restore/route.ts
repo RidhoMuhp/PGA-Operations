@@ -1,4 +1,5 @@
 import type { QueryResultRow } from "pg";
+import { REVIEW_ARCHIVE_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import {
   mapLegacyWasteReportRow,
@@ -29,7 +30,9 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const unavailable = getOperationsApiUnavailableResponse(request);
+  const unavailable = getOperationsApiUnavailableResponse(request, {
+    allowedRoles: REVIEW_ARCHIVE_ROLES,
+  });
   if (unavailable) return unavailable;
 
   const { id } = await params;

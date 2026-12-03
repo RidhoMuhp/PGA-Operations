@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
   AlertCircle,
@@ -9,17 +9,20 @@ import {
   Clock3,
   Eye,
   FileText,
-  Package,
-  Scale,
+  Lock,
+  LogIn,
   Users,
 } from "lucide-react";
 import Link from "next/link";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import DashboardAttendanceOverview from "@/components/operations/DashboardAttendanceOverview";
 import DivisionCard from "@/components/operations/DivisionCard";
+import ProductionLineIcon from "@/components/operations/ProductionLineIcon";
 import ReportDetail from "@/components/reports/ReportDetail";
 import ReportStatusBadge from "@/components/reports/ReportStatusBadge";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import {
+  Alert,
   Card,
   CardContent,
   CardHeader,
@@ -28,6 +31,10 @@ import {
   TableEmptyRow,
   TableLoadingRow,
 } from "@/components/ui";
+import {
+  canRoleAccessPath,
+  OPERATIONAL_ROLES,
+} from "@/lib/authRoles";
 import {
   divisions,
   getLocalDateString,
@@ -62,8 +69,31 @@ function formatQuantity(value: number) {
   }).format(value);
 }
 
+function ForbiddenNotice() {
+  const searchParams = useSearchParams();
+  if (searchParams.get("forbidden") !== "1") return null;
+
+  return (
+    <Alert tone="warning" title="Akses dibatasi">
+      Level akun Anda saat ini tidak memiliki izin untuk membuka halaman tersebut.
+    </Alert>
+  );
+}
+
 export default function DashboardPage() {
   const router = useRouter();
+  const { authenticated, role } = useAuthSession();
+  const activeRole = authenticated ? role : null;
+  const canAccessApprovals = canRoleAccessPath(activeRole, "/approvals");
+  const canAccessProduction = canRoleAccessPath(
+    activeRole,
+    "/divisions/production",
+  );
+  const canAccessReports = canRoleAccessPath(activeRole, "/reports");
+  const canEditReports = Boolean(
+    activeRole && OPERATIONAL_ROLES.includes(activeRole),
+  );
+  const canDeleteReports = Boolean(activeRole);
   const { data, ready, deleteReport, deleteWasteReport } = useOperations();
   const [selectedReport, setSelectedReport] = useState<OperationsReport | null>(null);
   const today = getLocalDateString();
@@ -109,8 +139,6 @@ export default function DashboardPage() {
       name: "Produksi Sagu",
       value: sumNullable(saguOutput.map((item) => item.dus)),
       unit: "dus",
-      icon: Scale,
-      style: "bg-amber-50 text-amber-700 border-amber-100",
       href: "/divisions/production/sagu",
       detail: saguOutput.length
         ? `${formatQuantity(sumNullable(saguOutput.map((item) => (item.dus === null ? 0 : item.dus))))} dus hasil produksi tercatat`
@@ -121,8 +149,6 @@ export default function DashboardPage() {
       name: "Produksi Tapioka",
       value: sumNullable(tapiocaOutput.map((item) => item.sacks)),
       unit: "karung",
-      icon: Package,
-      style: "bg-blue-50 text-blue-700 border-blue-100",
       href: "/divisions/production/tapioka-1kg",
       detail: tapiocaOutput.length
         ? `${tapiocaOutput.filter((item) => item.sacks !== null).length} varian kemasan tercatat`
@@ -133,8 +159,6 @@ export default function DashboardPage() {
       name: "Produksi Maizena",
       value: sumNullable(maizenaOutput.map((item) => item.kilograms)),
       unit: "kg",
-      icon: Scale,
-      style: "bg-brand-50 text-brand-700 border-brand-100",
       href: "/divisions/production/maizena-rk",
       detail: maizenaOutput.length
         ? `${formatQuantity(sumNullable(maizenaOutput.map((item) => item.dus)))} dus tercatat`
@@ -208,29 +232,63 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      <Suspense fallback={null}>
+        <ForbiddenNotice />
+      </Suspense>
+
       <PageHeader
         eyebrow="Ringkasan Operasional"
         title="Pusat Pemantauan Harian"
         description="Pantau capaian produksi hari ini, kehadiran tim, antrean approval, dan akses cepat workspace setiap divisi."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/approvals"
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50"
-            >
-              Antrean Approval
-              {ready && pendingReports.length > 0 && (
-                <span className="tabular rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">
-                  {pendingReports.length}
-                </span>
-              )}
-            </Link>
-            <Link
-              href="/divisions/production"
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700"
-            >
-              Workspace Produksi <ArrowUpRight size={14} />
-            </Link>
+            {canAccessApprovals ? (
+              <Link
+                href="/approvals"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50"
+              >
+                Antrean Approval
+                {ready && pendingReports.length > 0 && (
+                  <span className="tabular rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                    {pendingReports.length}
+                  </span>
+                )}
+              </Link>
+            ) : (
+              <span
+                aria-disabled="true"
+                title="Fitur Antrean Approval terkunci untuk level akses Anda"
+                className="inline-flex min-h-9 cursor-not-allowed select-none items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-medium text-slate-400 line-through decoration-slate-400 transition-colors hover:bg-slate-100"
+              >
+                <Lock size={12} aria-hidden="true" />
+                Antrean Approval
+              </span>
+            )}
+            {canAccessProduction ? (
+              <Link
+                href="/divisions/production"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700"
+              >
+                Workspace Produksi <ArrowUpRight size={14} />
+              </Link>
+            ) : (
+              <span
+                aria-disabled="true"
+                title="Fitur Workspace Produksi terkunci untuk level akses Anda"
+                className="inline-flex min-h-9 cursor-not-allowed select-none items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-medium text-slate-400 line-through decoration-slate-400 transition-colors hover:bg-slate-100"
+              >
+                <Lock size={12} aria-hidden="true" />
+                Workspace Produksi
+              </span>
+            )}
+            {!authenticated && (
+              <Link
+                href="/login"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700"
+              >
+                <LogIn size={14} /> Masuk untuk Kelola
+              </Link>
+            )}
           </div>
         }
       />
@@ -251,15 +309,15 @@ export default function DashboardPage() {
             note="Tidak termasuk draft"
             icon={<FileText size={18} />}
             tone="info"
-            href="/reports"
+            href={canAccessReports ? "/reports" : undefined}
           />
           <StatCard
             label="Menunggu approval"
             value={ready ? pendingReports.length : "—"}
-            note="Buka antrean peninjauan"
+            note={canAccessApprovals ? "Buka antrean peninjauan" : "Ringkasan status approval"}
             icon={<Clock3 size={18} />}
             tone="warning"
-            href="/approvals"
+            href={canAccessApprovals ? "/approvals" : undefined}
           />
           <StatCard
             label="Perlu revisi"
@@ -267,7 +325,7 @@ export default function DashboardPage() {
             note="Menunggu perbaikan pelapor"
             icon={<AlertCircle size={18} />}
             tone="brand"
-            href="/approvals"
+            href={canAccessApprovals ? "/approvals" : undefined}
           />
         </div>
       </section>
@@ -278,24 +336,37 @@ export default function DashboardPage() {
           title="Total Produksi Hari Ini"
           description="Akumulasi hasil laporan produksi hari ini yang telah disubmit atau masuk tahap approval."
           action={
-            <Link
-              href="/divisions/production"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:text-brand-800 hover:underline"
-            >
-              Buka Produksi <ArrowUpRight size={14} />
-            </Link>
+            canAccessProduction ? (
+              <Link
+                href="/divisions/production"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:text-brand-800 hover:underline"
+              >
+                Buka Produksi <ArrowUpRight size={14} />
+              </Link>
+            ) : (
+              <span
+                aria-disabled="true"
+                title="Terkunci untuk level akses Anda"
+                className="inline-flex cursor-not-allowed select-none items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-slate-400 line-through decoration-slate-400 transition-colors hover:bg-slate-100"
+              >
+                <Lock size={12} aria-hidden="true" />
+                Buka Produksi
+              </span>
+            )
           }
         />
         <div className="grid divide-y divide-slate-100 md:grid-cols-3 md:divide-x md:divide-y-0">
-          {productionSummary.map(({ id, name, value, unit, icon: Icon, style, href, detail }) => (
-            <Link
-              key={id}
-              href={href}
-              className="group block p-5 transition-colors hover:bg-slate-50/70"
-            >
+          {productionSummary.map(({ id, name, value, unit, href, detail }) => {
+            const inner = (
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 group-hover:text-brand-700">
+                  <p
+                    className={`text-xs font-semibold uppercase tracking-wide ${
+                      canAccessProduction
+                        ? "text-slate-500 group-hover:text-brand-700"
+                        : "text-slate-400"
+                    }`}
+                  >
                     {name}
                   </p>
                   <p className="tabular mt-2 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
@@ -310,14 +381,35 @@ export default function DashboardPage() {
                     {ready ? detail : "Memuat data..."}
                   </p>
                 </div>
-                <span
-                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg border ${style}`}
-                >
-                  <Icon size={18} />
-                </span>
+                <ProductionLineIcon
+                  productionTypeId={id}
+                  size="lg"
+                  className={
+                    canAccessProduction
+                      ? "transition-transform duration-200 group-hover:scale-105"
+                      : "opacity-85"
+                  }
+                />
               </div>
-            </Link>
-          ))}
+            );
+
+            return canAccessProduction ? (
+              <Link
+                key={id}
+                href={href}
+                className="group block p-5 transition-colors hover:bg-slate-50/70"
+              >
+                {inner}
+              </Link>
+            ) : (
+              <div
+                key={id}
+                className="block p-5 transition-colors hover:bg-slate-100/70"
+              >
+                {inner}
+              </div>
+            );
+          })}
         </div>
       </Card>
 
@@ -336,6 +428,7 @@ export default function DashboardPage() {
             <DivisionCard
               key={division.id}
               division={division}
+              locked={!canRoleAccessPath(activeRole, division.href)}
               metrics={
                 !ready
                   ? {
@@ -361,12 +454,23 @@ export default function DashboardPage() {
             title="Laporan Terbaru"
             description="Laporan operasional terkini dari seluruh divisi"
             action={
-              <Link
-                href="/reports"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:text-brand-800 hover:underline"
-              >
-                Semua laporan <ArrowUpRight size={14} />
-              </Link>
+              canAccessReports ? (
+                <Link
+                  href="/reports"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:text-brand-800 hover:underline"
+                >
+                  Semua laporan <ArrowUpRight size={14} />
+                </Link>
+              ) : (
+                <span
+                  aria-disabled="true"
+                  title="Terkunci untuk level akses Anda"
+                  className="inline-flex cursor-not-allowed select-none items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-slate-400 line-through decoration-slate-400 transition-colors hover:bg-slate-100"
+                >
+                  <Lock size={12} aria-hidden="true" />
+                  Semua laporan
+                </span>
+              )
             }
           />
           <div className="overflow-x-auto">
@@ -535,6 +639,7 @@ export default function DashboardPage() {
         report={selectedReport}
         onClose={() => setSelectedReport(null)}
         onEdit={
+          canEditReports &&
           selectedReport &&
           ["draft", "revision_requested"].includes(selectedReport.status) &&
           (selectedReport.productionTypeId !== undefined ||
@@ -558,6 +663,7 @@ export default function DashboardPage() {
             : undefined
         }
         onDelete={
+          canDeleteReports &&
           selectedReport &&
           ["draft", "revision_requested"].includes(selectedReport.status)
             ? async () => {

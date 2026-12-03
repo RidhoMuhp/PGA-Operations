@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Eye, FilePlus2, RotateCcw } from "lucide-react";
+import ExportActionBar from "@/components/operations/ExportActionBar";
 import ReportDetail from "@/components/reports/ReportDetail";
 import ReportStatusBadge from "@/components/reports/ReportStatusBadge";
 import ProductionReportForm from "@/components/operations/ProductionReportForm";
 import { useOperations } from "@/components/operations/OperationsProvider";
+import { resolveExportModuleFromProductionType } from "@/lib/export/export-config";
 import {
   Button,
   buttonClasses,
@@ -126,12 +128,23 @@ export default function ProductionReportList({ type }: { type: ProductionType })
             : "Riwayat laporan harian khusus untuk lini produksi ini."
         }
         actions={
-          <Link
-            href={`/divisions/production/${type.id}/reports/new`}
-            className={buttonClasses({ variant: "primary", size: "md" })}
-          >
-            <FilePlus2 size={16} /> Buat Laporan Harian
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <ExportActionBar
+              module={resolveExportModuleFromProductionType(type.id)}
+              filters={{
+                date,
+                status,
+                search,
+                productionType: type.id,
+              }}
+            />
+            <Link
+              href={`/divisions/production/${type.id}/reports/new`}
+              className={buttonClasses({ variant: "primary", size: "md" })}
+            >
+              <FilePlus2 size={16} /> Buat Laporan Harian
+            </Link>
+          </div>
         }
       />
 

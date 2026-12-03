@@ -1,3 +1,4 @@
+import { OPERATIONAL_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import {
   calculateWorkDurationMinutes,
@@ -32,7 +33,9 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const unavailable = getOperationsApiUnavailableResponse(request);
+  const unavailable = getOperationsApiUnavailableResponse(request, {
+    allowedRoles: OPERATIONAL_ROLES,
+  });
   if (unavailable) return unavailable;
 
   const { id } = await params;
@@ -296,7 +299,9 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const unavailable = getOperationsApiUnavailableResponse(request);
+  const unavailable = getOperationsApiUnavailableResponse(request, {
+    allowedRoles: OPERATIONAL_ROLES,
+  });
   if (unavailable) return unavailable;
 
   const { id } = await params;

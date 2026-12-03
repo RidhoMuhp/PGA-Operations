@@ -1,14 +1,30 @@
 import "server-only";
 
-import { getOperationsAuthenticationRequiredResponse } from "@/lib/operationsAuth";
+import type { AuthRole } from "@/lib/authRoles";
+import {
+  getOperationsAuthenticationRequiredResponse,
+  isOperationsAuthEnforced,
+} from "@/lib/operationsAuth";
+
+export interface OperationsApiAccessOptions {
+  allowedRoles?: readonly AuthRole[];
+  allowPublicRead?: boolean;
+}
 
 export function getOperationsApiUnavailableResponse(
   request: Request,
+  options?: OperationsApiAccessOptions,
 ): Response | null {
-  if (process.env.NODE_ENV === "production") {
-    const authenticationError =
-      getOperationsAuthenticationRequiredResponse(request);
-    if (authenticationError) return authenticationError;
+  if (isOperationsAuthEnforced()) {
+    const isPublicRead =
+      options?.allowPublicRead === true && request.method === "GET";
+    if (!isPublicRead) {
+      const authenticationError = getOperationsAuthenticationRequiredResponse(
+        request,
+        options?.allowedRoles,
+      );
+      if (authenticationError) return authenticationError;
+    }
   }
 
   const isLocalDevelopment = process.env.NODE_ENV !== "production";

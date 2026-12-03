@@ -3,8 +3,10 @@
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Eye, Plus, RotateCcw } from "lucide-react";
+import ExportActionBar from "@/components/operations/ExportActionBar";
 import ReportStatusBadge from "@/components/reports/ReportStatusBadge";
 import ReportDetail from "@/components/reports/ReportDetail";
+import { resolveExportModuleFromSlug } from "@/lib/export/export-config";
 import ProductionHandoverForm from "@/components/forms/ProductionHandoverForm";
 import type { ProductionHandoverFormData } from "@/components/forms/ProductionHandoverForm";
 import KanjiReworkHandoverForm from "@/components/forms/KanjiReworkHandoverForm";
@@ -563,22 +565,34 @@ export default function ReportCategoryPage() {
         backHref={division?.href}
         backLabel={division ? `Kembali ke ${division.name}` : undefined}
         actions={
-          hasExistingForm ? (
-            <Button
-              variant="primary"
-              size="md"
-              onClick={() => {
-                setEditing(null);
-                setFormOpen(true);
+          <div className="flex flex-wrap items-center gap-2">
+            <ExportActionBar
+              module={resolveExportModuleFromSlug(slug)}
+              filters={{
+                date,
+                status,
+                search,
+                itemType,
+                slug,
               }}
-            >
-              <Plus size={16} /> Tambah Laporan
-            </Button>
-          ) : (
-            <span className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-500">
-              Form khusus belum tersedia
-            </span>
-          )
+            />
+            {hasExistingForm ? (
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() => {
+                  setEditing(null);
+                  setFormOpen(true);
+                }}
+              >
+                <Plus size={16} /> Tambah Laporan
+              </Button>
+            ) : (
+              <span className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-500">
+                Form khusus belum tersedia
+              </span>
+            )}
+          </div>
         }
       />
 

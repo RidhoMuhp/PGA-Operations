@@ -1,3 +1,4 @@
+import { OPERATIONAL_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import { parseWasteMaterialSubmission } from "@/lib/operationsValidation";
 import { getEmployeeName, getWasteReport } from "@/lib/wasteReports";
@@ -6,7 +7,9 @@ import { query } from "@/lib/postgres/db";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const unavailable = getOperationsApiUnavailableResponse(request);
+  const unavailable = getOperationsApiUnavailableResponse(request, {
+    allowedRoles: OPERATIONAL_ROLES,
+  });
   if (unavailable) return unavailable;
 
   let body: unknown;

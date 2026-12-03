@@ -1,0 +1,299 @@
+import ExcelJS from "exceljs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildCsvBuffer } from "@/lib/export/csv-export";
+import {
+  EXPORT_COMPANY_NAME,
+  EXPORT_MODULE_IDS,
+  type ExportWorkbookPayload,
+} from "@/lib/export/export-config";
+import { buildExcelBuffer } from "@/lib/export/excel-export";
+import {
+  escapeCsvCell,
+  parseExportQueryParams,
+} from "@/lib/export/export-utils";
+import {
+  createOperationsSessionToken,
+  operationsSessionCookie,
+} from "@/lib/operationsAuth";
+
+const mockQuery = vi.fn();
+const mockListWasteReports = vi.fn();
+
+vi.mock("@/lib/postgres/db", () => ({
+  query: (...args: unknown[]) => mockQuery(...args),
+}));
+
+vi.mock("@/lib/wasteReports", () => ({
+  listWasteReports: (...args: unknown[]) => mockListWasteReports(...args),
+}));
+
+const VALID_SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef";
+
+describe("Centralized Export Engine (CSV & ExcelJS)", () => {
+  it("generates UTF-8 BOM CSV with proper RFC 4180 escaping, Indonesian characters, and formula neutralization", () => {
+    const csvBuf = buildCsvBuffer({
+      name: "Test CSV",
+      columns: [
+        { key: "name", header: "Nama Pegawai" },
+        { key: "notes", header: "Catatan" },
+        { key: "qty", header: "Jumlah", type: "number" },
+        { key: "formula", header: "Input Formula" },
+      ],
+      rows: [
+        {
+          name: 'Siti "Rahma", S.T.',
+          notes: "Pulang tengah hari\nIzin keluarga — selesai",
+          qty: 125.5,
+          formula: "=SUM(A1:A5)",
+        },
+        {
+          name: "Budi Santoso",
+          notes: "Normal",
+          qty: -10,
+          formula: "+cmd|' /C calc'!A0",
+        },
+      ],
+    });
+
+    const text = csvBuf.toString("utf8");
+    expect(text.startsWith("\uFEFF")).toBe(true);
+    expect(text).toContain('"Siti ""Rahma"", S.T."');
+    expect(text).toContain('"Pulang tengah hari\nIzin keluarga — selesai"');
+    expect(text).toContain("125.5");
+    expect(text).toContain("-10");
+    expect(text).toContain("'=SUM(A1:A5)");
+    expect(text).toContain("'+cmd|' /C calc'!A0");
+    expect(escapeCsvCell(null)).toBe("");
+    expect(escapeCsvCell(true)).toBe("Ya");
+  });
+
+  it("generates professionally formatted multi-worksheet Excel (.xlsx) with frozen header, company info, and empty-state support", async () => {
+    const payload: ExportWorkbookPayload = {
+      title: "Laporan Produksi Harian Sagu",
+      moduleName: "Produksi Sagu",
+      periodLabel: "01 Des 2026 s.d. 02 Des 2026",
+      filterSummary: "Status: Disetujui",
+      exportedAt: new Date("2026-12-02T01:30:00.000Z"),
+      exportedByLabel: "Owner / Manajer",
+      sheets: [
+        {
+          name: "Ringkasan Sagu",
+          columns: [
+            { key: "reportNumber", header: "No. Laporan" },
+            { key: "dus", header: "Total Dus", type: "integer" },
+            { key: "kg", header: "Bahan Baku (Kg)", type: "decimal" },
+          ],
+          rows: [
+            { reportNumber: "PRD-20261201-0001", dus: 150, kg: 375.5 },
+          ],
+        },
+        {
+          name: "Sheet Kosong",
+          columns: [
+            { key: "a", header: "Kolom A" },
+            { key: "b", header: "Kolom B" },
+          ],
+          rows: [],
+        },
+      ],
+    };
+
+    const buffer = await buildExcelBuffer(payload);
+    expect(buffer.byteLength).toBeGreaterThan(2000);
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer as unknown as ArrayBuffer);
+    expect(wb.worksheets).toHaveLength(2);
+
+    const summarySheet = wb.getWorksheet("Ringkasan Sagu")!;
+    expect(summarySheet.getCell(1, 1).value).toBe(
+      EXPORT_COMPANY_NAME.toUpperCase(),
+    );
+    expect(String(summarySheet.getCell(2, 1).value)).toContain(
+      "Laporan Produksi Harian Sagu",
+    );
+    expect(String(summarySheet.getCell(3, 1).value)).toContain(
+      "01 Des 2026 s.d. 02 Des 2026",
+    );
+    expect(summarySheet.views[0]?.state).toBe("frozen");
+    expect((summarySheet.views[0] as { ySplit?: number })?.ySplit).toBe(6);
+    expect(summarySheet.getCell(6, 1).value).toBe("No. Laporan");
+    expect(summarySheet.getCell(7, 2).value).toBe(150);
+    expect(summarySheet.getCell(7, 2).numFmt).toBe("#,##0");
+    expect(summarySheet.getCell(7, 3).numFmt).toBe("#,##0.00");
+    expect(summarySheet.getColumn(1).width).toBeGreaterThanOrEqual(12);
+
+    const emptySheet = wb.getWorksheet("Sheet Kosong")!;
+    expect(String(emptySheet.getCell(7, 1).value)).toContain("Tidak ada data");
+  });
+
+  it("handles large datasets efficiently (2,500 rows in Excel and CSV)", async () => {
+    const rows = Array.from({ length: 2500 }, (_, i) => ({
+      id: `EMP-${String(i + 1).padStart(4, "0")}`,
+      name: `Pegawai Produksi ${i + 1}`,
+      duration: (i % 480) + 60,
+    }));
+
+    const sheet = {
+      name: "Large Attendance",
+      columns: [
+        { key: "id", header: "ID Pegawai" },
+        { key: "name", header: "Nama Pegawai" },
+        { key: "duration", header: "Durasi (Menit)", type: "integer" as const },
+      ],
+      rows,
+    };
+
+    const csv = buildCsvBuffer(sheet);
+    expect(csv.toString("utf8").split("\r\n").length).toBe(2502);
+
+    const xlsx = await buildExcelBuffer({
+      title: "Laporan Absensi Besar",
+      moduleName: "Absensi",
+      periodLabel: "Semua Tanggal",
+      filterSummary: "Semua data",
+      exportedAt: new Date("2026-12-02T02:00:00.000Z"),
+      exportedByLabel: "Developer",
+      sheets: [sheet],
+    });
+    expect(xlsx.byteLength).toBeGreaterThan(20_000);
+  });
+
+  it("validates query parameters and rejects invalid date ranges, modules, or formats", () => {
+    expect(
+      parseExportQueryParams(new URLSearchParams("module=unknown&format=xlsx"))
+        .ok,
+    ).toBe(false);
+    expect(
+      parseExportQueryParams(new URLSearchParams("module=attendance&format=pdf"))
+        .ok,
+    ).toBe(false);
+    expect(
+      parseExportQueryParams(
+        new URLSearchParams(
+          "module=attendance&format=csv&dateFrom=2026-12-10&dateTo=2026-12-01",
+        ),
+      ).ok,
+    ).toBe(false);
+    expect(
+      parseExportQueryParams(
+        new URLSearchParams(
+          "module=attendance&format=xlsx&dateFrom=2026-02-30",
+        ),
+      ).ok,
+    ).toBe(false);
+
+    const valid = parseExportQueryParams(
+      new URLSearchParams(
+        "module=all-reports&format=xlsx&dateFrom=2026-11-01&dateTo=2026-12-01&status=approved&division=production",
+      ),
+    );
+    expect(valid.ok).toBe(true);
+    if (valid.ok) {
+      expect(valid.params.dateFrom).toBe("2026-11-01");
+      expect(valid.params.dateTo).toBe("2026-12-01");
+      expect(valid.params.status).toBe("approved");
+      expect(valid.params.division).toBe("production");
+    }
+  });
+});
+
+describe("GET /api/operations/export RBAC & multi-module endpoint", () => {
+  const originalEnv = { ...process.env };
+
+  beforeEach(() => {
+    mockQuery.mockReset();
+    mockListWasteReports.mockReset();
+
+    process.env.OPERATIONS_PASSWORD_DEV = "dev-password-2026";
+    process.env.OPERATIONS_PASSWORD_MANAGER = "mgr-password-2026";
+    process.env.OPERATIONS_PASSWORD_ADMIN = "adm-password-2026";
+    process.env.OPERATIONS_PASSWORD_SPV = "spv-password-2026";
+    process.env.OPERATIONS_AUTH_SECRET = VALID_SECRET;
+  });
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  async function callExport(queryString: string, cookieToken?: string) {
+    const { GET } = await import("@/app/api/operations/export/route");
+    return GET(
+      new Request(`http://localhost/api/operations/export?${queryString}`, {
+        headers: cookieToken
+          ? { cookie: `${operationsSessionCookie}=${cookieToken}` }
+          : undefined,
+      }),
+    );
+  }
+
+  it("enforces strict RBAC (401 unauthenticated, 403 unauthorized role, 200 authorized role)", async () => {
+    // Public / unauthenticated -> 401
+    const unauth = await callExport("module=attendance&format=csv");
+    expect(unauth.status).toBe(401);
+
+    const spvToken = createOperationsSessionToken("production_spv")!;
+    const adminToken = createOperationsSessionToken("admin_staff")!;
+    const mgrToken = createOperationsSessionToken("manager")!;
+
+    // SPV cannot export Approvals (403)
+    const spvApprovals = await callExport(
+      "module=approvals&format=xlsx",
+      spvToken,
+    );
+    expect(spvApprovals.status).toBe(403);
+
+    // Admin Staff cannot export Production operational category directly (403)
+    const adminSagu = await callExport(
+      "module=production-sagu&format=xlsx",
+      adminToken,
+    );
+    expect(adminSagu.status).toBe(403);
+
+    // Admin Staff CAN export Approvals & Attendance (200)
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+    mockListWasteReports.mockResolvedValueOnce({ reports: [] });
+    const adminApprovals = await callExport(
+      "module=approvals&format=csv",
+      adminToken,
+    );
+    expect(adminApprovals.status).toBe(200);
+    expect(adminApprovals.headers.get("content-type")).toContain("text/csv");
+
+    // Manager CAN export any module (200)
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+    const mgrSagu = await callExport(
+      "module=production-sagu&format=xlsx&dateFrom=2026-12-01&dateTo=2026-12-02",
+      mgrToken,
+    );
+    expect(mgrSagu.status).toBe(200);
+    expect(mgrSagu.headers.get("content-type")).toContain("spreadsheetml.sheet");
+    expect(mgrSagu.headers.get("content-disposition")).toContain(
+      "pga-produksi-sagu_2026-12-01_sd_2026-12-02.xlsx",
+    );
+  });
+
+  it("supports all registered export modules cleanly in both xlsx and csv formats", async () => {
+    const devToken = createOperationsSessionToken("developer")!;
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+
+    for (const moduleId of EXPORT_MODULE_IDS) {
+      mockQuery.mockResolvedValue({ rows: [] });
+      mockListWasteReports.mockResolvedValue({ reports: [] });
+
+      const xlsxRes = await callExport(
+        `module=${moduleId}&format=xlsx`,
+        devToken,
+      );
+      expect(xlsxRes.status).toBe(200);
+
+      const csvRes = await callExport(
+        `module=${moduleId}&format=csv`,
+        devToken,
+      );
+      expect(csvRes.status).toBe(200);
+    }
+
+    infoSpy.mockRestore();
+  });
+});

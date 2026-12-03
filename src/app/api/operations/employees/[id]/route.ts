@@ -1,3 +1,4 @@
+import { MASTER_DATA_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import { mapEmployeeRow } from "@/lib/operationsMappers";
 import { isPostgresErrorCode, query } from "@/lib/postgres/db";
@@ -10,7 +11,9 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const unavailable = getOperationsApiUnavailableResponse(request);
+  const unavailable = getOperationsApiUnavailableResponse(request, {
+    allowedRoles: MASTER_DATA_ROLES,
+  });
   if (unavailable) return unavailable;
 
   const { id } = await params;
@@ -58,7 +61,9 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const unavailable = getOperationsApiUnavailableResponse(request);
+  const unavailable = getOperationsApiUnavailableResponse(request, {
+    allowedRoles: MASTER_DATA_ROLES,
+  });
   if (unavailable) return unavailable;
 
   const { id } = await params;

@@ -1,3 +1,8 @@
+import {
+  ALL_STAFF_ROLES,
+  OPERATIONAL_ROLES,
+  REVIEW_ARCHIVE_ROLES,
+} from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import { mapOperationsReportRow, reportPayload } from "@/lib/operationsMappers";
 import { getDatabasePool, isPostgresErrorCode, query } from "@/lib/postgres/db";
@@ -229,7 +234,9 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const unavailable = getOperationsApiUnavailableResponse(request);
+  const unavailable = getOperationsApiUnavailableResponse(request, {
+    allowedRoles: ALL_STAFF_ROLES,
+  });
   if (unavailable) return unavailable;
 
   const { id } = await params;
@@ -244,8 +251,16 @@ export async function PATCH(
     return Response.json({ error: "Data perubahan laporan tidak valid." }, { status: 400 });
   }
   if (body.action === undefined) {
+    const editGuard = getOperationsApiUnavailableResponse(request, {
+      allowedRoles: OPERATIONAL_ROLES,
+    });
+    if (editGuard) return editGuard;
     return await updateOperationsReport(id, body);
   }
+  const reviewGuard = getOperationsApiUnavailableResponse(request, {
+    allowedRoles: REVIEW_ARCHIVE_ROLES,
+  });
+  if (reviewGuard) return reviewGuard;
   if (typeof body.action !== "string" || !validActions.includes(body.action as ReportStatusAction)) {
     return Response.json({ error: "Aksi approval tidak valid." }, { status: 400 });
   }
@@ -322,7 +337,9 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const unavailable = getOperationsApiUnavailableResponse(request);
+  const unavailable = getOperationsApiUnavailableResponse(request, {
+    allowedRoles: ALL_STAFF_ROLES,
+  });
   if (unavailable) return unavailable;
 
   const { id } = await params;

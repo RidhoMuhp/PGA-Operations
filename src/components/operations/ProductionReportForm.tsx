@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FilePlus2, Plus, Trash2, Users } from "lucide-react";
+import { Plus, Trash2, Users } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import {
   Alert,
@@ -18,6 +18,7 @@ import {
   ProductionType,
 } from "@/data/mockOperations";
 import AttendanceNameInput from "@/components/operations/AttendanceNameInput";
+import ProductionLineIcon from "@/components/operations/ProductionLineIcon";
 import type { OperationsReport } from "@/types/operations";
 import {
   maizenaProductTypes,
@@ -1148,9 +1149,7 @@ export default function ProductionReportForm({
         className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs"
       >
         <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-brand-100 bg-brand-50 text-brand-700">
-            <FilePlus2 size={18} />
-          </span>
+          <ProductionLineIcon productionTypeId={type.id} size="md" />
           <div>
             <h3 className="text-[15px] font-semibold text-slate-900">
               {initialReport ? "Edit Informasi Laporan" : "Informasi Laporan"}

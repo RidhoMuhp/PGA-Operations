@@ -3,10 +3,13 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Lock } from "lucide-react";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { Alert, Button, controlBaseClass, FieldLabel } from "@/components/ui";
+import { canRoleAccessPath, isAuthRole } from "@/lib/authRoles";
 
 export default function LoginForm({ nextPath }: { nextPath?: string }) {
   const router = useRouter();
+  const { refreshSession } = useAuthSession();
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -36,10 +39,23 @@ export default function LoginForm({ nextPath }: { nextPath?: string }) {
         return;
       }
 
+      const matchedRole =
+        typeof payload === "object" &&
+        payload !== null &&
+        "role" in payload &&
+        isAuthRole(payload.role)
+          ? payload.role
+          : null;
+
+      await refreshSession();
+
       let destination = "/dashboard";
       if (nextPath) {
         const target = new URL(nextPath, window.location.origin);
-        if (target.origin === window.location.origin) {
+        if (
+          target.origin === window.location.origin &&
+          canRoleAccessPath(matchedRole, target.pathname)
+        ) {
           destination = `${target.pathname}${target.search}${target.hash}`;
         }
       }

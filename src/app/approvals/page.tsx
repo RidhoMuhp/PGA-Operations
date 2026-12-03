@@ -10,6 +10,7 @@ import {
   Inbox,
   RotateCcw,
 } from "lucide-react";
+import ExportActionBar from "@/components/operations/ExportActionBar";
 import ReportDetail from "@/components/reports/ReportDetail";
 import ReportStatusBadge from "@/components/reports/ReportStatusBadge";
 import { useOperations } from "@/components/operations/OperationsProvider";
@@ -162,6 +163,16 @@ export default function ApprovalsPage() {
         eyebrow="Pemeriksaan Penanggung Jawab"
         title="Approval Laporan"
         description="Tinjau detail laporan yang masuk, berikan persetujuan, minta revisi dengan catatan, atau tandai laporan diterima."
+        actions={
+          <ExportActionBar
+            module="approvals"
+            filters={{
+              division,
+              approvalTab: tab,
+              search,
+            }}
+          />
+        }
       />
 
       <div className="grid gap-3.5 sm:grid-cols-3">

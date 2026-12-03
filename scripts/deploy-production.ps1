@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Safe, manual Production deployment, preflight, status, and rollback utility for PGA Operations.
 

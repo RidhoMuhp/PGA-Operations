@@ -1,3 +1,4 @@
+import { OPERATIONAL_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import { getStaffAttendanceDivision } from "@/lib/attendance";
 import { mapAttendanceRow } from "@/lib/operationsMappers";
@@ -24,7 +25,9 @@ function isAttendanceStatus(value: unknown): value is AttendanceStatus {
 
 /** Creates one manual warehouse/cleaning attendance record for an employee and date. */
 export async function POST(request: Request) {
-  const unavailable = getOperationsApiUnavailableResponse(request);
+  const unavailable = getOperationsApiUnavailableResponse(request, {
+    allowedRoles: OPERATIONAL_ROLES,
+  });
   if (unavailable) return unavailable;
 
   let body: unknown;

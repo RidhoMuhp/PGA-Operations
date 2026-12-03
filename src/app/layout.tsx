@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { AuthSessionProvider } from "@/components/auth/AuthSessionProvider";
 import AppShell from "@/components/layout/AppShell";
 import { OperationsProvider } from "@/components/operations/OperationsProvider";
 import "./globals.css";
@@ -18,9 +19,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="id">
       <body className="min-h-screen bg-canvas text-slate-900 antialiased">
-        <OperationsProvider>
-          <AppShell>{children}</AppShell>
-        </OperationsProvider>
+        <AuthSessionProvider>
+          <OperationsProvider>
+            <AppShell>{children}</AppShell>
+          </OperationsProvider>
+        </AuthSessionProvider>
       </body>
     </html>
   );

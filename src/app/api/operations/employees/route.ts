@@ -1,3 +1,4 @@
+import { MASTER_DATA_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import { mapEmployeeRow } from "@/lib/operationsMappers";
 import { getDatabasePool, isPostgresErrorCode } from "@/lib/postgres/db";
@@ -7,7 +8,9 @@ import { isRecord } from "@/lib/operationsValidation";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const unavailable = getOperationsApiUnavailableResponse(request);
+  const unavailable = getOperationsApiUnavailableResponse(request, {
+    allowedRoles: MASTER_DATA_ROLES,
+  });
   if (unavailable) return unavailable;
 
   let body: unknown;

@@ -15,6 +15,8 @@ import {
   FileClock,
   Files,
   LayoutDashboard,
+  Lock,
+  LogIn,
   LogOut,
   Menu,
   PackageOpen,
@@ -28,8 +30,11 @@ import {
   divisions,
   productionTypes,
 } from "@/data/mockOperations";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { Alert } from "@/components/ui/Alert";
+import { Badge } from "@/components/ui/Badge";
+import { authRoleMeta, canRoleAccessPath } from "@/lib/authRoles";
 
 type NavItem = {
   label: string;
@@ -115,6 +120,19 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const currentDate = useFormattedToday();
 
   const {
+    authEnforced,
+    configStatus,
+    authenticated,
+    role,
+    label: roleLabel,
+    shortLabel: roleShortLabel,
+    refreshSession,
+  } = useAuthSession();
+
+  const activeRole = authenticated ? role : null;
+  const activeRoleMeta = activeRole ? authRoleMeta[activeRole] : null;
+
+  const {
     data,
     ready,
     persistenceError,
@@ -171,7 +189,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     try {
       const response = await fetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) throw new Error("Sesi gagal ditutup.");
-      router.push("/login");
+      await refreshSession();
+      router.replace("/login");
+      router.refresh();
     } catch {
       window.alert("Tidak dapat keluar. Coba muat ulang halaman.");
     }
@@ -393,9 +413,44 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </p>
             <div className="space-y-0.5">
               {group.items.map(({ label, href, icon: Icon, badgeKey }) => {
-                const active = isNavActive(href);
+                const allowed = canRoleAccessPath(activeRole, href);
+                const active = allowed && isNavActive(href);
                 const badgeCount =
-                  badgeKey === "pendingApprovals" && ready ? pendingApprovalCount : 0;
+                  allowed && badgeKey === "pendingApprovals" && ready
+                    ? pendingApprovalCount
+                    : 0;
+
+                if (!allowed) {
+                  return (
+                    <div
+                      key={href}
+                      aria-disabled="true"
+                      title={
+                        authenticated
+                          ? "Fitur terkunci untuk level akses Anda"
+                          : "Login diperlukan untuk mengakses fitur ini"
+                      }
+                      className="flex min-h-10 cursor-not-allowed select-none items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-500 transition-colors hover:bg-slate-700/45 hover:text-slate-400"
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <Icon
+                          size={17}
+                          strokeWidth={1.85}
+                          className="shrink-0 opacity-55"
+                        />
+                        <span className="truncate line-through decoration-slate-400/80">
+                          {label}
+                        </span>
+                      </span>
+                      <Lock
+                        size={13}
+                        aria-hidden="true"
+                        className="shrink-0 text-slate-500"
+                      />
+                    </div>
+                  );
+                }
+
                 return (
                   <Link
                     key={href}
@@ -437,8 +492,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <ShieldCheck size={16} />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-medium text-slate-200">Akses Internal</p>
-            <p className="truncate text-[11px] text-slate-400">Sesi terproteksi</p>
+            <p className="truncate text-xs font-medium text-slate-200">
+              {authenticated && roleLabel ? roleLabel : "Dashboard Umum"}
+            </p>
+            <p className="truncate text-[11px] text-slate-400">
+              {authenticated && activeRoleMeta
+                ? `Level ${activeRoleMeta.level} · Sesi aktif`
+                : "Mode baca saja"}
+            </p>
           </div>
         </div>
       </div>
@@ -582,28 +643,57 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
             <div className="hidden h-5 w-px bg-slate-200 sm:block" aria-hidden="true" />
 
-            <div className="hidden items-center gap-2.5 sm:flex">
-              <div className="grid h-8 w-8 place-items-center rounded-full bg-navy-900 text-xs font-semibold text-white">
-                PG
+            {!authEnforced ? (
+              <div className="flex items-center gap-2">
+                <Badge
+                  tone="warning"
+                  dot
+                  className="hidden sm:inline-flex"
+                >
+                  {configStatus === "password_too_short"
+                    ? "Password env < 8 karakter"
+                    : configStatus === "duplicate_passwords"
+                      ? "Password antar level duplikat"
+                      : configStatus === "missing_secret"
+                        ? "Auth secret < 32 karakter"
+                        : "Mode Dev (Auth Nonaktif)"}
+                </Badge>
+                <Link
+                  href="/login"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                >
+                  <LogIn size={15} />
+                  <span>Login</span>
+                </Link>
               </div>
-              <div className="hidden text-left md:block">
-                <p className="text-xs font-semibold leading-tight text-slate-800">
-                  Operasional PGA
-                </p>
-                <p className="text-[11px] leading-tight text-slate-500">Akun Bersama</p>
-              </div>
-            </div>
+            ) : authenticated && activeRoleMeta ? (
+              <>
+                <div className="hidden items-center gap-2.5 sm:flex">
+                  <Badge tone={activeRoleMeta.badgeTone} dot>
+                    {roleShortLabel ?? activeRoleMeta.shortLabel}
+                  </Badge>
+                </div>
 
-            <button
-              aria-label="Keluar"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700"
-              onClick={handleLogout}
-              title="Keluar dari sistem"
-              type="button"
-            >
-              <LogOut size={15} />
-              <span className="hidden sm:inline">Keluar</span>
-            </button>
+                <button
+                  aria-label="Keluar"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                  onClick={handleLogout}
+                  title="Keluar dari sistem"
+                  type="button"
+                >
+                  <LogOut size={15} />
+                  <span className="hidden sm:inline">Keluar</span>
+                </button>
+              </>
+            ) : (
+              <Link
+                href="/login"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-700"
+              >
+                <LogIn size={15} />
+                <span>Masuk</span>
+              </Link>
+            )}
           </div>
         </header>
 

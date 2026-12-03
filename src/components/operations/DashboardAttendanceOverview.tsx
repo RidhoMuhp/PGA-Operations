@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { CalendarDays, RotateCcw, Users } from "lucide-react";
+import ExportActionBar from "@/components/operations/ExportActionBar";
 import {
   Badge,
   Card,
@@ -213,25 +214,38 @@ export default function DashboardAttendanceOverview({
           </span>
         }
         action={
-          ready && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge tone="success" dot>
-                Hadir: <span className="tabular font-semibold">{summary.presentCount}</span>
-              </Badge>
-              <Badge tone={summary.absentCount > 0 ? "danger" : "neutral"} dot>
-                Tidak Hadir:{" "}
-                <span className="tabular font-semibold">{summary.absentCount}</span>
-              </Badge>
-              {summary.incompleteProductionCount > 0 && (
-                <Badge tone="warning">
-                  Belum Pulang:{" "}
-                  <span className="tabular font-semibold">
-                    {summary.incompleteProductionCount}
-                  </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {ready && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge tone="success" dot>
+                  Hadir: <span className="tabular font-semibold">{summary.presentCount}</span>
                 </Badge>
-              )}
-            </div>
-          )
+                <Badge tone={summary.absentCount > 0 ? "danger" : "neutral"} dot>
+                  Tidak Hadir:{" "}
+                  <span className="tabular font-semibold">{summary.absentCount}</span>
+                </Badge>
+                {summary.incompleteProductionCount > 0 && (
+                  <Badge tone="warning">
+                    Belum Pulang:{" "}
+                    <span className="tabular font-semibold">
+                      {summary.incompleteProductionCount}
+                    </span>
+                  </Badge>
+                )}
+              </div>
+            )}
+            <ExportActionBar
+              module="attendance"
+              size="xs"
+              filters={{
+                date: selectedDate,
+                division: selectedDivision,
+                productionType: selectedProductionType,
+                attendanceStatus: selectedStatus,
+                search: searchQuery,
+              }}
+            />
+          </div>
         }
       />
 
