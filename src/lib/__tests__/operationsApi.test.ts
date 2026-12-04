@@ -1,12 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OperationsReportRow } from "@/lib/postgres/database.types";
-import type { AuthRole } from "@/lib/authRoles";
+import { getReporterNameForRole, type AuthRole } from "@/lib/authRoles";
 
 const mockQuery = vi.fn();
 const mockClientQuery = vi.fn();
 const mockClientRelease = vi.fn();
 const mockListWasteReports = vi.fn();
+const mockGetWasteReport = vi.fn();
 let mockCurrentRole: AuthRole | null = "developer";
+
+vi.mock("@/lib/operationsAuth", () => ({
+  getOperationsReporterNameFromRequest: () =>
+    getReporterNameForRole(mockCurrentRole),
+}));
 
 vi.mock("@/lib/operationsApiAccess", () => ({
   getOperationsApiUnavailableResponse: (
@@ -44,6 +50,7 @@ vi.mock("@/lib/postgres/db", () => ({
 
 vi.mock("@/lib/wasteReports", () => ({
   listWasteReports: (...args: unknown[]) => mockListWasteReports(...args),
+  getWasteReport: (...args: unknown[]) => mockGetWasteReport(...args),
 }));
 
 describe("GET /api/operations row isolation", () => {
@@ -204,6 +211,88 @@ describe("DELETE /api/operations/employees/[id]", () => {
   });
 });
 
+describe("POST & PATCH /api/operations/employees position/role support", () => {
+  beforeEach(() => {
+    mockQuery.mockReset();
+    mockClientQuery.mockReset();
+    mockClientRelease.mockReset();
+    mockCurrentRole = "admin_staff";
+  });
+
+  it("registers a new employee with selected position (Teknisi)", async () => {
+    mockClientQuery
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [] }) // existing employees
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            employee_id: "EMP-001",
+            barcode: "PGA-0001",
+            full_name: "Budi Hartono",
+            role: "Teknisi",
+            is_test_record: false,
+            created_at: "2026-12-04T00:00:00.000Z",
+          },
+        ],
+      }) // INSERT
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const { POST } = await import("@/app/api/operations/employees/route");
+    const response = await POST(
+      new Request("http://localhost/api/operations/employees", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Budi Hartono", role: "Teknisi" }),
+      }),
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(201);
+    expect(body.success).toBe(true);
+    expect(body.employee.role).toBe("Teknisi");
+    expect(mockClientRelease).toHaveBeenCalledTimes(1);
+  });
+
+  it("updates employee name and position via PATCH and rejects empty role", async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          employee_id: "EMP-001",
+          barcode: "PGA-0001",
+          full_name: "Budi Hartono",
+          role: "Staff Produksi",
+          is_test_record: false,
+          created_at: "2026-12-04T00:00:00.000Z",
+        },
+      ],
+    });
+
+    const { PATCH } = await import("@/app/api/operations/employees/[id]/route");
+    const okResponse = await PATCH(
+      new Request("http://localhost/api/operations/employees/EMP-001", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Budi Hartono", role: "Staff Produksi" }),
+      }),
+      { params: Promise.resolve({ id: "EMP-001" }) },
+    );
+    const okBody = await okResponse.json();
+    expect(okResponse.status).toBe(200);
+    expect(okBody.employee.role).toBe("Staff Produksi");
+
+    const badResponse = await PATCH(
+      new Request("http://localhost/api/operations/employees/EMP-001", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Budi Hartono", role: "   " }),
+      }),
+      { params: Promise.resolve({ id: "EMP-001" }) },
+    );
+    expect(badResponse.status).toBe(400);
+  });
+});
+
 describe("PATCH /api/operations/reports/[id] CRUD validation", () => {
   beforeEach(() => {
     mockQuery.mockReset();
@@ -223,5 +312,100 @@ describe("PATCH /api/operations/reports/[id] CRUD validation", () => {
 
     expect(response.status).toBe(400);
     expect(mockQuery).not.toHaveBeenCalled();
+  });
+});
+
+describe("Account-based submittedBy derivation on report creation", () => {
+  beforeEach(() => {
+    mockQuery.mockReset();
+    mockGetWasteReport.mockReset();
+  });
+
+  it("derives submittedBy from logged-in account on POST /api/operations/reports even if client sends another name", async () => {
+    mockCurrentRole = "production_spv";
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          id: "33333333-3333-4333-8333-333333333333",
+          report_number: "PRD-20261204-ABCD1234",
+          report_name: "Laporan Harian Maizena",
+          department: "Produksi",
+          division_id: "production",
+          report_type_slug: "maizena",
+          production_type_id: "maizena",
+          report_date: "2026-12-04",
+          submitted_by: "SPV / Penanggung Jawab Produksi",
+          status: "submitted",
+          created_at: "2026-12-04T05:00:00.000Z",
+          notes: null,
+          payload: {},
+        },
+      ],
+    });
+
+    const { POST } = await import("@/app/api/operations/reports/route");
+    const response = await POST(
+      new Request("http://localhost/api/operations/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reportName: "Laporan Harian Maizena",
+          department: "Produksi",
+          divisionId: "production",
+          reportTypeSlug: "maizena",
+          productionTypeId: "maizena",
+          reportDate: "2026-12-04",
+          submittedBy: "Spoofed Name",
+          status: "submitted",
+        }),
+      }),
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(201);
+    expect(body.report.submittedBy).toBe("SPV / Penanggung Jawab Produksi");
+    const sqlParams = mockQuery.mock.calls[0]?.[1] as unknown[];
+    expect(sqlParams[7]).toBe("SPV / Penanggung Jawab Produksi");
+  });
+
+  it("derives submittedBy from logged-in account on POST /api/operations/waste-reports without employee ID", async () => {
+    mockCurrentRole = "manager";
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 42 }] });
+    mockGetWasteReport.mockResolvedValueOnce({
+      report: {
+        id: "legacy-waste-42",
+        reportNumber: "OPS-20261204-0042",
+        reportName: "Laporan Harian Plastik/Kardus Bekas",
+        department: "Operasional",
+        divisionId: "operations",
+        reportTypeSlug: "laporan-plastik-kardus-bekas",
+        reportDate: "2026-12-04",
+        submittedBy: "Owner / Manajer",
+        status: "submitted",
+        createdAt: "2026-12-04T05:00:00.000Z",
+        materials: [{ itemName: "Kardus bekas", quantity: 10, quantityUnit: "kg" }],
+      },
+    });
+
+    const { POST } = await import("@/app/api/operations/waste-reports/route");
+    const response = await POST(
+      new Request("http://localhost/api/operations/waste-reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reportDate: "2026-12-04",
+          department: "Operasional",
+          status: "submitted",
+          notes: "",
+          materials: [{ itemName: "Kardus bekas", quantity: 10, quantityUnit: "kg" }],
+        }),
+      }),
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(201);
+    expect(body.report.submittedBy).toBe("Owner / Manajer");
+    const sqlParams = mockQuery.mock.calls[0]?.[1] as unknown[];
+    expect(sqlParams[1]).toBe("Owner / Manajer");
   });
 });

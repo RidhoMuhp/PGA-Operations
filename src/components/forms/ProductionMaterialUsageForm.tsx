@@ -1,8 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { ShieldCheck } from "lucide-react";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
+import { getReporterNameForRole } from "@/lib/authRoles";
 import type { OperationsReport } from "@/types/operations";
 import {
   productionMaterialTypes,
@@ -141,14 +144,10 @@ export default function ProductionMaterialUsageForm({
   onCancel: () => void;
   initialReport?: OperationsReport;
 }) {
+  const { role } = useAuthSession();
   const { data } = useOperations();
   const initialDate = initialReport?.reportDate ?? getLocalDateString();
   const [reportDate, setReportDate] = useState(initialDate);
-  const [submittedBy, setSubmittedBy] = useState(() => {
-    const sameDayReport =
-      initialReport ?? findReportForDate(data.reports, initialDate);
-    return sameDayReport?.submittedBy ?? "";
-  });
   const [materials, setMaterials] = useState(() =>
     createFormValues(initialDate, data.reports, initialReport),
   );
@@ -159,6 +158,7 @@ export default function ProductionMaterialUsageForm({
     initialReport?.reportDate === reportDate
       ? initialReport
       : findReportForDate(data.reports, reportDate);
+  const submittedBy = dailyReport?.submittedBy ?? getReporterNameForRole(role);
   const previousReport = dailyReport
     ? undefined
     : findPreviousReport(data.reports, reportDate);
@@ -220,17 +220,12 @@ export default function ProductionMaterialUsageForm({
   const changeReportDate = (nextDate: string) => {
     setReportDate(nextDate);
     setMaterials(createFormValues(nextDate, data.reports, initialReport));
-    const sameDayReport =
-      initialReport?.reportDate === nextDate
-        ? initialReport
-        : findReportForDate(data.reports, nextDate);
-    if (sameDayReport) setSubmittedBy(sameDayReport.submittedBy);
     setError("");
   };
 
   const submit = async (status: ProductionMaterialUsageFormData["status"]) => {
-    if (!reportDate || !submittedBy.trim()) {
-      setError("Tanggal laporan dan pegawai pelapor wajib diisi.");
+    if (!reportDate) {
+      setError("Tanggal laporan wajib diisi.");
       return;
     }
 
@@ -361,26 +356,20 @@ export default function ProductionMaterialUsageForm({
                 className={`${controlBaseClass} min-h-10`}
               />
             </FieldLabel>
-            <FieldLabel label="Pegawai pelapor" required>
-              <select
-                required
-                value={submittedBy}
-                onChange={(event) => setSubmittedBy(event.target.value)}
-                disabled={!canEditDailyReport}
-                className={`${controlBaseClass} min-h-10`}
-              >
-                <option value="">Pilih pegawai</option>
-                {submittedBy &&
-                  !data.employees.some(
-                    (employee) => employee.name === submittedBy,
-                  ) && <option value={submittedBy}>{submittedBy}</option>}
-                {data.employees.map((employee) => (
-                  <option key={employee.id} value={employee.name}>
-                    {employee.name}
-                  </option>
-                ))}
-              </select>
-            </FieldLabel>
+            <div>
+              <span className="block text-[13px] font-medium text-slate-700">
+                Pelapor
+              </span>
+              <div className="mt-1.5 flex min-h-10 items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800">
+                <span className="inline-flex min-w-0 items-center gap-2 truncate">
+                  <ShieldCheck size={15} className="shrink-0 text-brand-600" aria-hidden="true" />
+                  <span className="truncate">{submittedBy}</span>
+                </span>
+                <span className="shrink-0 text-[11px] font-normal text-slate-500">
+                  {dailyReport ? "Tercatat" : "Dari akun login"}
+                </span>
+              </div>
+            </div>
           </div>
 
           {dailyReport && (

@@ -3,9 +3,11 @@
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Eye, Plus, RotateCcw } from "lucide-react";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import ExportActionBar from "@/components/operations/ExportActionBar";
 import ReportStatusBadge from "@/components/reports/ReportStatusBadge";
 import ReportDetail from "@/components/reports/ReportDetail";
+import { getReporterNameForRole } from "@/lib/authRoles";
 import { resolveExportModuleFromSlug } from "@/lib/export/export-config";
 import ProductionHandoverForm from "@/components/forms/ProductionHandoverForm";
 import type { ProductionHandoverFormData } from "@/components/forms/ProductionHandoverForm";
@@ -122,6 +124,8 @@ const PAGE_SIZE = 15;
 export default function ReportCategoryPage() {
   const { slug } = useParams<{ slug: string }>();
   const router = useRouter();
+  const { role } = useAuthSession();
+  const accountReporter = getReporterNameForRole(role);
   const category = reportCategories[slug];
   const {
     data,
@@ -267,7 +271,7 @@ export default function ReportCategoryPage() {
       divisionId: category.divisionId,
       reportTypeSlug: slug,
       reportDate: formData.reportDate,
-      submittedBy: formData.productionHandover.giver,
+      submittedBy: editing?.submittedBy ?? accountReporter,
       status: formData.status,
       productionHandover: formData.productionHandover,
     } satisfies Omit<OperationsReport, "id" | "reportNumber" | "createdAt">;
@@ -294,7 +298,7 @@ export default function ReportCategoryPage() {
       divisionId: category.divisionId,
       reportTypeSlug: slug,
       reportDate: formData.reportDate,
-      submittedBy: formData.kanjiReworkHandover.giver,
+      submittedBy: editing?.submittedBy ?? accountReporter,
       status: formData.status,
       kanjiReworkHandover: formData.kanjiReworkHandover,
     } satisfies Omit<OperationsReport, "id" | "reportNumber" | "createdAt">;

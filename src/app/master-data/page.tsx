@@ -35,19 +35,33 @@ import {
   TableEmptyRow,
   TableLoadingRow,
 } from "@/components/ui";
-import type { Employee } from "@/types/operations";
+import {
+  employeePositionOptions,
+  type Employee,
+  type EmployeePosition,
+} from "@/types/operations";
 
 const PAGE_SIZE = 15;
+
+function getPositionBadgeTone(role: string): "brand" | "info" | "warning" | "neutral" {
+  const normalized = role.trim().toLocaleLowerCase();
+  if (normalized.includes("teknisi")) return "info";
+  if (normalized.includes("gudang") || normalized.includes("warehouse")) return "warning";
+  if (normalized.includes("kebersihan") || normalized.includes("cleaning")) return "neutral";
+  return "brand";
+}
 
 export default function MasterDataPage() {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [name, setName] = useState("");
+  const [position, setPosition] = useState<EmployeePosition>("Staff Produksi");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [success, setSuccess] = useState("");
   const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(null);
   const [editedName, setEditedName] = useState("");
+  const [editedRole, setEditedRole] = useState("");
   const [savingEmployeeId, setSavingEmployeeId] = useState<string | null>(null);
   const [employeeError, setEmployeeError] = useState("");
   const [employeeNotice, setEmployeeNotice] = useState("");
@@ -86,6 +100,7 @@ export default function MasterDataPage() {
   const startEditingEmployee = (employee: Employee) => {
     setEditingEmployeeId(employee.id);
     setEditedName(employee.name);
+    setEditedRole(employee.role);
     setEmployeeError("");
     setEmployeeNotice("");
   };
@@ -99,10 +114,11 @@ export default function MasterDataPage() {
     setEmployeeError("");
     setEmployeeNotice("");
     try {
-      await updateEmployee(employee.id, editedName);
+      await updateEmployee(employee.id, editedName, editedRole);
       setEditingEmployeeId(null);
       setEditedName("");
-      setEmployeeNotice(`Nama pegawai ${employee.id} berhasil diperbarui.`);
+      setEditedRole("");
+      setEmployeeNotice(`Data pegawai ${employee.id} berhasil diperbarui.`);
     } catch (error) {
       setEmployeeError(
         error instanceof Error
@@ -156,9 +172,9 @@ export default function MasterDataPage() {
     setFormError("");
     setSuccess("");
     try {
-      const employee = await registerEmployee(name);
+      const employee = await registerEmployee(name, position);
       setSuccess(
-        `${employee.name} terdaftar dengan ID ${employee.id} dan barcode ${employee.barcode}.`,
+        `${employee.name} (${employee.role}) terdaftar dengan ID ${employee.id} dan barcode ${employee.barcode}.`,
       );
       setName("");
     } catch (error) {
@@ -211,7 +227,7 @@ export default function MasterDataPage() {
             {success && <Alert tone="success">{success}</Alert>}
             <form
               onSubmit={submitEmployee}
-              className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end"
+              className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px_auto] sm:items-end"
             >
               <FieldLabel label="Nama lengkap pegawai" required>
                 <input
@@ -223,6 +239,27 @@ export default function MasterDataPage() {
                   placeholder="Contoh: Ahmad Santoso"
                   className={`${controlBaseClass} min-h-10`}
                 />
+              </FieldLabel>
+              <FieldLabel label="Posisi" required>
+                <select
+                  required
+                  value={position}
+                  onChange={(event) => {
+                    const selected = employeePositionOptions.find(
+                      (option) => option === event.target.value,
+                    );
+                    if (selected) setPosition(selected);
+                  }}
+                  disabled={saving}
+                  aria-label="Posisi pegawai"
+                  className={`${controlBaseClass} min-h-10`}
+                >
+                  {employeePositionOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
               </FieldLabel>
               <Button
                 type="submit"
@@ -305,10 +342,11 @@ export default function MasterDataPage() {
         )}
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[920px] text-left text-sm">
+          <table className="w-full min-w-[980px] text-left text-sm">
             <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="px-5 py-3">Pegawai</th>
+                <th className="px-4 py-3">Posisi</th>
                 <th className="px-4 py-3">ID Pegawai</th>
                 <th className="px-4 py-3">Barcode Code 128</th>
                 <th className="px-4 py-3">Status</th>
@@ -317,11 +355,16 @@ export default function MasterDataPage() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {!ready ? (
-                <TableLoadingRow colSpan={5} />
+                <TableLoadingRow colSpan={6} />
               ) : paginatedEmployees.length ? (
                 paginatedEmployees.map((employee) => {
                   const attendanceCount =
                     attendanceCountByEmployee.get(employee.id) ?? 0;
+                  const roleOptions = (
+                    employeePositionOptions as readonly string[]
+                  ).includes(editedRole)
+                    ? employeePositionOptions
+                    : [editedRole, ...employeePositionOptions];
 
                   return (
                   <tr
@@ -345,6 +388,7 @@ export default function MasterDataPage() {
                               if (event.key === "Escape" && savingEmployeeId !== employee.id) {
                                 setEditingEmployeeId(null);
                                 setEditedName("");
+                                setEditedRole("");
                               }
                             }}
                             disabled={savingEmployeeId === employee.id}
@@ -359,13 +403,34 @@ export default function MasterDataPage() {
                               <Badge tone="warning">Uji Coba</Badge>
                             )}
                           </div>
-                          <p className="mt-0.5 text-xs font-normal text-slate-500">
-                            {employee.role}
-                            {attendanceCount > 0
-                              ? ` · ${attendanceCount} riwayat absensi`
-                              : ""}
-                          </p>
+                          {attendanceCount > 0 && (
+                            <p className="mt-0.5 text-xs font-normal text-slate-500">
+                              {attendanceCount} riwayat absensi
+                            </p>
+                          )}
                         </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      {editingEmployeeId === employee.id ? (
+                        <select
+                          form={`edit-employee-${employee.id}`}
+                          aria-label="Posisi pegawai"
+                          value={editedRole}
+                          onChange={(event) => setEditedRole(event.target.value)}
+                          disabled={savingEmployeeId === employee.id}
+                          className={controlCompactClass}
+                        >
+                          {roleOptions.map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <Badge tone={getPositionBadgeTone(employee.role)}>
+                          {employee.role}
+                        </Badge>
                       )}
                     </td>
                     <td className="px-4 py-3.5 font-mono text-xs text-slate-600">
@@ -427,6 +492,7 @@ export default function MasterDataPage() {
                             onClick={() => {
                               setEditingEmployeeId(null);
                               setEditedName("");
+                              setEditedRole("");
                             }}
                             aria-label="Batalkan edit"
                             title="Batal"
@@ -480,7 +546,7 @@ export default function MasterDataPage() {
                 })
               ) : (
                 <TableEmptyRow
-                  colSpan={5}
+                  colSpan={6}
                   title="Pegawai tidak ditemukan"
                   description="Coba kata kunci pencarian lain atau daftarkan pegawai baru."
                 />

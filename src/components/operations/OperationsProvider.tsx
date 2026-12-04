@@ -62,8 +62,8 @@ interface OperationsContextValue {
   toastNotification: ReportNotification | null;
   dismissToastNotification: () => void;
   markNotificationsRead: () => void;
-  registerEmployee: (name: string) => Promise<Employee>;
-  updateEmployee: (employeeId: string, name: string) => Promise<Employee>;
+  registerEmployee: (name: string, role?: string) => Promise<Employee>;
+  updateEmployee: (employeeId: string, name: string, role?: string) => Promise<Employee>;
   deleteEmployee: (employeeId: string) => Promise<{ deletedAttendanceCount: number }>;
   recordAttendance: (
     barcode: string,
@@ -363,12 +363,15 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const registerEmployee = useCallback<OperationsContextValue["registerEmployee"]>(
-    async (name) => {
+    async (name, role) => {
       try {
         const response = await fetch("/api/operations/employees", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name }),
+          body: JSON.stringify({
+            name,
+            ...(role ? { role } : {}),
+          }),
         });
         const payload = await responseJson(response);
         if (!response.ok) throw new Error(errorMessage(payload, response.status));
@@ -394,14 +397,17 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
   );
 
   const updateEmployee = useCallback<OperationsContextValue["updateEmployee"]>(
-    async (employeeId, name) => {
+    async (employeeId, name, role) => {
       try {
         const response = await fetch(
           `/api/operations/employees/${encodeURIComponent(employeeId)}`,
           {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name }),
+            body: JSON.stringify({
+              name,
+              ...(role ? { role } : {}),
+            }),
           },
         );
         const payload = await responseJson(response);

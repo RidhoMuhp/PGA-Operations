@@ -80,8 +80,23 @@ export function isAuthRole(value: unknown): value is AuthRole {
   );
 }
 
+/**
+ * Returns the canonical reporter display label derived from the logged-in account role.
+ */
+export function getReporterNameForRole(
+  role: AuthRole | null | undefined,
+): string {
+  if (!role) return "Pengguna Terautentikasi";
+  return authRoleMeta[role].label;
+}
+
 export function isPublicPagePath(pathname: string): boolean {
-  return pathname === "/" || pathname === "/dashboard" || pathname === "/login";
+  return (
+    pathname === "/" ||
+    pathname === "/home" ||
+    pathname === "/dashboard" ||
+    pathname === "/login"
+  );
 }
 
 function matchesRoutePrefix(pathname: string, prefix: string): boolean {

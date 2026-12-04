@@ -356,7 +356,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     return { title: "PGA Operations System", breadcrumbs: [{ label: "Dashboard", href: "/dashboard" }] };
   }, [pathname]);
 
-  if (pathname === "/login") return <>{children}</>;
+  if (pathname === "/login" || pathname === "/home") return <>{children}</>;
 
   const isNavActive = (href: string) => {
     if (href === "/dashboard") return pathname === "/dashboard";

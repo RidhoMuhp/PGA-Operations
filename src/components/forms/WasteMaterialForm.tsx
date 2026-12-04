@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { RotateCcw } from "lucide-react";
-import { useOperations } from "@/components/operations/OperationsProvider";
+import { RotateCcw, ShieldCheck } from "lucide-react";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { getLocalDateString } from "@/data/mockOperations";
+import { getReporterNameForRole } from "@/lib/authRoles";
 import type { OperationsReport } from "@/types/operations";
 import {
   wasteMaterialTypes,
@@ -58,19 +59,15 @@ export default function WasteMaterialForm({
   onCancel: () => void;
   initialReport?: OperationsReport;
 }) {
-  const { data } = useOperations();
+  const { role } = useAuthSession();
   const [rows, setRows] = useState<MaterialRow[]>(() =>
     makeRows(initialReport),
   );
   const [reportDate, setReportDate] = useState(
     initialReport?.reportDate ?? getLocalDateString(),
   );
-  const [submittedBy, setSubmittedBy] = useState(
-    () =>
-      data.employees.find(
-        (employee) => employee.name === initialReport?.submittedBy,
-      )?.id ?? "",
-  );
+  const reporterLabel =
+    initialReport?.submittedBy ?? getReporterNameForRole(role);
   const [department, setDepartment] = useState<Department>(
     () =>
       departments.find((value) => value === initialReport?.department) ??
@@ -123,11 +120,6 @@ export default function WasteMaterialForm({
     if (dirty && !window.confirm("Reset semua perubahan pada form ini?")) return;
     setRows(makeRows(initialReport));
     setReportDate(initialReport?.reportDate ?? getLocalDateString());
-    setSubmittedBy(
-      data.employees.find(
-        (employee) => employee.name === initialReport?.submittedBy,
-      )?.id ?? "",
-    );
     setDepartment(
       departments.find((value) => value === initialReport?.department) ??
         "Operasional",
@@ -149,8 +141,6 @@ export default function WasteMaterialForm({
   const submit = async (status: Status) => {
     const nextErrors: string[] = [];
     if (!reportDate) nextErrors.push("Tanggal laporan wajib diisi.");
-    if (!initialReport && !submittedBy)
-      nextErrors.push("Petugas penginput wajib dipilih.");
 
     const materials: WasteMaterialSubmission["materials"] = [];
     for (const row of rows) {
@@ -192,7 +182,6 @@ export default function WasteMaterialForm({
     try {
       await onSuccess({
         reportDate,
-        ...(!initialReport ? { submittedBy } : {}),
         department,
         status,
         notes: notes.trim(),
@@ -225,7 +214,7 @@ export default function WasteMaterialForm({
       <Card>
         <CardHeader
           title="Informasi Laporan"
-          description="Lengkapi tanggal laporan, petugas penginput, dan bagian terkait."
+          description="Lengkapi tanggal laporan dan bagian terkait. Pelapor ditentukan otomatis dari akun login."
         />
         <CardContent className="grid gap-4 sm:grid-cols-3">
           <FieldLabel label="Tanggal laporan" required>
@@ -241,35 +230,20 @@ export default function WasteMaterialForm({
             />
           </FieldLabel>
 
-          {initialReport ? (
-            <div>
-              <span className="block text-[13px] font-medium text-slate-700">
-                Petugas penginput
+          <div>
+            <span className="block text-[13px] font-medium text-slate-700">
+              Pelapor
+            </span>
+            <div className="mt-1.5 flex min-h-10 items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800">
+              <span className="inline-flex min-w-0 items-center gap-2 truncate">
+                <ShieldCheck size={15} className="shrink-0 text-brand-600" aria-hidden="true" />
+                <span className="truncate">{reporterLabel}</span>
               </span>
-              <p className="mt-1.5 flex min-h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700">
-                {initialReport.submittedBy}
-              </p>
+              <span className="shrink-0 text-[11px] font-normal text-slate-500">
+                {initialReport ? "Tercatat" : "Dari akun login"}
+              </span>
             </div>
-          ) : (
-            <FieldLabel label="Petugas penginput" required>
-              <select
-                required
-                value={submittedBy}
-                onChange={(event) => {
-                  setSubmittedBy(event.target.value);
-                  setDirty(true);
-                }}
-                className={`${controlBaseClass} min-h-10`}
-              >
-                <option value="">Pilih pegawai</option>
-                {data.employees.map((employee) => (
-                  <option key={employee.id} value={employee.id}>
-                    {employee.name}
-                  </option>
-                ))}
-              </select>
-            </FieldLabel>
-          )}
+          </div>
 
           <FieldLabel label="Bagian / divisi" required>
             <select

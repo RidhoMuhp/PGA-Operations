@@ -4,6 +4,7 @@ import {
   REVIEW_ARCHIVE_ROLES,
 } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
+import { getOperationsReporterNameFromRequest } from "@/lib/operationsAuth";
 import { mapOperationsReportRow, reportPayload } from "@/lib/operationsMappers";
 import { getDatabasePool, isPostgresErrorCode, query } from "@/lib/postgres/db";
 import type { OperationsReportRow } from "@/lib/postgres/database.types";
@@ -18,12 +19,25 @@ const legacyWasteReportPrefix = "legacy-waste-";
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-async function updateOperationsReport(id: string, body: unknown) {
+async function updateOperationsReport(
+  id: string,
+  body: unknown,
+  fallbackReporterName: string,
+) {
   if (!uuidPattern.test(id)) {
     return Response.json({ error: "ID laporan tidak valid." }, { status: 400 });
   }
 
-  const report = parseReportSubmission(body);
+  const normalizedBody = isRecord(body)
+    ? {
+        ...body,
+        submittedBy:
+          typeof body.submittedBy === "string" && body.submittedBy.trim()
+            ? body.submittedBy.trim()
+            : fallbackReporterName,
+      }
+    : body;
+  const report = parseReportSubmission(normalizedBody);
   if (!report) {
     return Response.json({ error: "Data laporan tidak valid." }, { status: 400 });
   }
@@ -49,12 +63,11 @@ async function updateOperationsReport(id: string, body: unknown) {
 
     const { rows: updatedRows } = await query<OperationsReportRow>(
       `update public.operations_reports
-       set report_date = $1, submitted_by = $2, status = $3, notes = $4, payload = $5::jsonb
-       where id = $6 and status = $7
+       set report_date = $1, status = $2, notes = $3, payload = $4::jsonb
+       where id = $5 and status = $6
        returning *`,
       [
         report.reportDate,
-        report.submittedBy,
         report.status,
         report.notes ?? null,
         JSON.stringify(reportPayload(report)),
@@ -255,7 +268,11 @@ export async function PATCH(
       allowedRoles: OPERATIONAL_ROLES,
     });
     if (editGuard) return editGuard;
-    return await updateOperationsReport(id, body);
+    return await updateOperationsReport(
+      id,
+      body,
+      getOperationsReporterNameFromRequest(request),
+    );
   }
   const reviewGuard = getOperationsApiUnavailableResponse(request, {
     allowedRoles: REVIEW_ARCHIVE_ROLES,

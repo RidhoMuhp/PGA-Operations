@@ -2,8 +2,10 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, Users } from "lucide-react";
+import { Plus, ShieldCheck, Trash2, Users } from "lucide-react";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
+import { getReporterNameForRole } from "@/lib/authRoles";
 import {
   Alert,
   Button,
@@ -124,13 +126,12 @@ export default function ProductionReportForm({
   onSaved?: () => void;
 }) {
   const router = useRouter();
+  const { role } = useAuthSession();
   const { data, ready, saveReport, updateReport } = useOperations();
   const [reportDate, setReportDate] = useState(
     () => initialReport?.reportDate ?? getLocalDateString(),
   );
-  const [submittedBy, setSubmittedBy] = useState(
-    () => initialReport?.submittedBy ?? "",
-  );
+  const submittedBy = initialReport?.submittedBy ?? getReporterNameForRole(role);
   const [notes, setNotes] = useState(() => initialReport?.notes ?? "");
   const [maizena, setMaizena] = useState<MaizenaFormValues>(() => {
     const saved = initialReport?.maizenaProduction;
@@ -562,8 +563,8 @@ export default function ProductionReportForm({
   };
 
   const save = async (status: "draft" | "submitted") => {
-    if (!reportDate || !submittedBy) {
-      setError("Tanggal laporan dan pegawai pelapor wajib diisi.");
+    if (!reportDate) {
+      setError("Tanggal laporan wajib diisi.");
       return;
     }
     if (
@@ -1223,21 +1224,20 @@ export default function ProductionReportForm({
               className={`${controlBaseClass} min-h-10`}
             />
           </FieldLabel>
-          <FieldLabel label="Pegawai pelapor" required>
-            <select
-              required
-              value={submittedBy}
-              onChange={(event) => setSubmittedBy(event.target.value)}
-              className={`${controlBaseClass} min-h-10`}
-            >
-              <option value="">Pilih pegawai</option>
-              {data.employees.map((employee) => (
-                <option key={employee.id} value={employee.name}>
-                  {employee.name}
-                </option>
-              ))}
-            </select>
-          </FieldLabel>
+          <div>
+            <span className="block text-[13px] font-medium text-slate-700">
+              Pelapor
+            </span>
+            <div className="mt-1.5 flex min-h-10 items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800">
+              <span className="inline-flex min-w-0 items-center gap-2 truncate">
+                <ShieldCheck size={15} className="shrink-0 text-brand-600" aria-hidden="true" />
+                <span className="truncate">{submittedBy}</span>
+              </span>
+              <span className="shrink-0 text-[11px] font-normal text-slate-500">
+                {initialReport ? "Tercatat" : "Dari akun login"}
+              </span>
+            </div>
+          </div>
           <FieldLabel label="Catatan harian" className="sm:col-span-2">
             <textarea
               value={notes}

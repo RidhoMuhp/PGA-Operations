@@ -52,6 +52,16 @@ export const attendanceRoleOptions = [
 
 export type AttendanceRole = (typeof attendanceRoleOptions)[number]["value"];
 
+export const employeePositionOptions = [
+  "Staff Produksi",
+  "Teknisi",
+  "Operator Mesin",
+  "Petugas Gudang",
+  "Petugas Kebersihan",
+] as const;
+
+export type EmployeePosition = (typeof employeePositionOptions)[number];
+
 export interface Employee {
   id: string;
   barcode: string;

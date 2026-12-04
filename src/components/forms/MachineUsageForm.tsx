@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { useOperations } from "@/components/operations/OperationsProvider";
+import { ShieldCheck } from "lucide-react";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { getLocalDateString } from "@/data/mockOperations";
+import { getReporterNameForRole } from "@/lib/authRoles";
 import type { OperationsReport } from "@/types/operations";
 import {
   threadColors,
@@ -66,13 +68,11 @@ export default function MachineUsageForm({
   showColors?: boolean;
   initialReport?: OperationsReport;
 }) {
-  const { data } = useOperations();
+  const { role } = useAuthSession();
   const [reportDate, setReportDate] = useState(
     () => initialReport?.reportDate ?? getLocalDateString(),
   );
-  const [submittedBy, setSubmittedBy] = useState(
-    () => initialReport?.submittedBy ?? "",
-  );
+  const submittedBy = initialReport?.submittedBy ?? getReporterNameForRole(role);
   const [machines, setMachines] = useState<MachineValues[]>(() =>
     machineNumbers.map((machineNumber) => {
       const threadUsage = initialReport?.machineUsage?.find(
@@ -122,8 +122,8 @@ export default function MachineUsageForm({
   };
 
   const submit = async (status: MachineUsageFormData["status"]) => {
-    if (!reportDate || !submittedBy) {
-      setError("Tanggal laporan dan pegawai pelapor wajib diisi.");
+    if (!reportDate) {
+      setError("Tanggal laporan wajib diisi.");
       return;
     }
 
@@ -212,7 +212,7 @@ export default function MachineUsageForm({
           title={
             initialReport ? "Edit Informasi Laporan" : "Informasi Laporan"
           }
-          description="Pilih tanggal pencatatan dan pegawai pelapor."
+          description="Pilih tanggal pencatatan. Pelapor diisi otomatis berdasarkan akun yang sedang login."
         />
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <FieldLabel label="Tanggal laporan" required>
@@ -224,21 +224,20 @@ export default function MachineUsageForm({
               className={`${controlBaseClass} min-h-10`}
             />
           </FieldLabel>
-          <FieldLabel label="Pegawai pelapor" required>
-            <select
-              required
-              value={submittedBy}
-              onChange={(event) => setSubmittedBy(event.target.value)}
-              className={`${controlBaseClass} min-h-10`}
-            >
-              <option value="">Pilih pegawai</option>
-              {data.employees.map((employee) => (
-                <option key={employee.id} value={employee.name}>
-                  {employee.name}
-                </option>
-              ))}
-            </select>
-          </FieldLabel>
+          <div>
+            <span className="block text-[13px] font-medium text-slate-700">
+              Pelapor
+            </span>
+            <div className="mt-1.5 flex min-h-10 items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800">
+              <span className="inline-flex min-w-0 items-center gap-2 truncate">
+                <ShieldCheck size={15} className="shrink-0 text-brand-600" aria-hidden="true" />
+                <span className="truncate">{submittedBy}</span>
+              </span>
+              <span className="shrink-0 text-[11px] font-normal text-slate-500">
+                {initialReport ? "Tercatat" : "Dari akun login"}
+              </span>
+            </div>
+          </div>
         </CardContent>
       </Card>
 

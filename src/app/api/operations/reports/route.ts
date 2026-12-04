@@ -1,9 +1,10 @@
 import { OPERATIONAL_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
+import { getOperationsReporterNameFromRequest } from "@/lib/operationsAuth";
 import { mapOperationsReportRow, reportPayload } from "@/lib/operationsMappers";
 import { isPostgresErrorCode, query } from "@/lib/postgres/db";
 import type { OperationsReportRow } from "@/lib/postgres/database.types";
-import { parseReportSubmission } from "@/lib/operationsValidation";
+import { isRecord, parseReportSubmission } from "@/lib/operationsValidation";
 
 export const runtime = "nodejs";
 
@@ -27,7 +28,11 @@ export async function POST(request: Request) {
     return Response.json({ error: "Data laporan bukan JSON yang valid." }, { status: 400 });
   }
 
-  const report = parseReportSubmission(body);
+  const reporterName = getOperationsReporterNameFromRequest(request);
+  const normalizedBody = isRecord(body)
+    ? { ...body, submittedBy: reporterName }
+    : body;
+  const report = parseReportSubmission(normalizedBody);
   if (!report) {
     return Response.json({ error: "Data laporan tidak lengkap atau tidak valid." }, { status: 400 });
   }

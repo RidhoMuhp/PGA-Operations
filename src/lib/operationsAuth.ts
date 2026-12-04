@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   AUTH_ROLES,
+  getReporterNameForRole,
   isAuthRole,
   type AuthRole,
 } from "@/lib/authRoles";
@@ -250,6 +251,13 @@ export function getOperationsSessionFromRequest(
   request: Request,
 ): OperationsSession | null {
   return parseOperationsSessionToken(extractSessionTokenFromRequest(request));
+}
+
+export function getOperationsReporterNameFromRequest(request: Request): string {
+  const session = getOperationsSessionFromRequest(request);
+  if (session) return getReporterNameForRole(session.role);
+  if (!isOperationsAuthEnforced()) return getReporterNameForRole("developer");
+  return getReporterNameForRole(null);
 }
 
 export function getOperationsAuthenticationRequiredResponse(

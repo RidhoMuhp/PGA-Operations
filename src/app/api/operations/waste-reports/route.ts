@@ -1,7 +1,8 @@
 import { OPERATIONAL_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
+import { getOperationsReporterNameFromRequest } from "@/lib/operationsAuth";
 import { parseWasteMaterialSubmission } from "@/lib/operationsValidation";
-import { getEmployeeName, getWasteReport } from "@/lib/wasteReports";
+import { getWasteReport } from "@/lib/wasteReports";
 import { query } from "@/lib/postgres/db";
 
 export const runtime = "nodejs";
@@ -20,27 +21,20 @@ export async function POST(request: Request) {
   }
 
   const submission = parseWasteMaterialSubmission(body);
-  if (!submission?.submittedBy) {
-    return Response.json({ error: "Tanggal, petugas, dan detail barang wajib valid." }, { status: 400 });
+  if (!submission) {
+    return Response.json({ error: "Tanggal dan detail barang wajib valid." }, { status: 400 });
   }
 
-  try {
-    const employee = await getEmployeeName(submission.submittedBy);
-    if (employee.error) {
-      console.error("PostgreSQL waste report employee lookup failed", employee.error);
-      return Response.json({ error: "Identitas petugas gagal diperiksa." }, { status: 503 });
-    }
-    if (!employee.name) {
-      return Response.json({ error: "Petugas tidak ditemukan di daftar pegawai." }, { status: 400 });
-    }
+  const reporterName = getOperationsReporterNameFromRequest(request);
 
+  try {
     const { rows } = await query<{ id: number }>(
       `select public.create_waste_material_report(
         $1::date, $2, $3, $4, $5, $6::jsonb
       ) as id`,
       [
         submission.reportDate,
-        employee.name,
+        reporterName,
         submission.department,
         submission.status,
         submission.notes ?? null,

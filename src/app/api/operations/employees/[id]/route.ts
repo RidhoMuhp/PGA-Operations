@@ -32,18 +32,28 @@ export async function PATCH(
     !isRecord(body) ||
     typeof body.name !== "string" ||
     !body.name.trim() ||
-    body.name.trim().length > 100
+    body.name.trim().length > 100 ||
+    (body.role !== undefined &&
+      (typeof body.role !== "string" ||
+        !body.role.trim() ||
+        body.role.trim().length > 100))
   ) {
-    return Response.json({ error: "Nama pegawai wajib diisi (maksimal 100 karakter)." }, { status: 400 });
+    return Response.json(
+      { error: "Nama pegawai wajib diisi (maksimal 100 karakter) dan posisi, jika diubah, harus valid." },
+      { status: 400 },
+    );
   }
+
+  const nextRole = typeof body.role === "string" ? body.role.trim() : null;
 
   try {
     const { rows } = await query<EmployeeRow>(
       `update public.operations_employees
-       set full_name = $1
-       where employee_id = $2
+       set full_name = $1,
+           role = coalesce($2, role)
+       where employee_id = $3
        returning *`,
-      [body.name.trim(), id],
+      [body.name.trim(), nextRole, id],
     );
     const employee = rows[0];
     if (!employee) {
