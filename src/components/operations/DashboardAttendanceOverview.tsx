@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarDays, RotateCcw, Users } from "lucide-react";
+import { ArrowRight, CalendarDays, Clock3, RotateCcw, Users } from "lucide-react";
 import ExportActionBar from "@/components/operations/ExportActionBar";
 import {
   Badge,
@@ -15,11 +15,15 @@ import {
 } from "@/components/ui";
 import { divisions, productionTypes } from "@/data/mockOperations";
 import {
+  buildDailyEmployeeAttendanceSummaries,
+  formatWorkClock,
   formatWorkDuration,
   getAttendanceCheckInAt,
   getAttendanceDurationMinutes,
   getAttendanceRemarkInfo,
+  getAttendanceUnitShortCode,
   isAttendancePresent,
+  WORK_SCHEDULE_RULE,
 } from "@/lib/attendance";
 import {
   attendanceRoleOptions,
@@ -79,6 +83,7 @@ export default function DashboardAttendanceOverview({
   const [selectedStatus, setSelectedStatus] = useState<
     "all" | "present" | "absent"
   >("all");
+  const [viewMode, setViewMode] = useState<"route" | "detail">("route");
   const [searchQuery, setSearchQuery] = useState("");
   const [page, setPage] = useState(1);
 
@@ -123,10 +128,12 @@ export default function DashboardAttendanceOverview({
           : "";
         const remark = getAttendanceRemarkInfo(record);
 
+        const lineCode = getAttendanceUnitShortCode(record);
         const haystack = [
           employee?.name ?? "",
           record.employeeId,
           divisionName,
+          lineCode,
           lineName,
           roleLabel,
           record.terminalId ?? "",
@@ -156,16 +163,34 @@ export default function DashboardAttendanceOverview({
     selectedStatus,
   ]);
 
+  const dailySummaries = useMemo(
+    () => buildDailyEmployeeAttendanceSummaries(filteredRecords),
+    [filteredRecords],
+  );
+
+  const dailySummaryByKey = useMemo(
+    () => new Map(dailySummaries.map((item) => [item.key, item])),
+    [dailySummaries],
+  );
+
   const summary = useMemo(() => {
     let presentCount = 0;
     let absentCount = 0;
     let incompleteProductionCount = 0;
+    let lateCount = 0;
+    let transferEmployeesCount = 0;
 
-    for (const record of filteredRecords) {
-      if (isAttendancePresent(record)) {
+    for (const item of dailySummaries) {
+      if (item.present) {
         presentCount += 1;
-        if (record.divisionId === "production" && !record.checkOutAt) {
+        if (item.hasOpenProductionSession) {
           incompleteProductionCount += 1;
+        }
+        if (item.punctuality?.status === "late") {
+          lateCount += 1;
+        }
+        if (item.transferCount > 0) {
+          transferEmployeesCount += 1;
         }
       } else {
         absentCount += 1;
@@ -173,16 +198,24 @@ export default function DashboardAttendanceOverview({
     }
 
     return {
-      total: filteredRecords.length,
+      total: dailySummaries.length,
       presentCount,
       absentCount,
       incompleteProductionCount,
+      lateCount,
+      transferEmployeesCount,
     };
-  }, [filteredRecords]);
+  }, [dailySummaries]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredRecords.length / PAGE_SIZE));
+  const activeListLength =
+    viewMode === "route" ? dailySummaries.length : filteredRecords.length;
+  const totalPages = Math.max(1, Math.ceil(activeListLength / PAGE_SIZE));
   const safePage = Math.min(Math.max(1, page), totalPages);
   const paginatedRecords = filteredRecords.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE,
+  );
+  const paginatedSummaries = dailySummaries.slice(
     (safePage - 1) * PAGE_SIZE,
     safePage * PAGE_SIZE,
   );
@@ -220,6 +253,20 @@ export default function DashboardAttendanceOverview({
                 <Badge tone="success" dot>
                   Hadir: <span className="tabular font-semibold">{summary.presentCount}</span>
                 </Badge>
+                {summary.lateCount > 0 && (
+                  <Badge tone="danger">
+                    Terlambat:{" "}
+                    <span className="tabular font-semibold">{summary.lateCount}</span>
+                  </Badge>
+                )}
+                {summary.transferEmployeesCount > 0 && (
+                  <Badge tone="info">
+                    Pindah Lini:{" "}
+                    <span className="tabular font-semibold">
+                      {summary.transferEmployeesCount}
+                    </span>
+                  </Badge>
+                )}
                 <Badge tone={summary.absentCount > 0 ? "danger" : "neutral"} dot>
                   Tidak Hadir:{" "}
                   <span className="tabular font-semibold">{summary.absentCount}</span>
@@ -248,6 +295,59 @@ export default function DashboardAttendanceOverview({
           </div>
         }
       />
+
+      {/* Work Hours Rule & View Mode Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 bg-brand-50/40 px-5 py-2.5">
+        <p className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+          <Clock3 size={13} className="shrink-0 text-brand-600" aria-hidden="true" />
+          <span>
+            Aturan jam kerja:{" "}
+            <strong className="font-semibold text-slate-900">
+              {WORK_SCHEDULE_RULE.label}
+            </strong>
+            {" · "}Kode produksi: <span className="font-mono text-[11px] font-semibold text-slate-700">SG, TP-1K, TP-500, TP-200, TP-2K, MZ, MZ-RK</span>
+          </span>
+        </p>
+
+        <div
+          className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs"
+          role="tablist"
+          aria-label="Mode tampilan riwayat absensi"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === "route"}
+            onClick={() => {
+              setViewMode("route");
+              setPage(1);
+            }}
+            className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+              viewMode === "route"
+                ? "bg-navy-900 text-white"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Alur Harian ({dailySummaries.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === "detail"}
+            onClick={() => {
+              setViewMode("detail");
+              setPage(1);
+            }}
+            className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+              viewMode === "detail"
+                ? "bg-navy-900 text-white"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Detail Scan ({filteredRecords.length})
+          </button>
+        </div>
+      </div>
 
       {/* Filter Toolbar */}
       <div className="border-b border-slate-100 bg-slate-50/50 px-5 py-3.5">
@@ -370,6 +470,188 @@ export default function DashboardAttendanceOverview({
 
       {/* Table */}
       <div className="overflow-x-auto">
+        {viewMode === "route" ? (
+          <table className="w-full min-w-[820px] text-left text-sm">
+            <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-5 py-3">Pegawai</th>
+                <th className="px-4 py-3">Alur Perpindahan & Jam</th>
+                <th className="px-4 py-3">Masuk / Pulang & Durasi</th>
+                <th className="px-4 py-3">Ketepatan (08:00–17:00)</th>
+                <th className="px-4 py-3">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {!ready ? (
+                <TableLoadingRow colSpan={5} />
+              ) : paginatedSummaries.length > 0 ? (
+                paginatedSummaries.map((item) => {
+                  const employee = employeeMap.get(item.employeeId);
+                  return (
+                    <tr
+                      key={item.key}
+                      className="transition-colors hover:bg-slate-50/80"
+                    >
+                      <td className="px-5 py-3">
+                        <p className="font-medium text-slate-900">
+                          {employee?.name ?? "Pegawai tidak dikenal"}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                          {item.employeeId}
+                          {!selectedDate ? ` · ${formatShortDate(item.workDate)}` : ""}
+                        </p>
+                      </td>
+
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {item.segments.map((seg, idx) => (
+                            <span
+                              key={seg.record.id}
+                              className="inline-flex items-center gap-1.5"
+                            >
+                              {idx > 0 && (
+                                <ArrowRight
+                                  size={12}
+                                  className="shrink-0 text-slate-400"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs ${
+                                  !isAttendancePresent(seg.record)
+                                    ? "border-rose-200 bg-rose-50 text-rose-700"
+                                    : seg.checkOutAt
+                                      ? "border-slate-200 bg-white text-slate-800"
+                                      : "border-brand-200 bg-brand-50 text-brand-800"
+                                }`}
+                              >
+                                <strong className="font-mono font-semibold">
+                                  {seg.code}
+                                </strong>
+                                <span className="tabular text-[11px] text-slate-500">
+                                  {!isAttendancePresent(seg.record)
+                                    ? getAttendanceRemarkInfo(seg.record).label
+                                    : seg.record.divisionId === "production"
+                                      ? `${formatWorkClock(seg.checkInAt)}–${
+                                          seg.checkOutAt
+                                            ? formatWorkClock(seg.checkOutAt)
+                                            : "aktif"
+                                        }`
+                                      : formatWorkClock(seg.checkInAt)}
+                                </span>
+                              </span>
+                            </span>
+                          ))}
+                        </div>
+                        {item.transferCount > 0 && (
+                          <p className="mt-1 text-[11px] font-medium text-brand-700">
+                            {item.transferCount}× pindah lini · {item.routeShort}
+                          </p>
+                        )}
+                      </td>
+
+                      <td className="tabular px-4 py-3 text-xs text-slate-700">
+                        {!item.present ? (
+                          <span className="text-slate-400">—</span>
+                        ) : (
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-slate-500">Masuk:</span>
+                              <span className="font-semibold text-slate-900">
+                                {formatWorkClock(item.firstCheckInAt)}
+                              </span>
+                              <span className="text-slate-300">·</span>
+                              <span className="text-slate-500">Pulang:</span>
+                              <span
+                                className={
+                                  item.lastCheckOutAt
+                                    ? "font-semibold text-slate-900"
+                                    : "text-amber-600"
+                                }
+                              >
+                                {item.lastCheckOutAt
+                                  ? formatWorkClock(item.lastCheckOutAt)
+                                  : item.hasOpenProductionSession
+                                    ? "Belum"
+                                    : "—"}
+                              </span>
+                            </div>
+                            {item.totalDurationMinutes !== null && (
+                              <p className="text-[11px] text-slate-500">
+                                Total: {formatWorkDuration(item.totalDurationMinutes)}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3">
+                        {!item.present ? (
+                          <span className="text-xs text-slate-400">—</span>
+                        ) : (
+                          <div className="flex flex-col items-start gap-1">
+                            {item.punctuality && (
+                              <Badge
+                                tone={
+                                  item.punctuality.status === "late"
+                                    ? "danger"
+                                    : "success"
+                                }
+                              >
+                                {item.punctuality.label}
+                              </Badge>
+                            )}
+                            {item.checkOutTiming &&
+                              item.checkOutTiming.status !== "on_time" && (
+                                <Badge
+                                  tone={
+                                    item.checkOutTiming.status === "early"
+                                      ? "warning"
+                                      : "violet"
+                                  }
+                                >
+                                  {item.checkOutTiming.label}
+                                </Badge>
+                              )}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3">
+                        <div className="flex flex-col items-start gap-1">
+                          {item.present ? (
+                            <Badge tone="success" dot>
+                              Hadir
+                            </Badge>
+                          ) : (
+                            <Badge tone="danger" dot>
+                              Tidak Hadir
+                            </Badge>
+                          )}
+                          {item.hasOpenProductionSession && (
+                            <span className="text-[11px] text-amber-600">
+                              Belum absen pulang
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <TableEmptyRow
+                  colSpan={5}
+                  title="Belum ada catatan absensi"
+                  description={
+                    selectedDate
+                      ? `Tidak ada data absensi untuk ${formatShortDate(selectedDate)} sesuai filter yang dipilih.`
+                      : "Tidak ada data absensi yang cocok dengan filter yang dipilih."
+                  }
+                />
+              )}
+            </tbody>
+          </table>
+        ) : (
         <table className="w-full min-w-[780px] text-left text-sm">
           <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             <tr>
@@ -389,6 +671,7 @@ export default function DashboardAttendanceOverview({
                 const employee = employeeMap.get(record.employeeId);
                 const divisionName =
                   divisionLabelMap.get(record.divisionId) ?? record.divisionId;
+                const lineCode = getAttendanceUnitShortCode(record);
                 const lineName = record.productionTypeId
                   ? productionTypeLabelMap.get(record.productionTypeId)
                   : undefined;
@@ -399,6 +682,10 @@ export default function DashboardAttendanceOverview({
                 const remark = getAttendanceRemarkInfo(record);
                 const checkInAt = getAttendanceCheckInAt(record);
                 const durationMinutes = getAttendanceDurationMinutes(record);
+                const daily = dailySummaryByKey.get(
+                  `${record.employeeId}::${record.workDate}`,
+                );
+                const isFirstSession = daily?.segments[0]?.record.id === record.id;
 
                 return (
                   <tr
@@ -415,9 +702,14 @@ export default function DashboardAttendanceOverview({
                     </td>
 
                     <td className="px-4 py-3">
-                      <p className="font-medium text-slate-800">
-                        {divisionName}
-                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-700">
+                          {lineCode}
+                        </span>
+                        <p className="font-medium text-slate-800">
+                          {divisionName}
+                        </p>
+                      </div>
                       {(lineName || record.terminalId) && (
                         <p className="mt-0.5 text-xs text-slate-500">
                           {[lineName, record.terminalId]
@@ -493,15 +785,24 @@ export default function DashboardAttendanceOverview({
                     </td>
 
                     <td className="px-4 py-3">
-                      {present ? (
-                        <Badge tone="success" dot>
-                          Hadir
-                        </Badge>
-                      ) : (
-                        <Badge tone="danger" dot>
-                          Tidak Hadir
-                        </Badge>
-                      )}
+                      <div className="flex flex-col items-start gap-1">
+                        {present ? (
+                          <Badge tone="success" dot>
+                            Hadir
+                          </Badge>
+                        ) : (
+                          <Badge tone="danger" dot>
+                            Tidak Hadir
+                          </Badge>
+                        )}
+                        {present &&
+                          isFirstSession &&
+                          daily?.punctuality?.status === "late" && (
+                            <Badge tone="danger">
+                              {daily.punctuality.label}
+                            </Badge>
+                          )}
+                      </div>
                     </td>
 
                     <td className="px-4 py-3">
@@ -530,12 +831,13 @@ export default function DashboardAttendanceOverview({
             )}
           </tbody>
         </table>
+        )}
       </div>
 
       <Pagination
         page={safePage}
         pageSize={PAGE_SIZE}
-        totalItems={filteredRecords.length}
+        totalItems={activeListLength}
         onPageChange={setPage}
       />
     </Card>

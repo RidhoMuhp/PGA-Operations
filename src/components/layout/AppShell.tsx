@@ -31,6 +31,7 @@ import {
   productionTypes,
 } from "@/data/mockOperations";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
+import InternalChatWidget from "@/components/operations/InternalChatDrawer";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
@@ -580,6 +581,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="capitalize">{currentDate}</span>
               </div>
             )}
+
+            <InternalChatWidget />
 
             <div className="relative" ref={notificationsRef}>
               <button

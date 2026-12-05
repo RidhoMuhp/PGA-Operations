@@ -253,11 +253,17 @@ export function getOperationsSessionFromRequest(
   return parseOperationsSessionToken(extractSessionTokenFromRequest(request));
 }
 
-export function getOperationsReporterNameFromRequest(request: Request): string {
+export function getOperationsEffectiveRoleFromRequest(
+  request: Request,
+): AuthRole | null {
   const session = getOperationsSessionFromRequest(request);
-  if (session) return getReporterNameForRole(session.role);
-  if (!isOperationsAuthEnforced()) return getReporterNameForRole("developer");
-  return getReporterNameForRole(null);
+  if (session) return session.role;
+  if (!isOperationsAuthEnforced()) return "developer";
+  return null;
+}
+
+export function getOperationsReporterNameFromRequest(request: Request): string {
+  return getReporterNameForRole(getOperationsEffectiveRoleFromRequest(request));
 }
 
 export function getOperationsAuthenticationRequiredResponse(

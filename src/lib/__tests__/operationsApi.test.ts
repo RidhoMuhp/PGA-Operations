@@ -10,6 +10,7 @@ const mockGetWasteReport = vi.fn();
 let mockCurrentRole: AuthRole | null = "developer";
 
 vi.mock("@/lib/operationsAuth", () => ({
+  getOperationsEffectiveRoleFromRequest: () => mockCurrentRole,
   getOperationsReporterNameFromRequest: () =>
     getReporterNameForRole(mockCurrentRole),
 }));
@@ -407,5 +408,155 @@ describe("Account-based submittedBy derivation on report creation", () => {
     expect(body.report.submittedBy).toBe("Owner / Manajer");
     const sqlParams = mockQuery.mock.calls[0]?.[1] as unknown[];
     expect(sqlParams[1]).toBe("Owner / Manajer");
+  });
+});
+
+describe("Internal staff chat API (/api/operations/chat)", () => {
+  beforeEach(() => {
+    mockQuery.mockReset();
+    mockCurrentRole = "production_spv";
+  });
+
+  it("blocks unauthenticated public users from reading chat (401)", async () => {
+    mockCurrentRole = null;
+    const { GET } = await import("@/app/api/operations/chat/route");
+    const response = await GET(
+      new Request("http://localhost/api/operations/chat?channel=general"),
+    );
+    expect(response.status).toBe(401);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it("returns messages and latestByChannel for authenticated staff and handles missing table gracefully", async () => {
+    mockCurrentRole = "admin_staff";
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            channel: "general",
+            sender_role: "production_spv",
+            sender_label: "SPV / Penanggung Jawab Produksi",
+            message: "Laporan sagu hari ini sudah disubmit.",
+            created_at: "2026-12-04T07:00:00.000Z",
+          },
+          {
+            id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+            channel: "production",
+            sender_role: "manager",
+            sender_label: "Owner / Manajer",
+            message: "Cek stok tapioka sore ini.",
+            created_at: "2026-12-04T07:05:00.000Z",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            channel: "general",
+            sender_role: "production_spv",
+            sender_label: "SPV / Penanggung Jawab Produksi",
+            message: "Laporan sagu hari ini sudah disubmit.",
+            created_at: "2026-12-04T07:00:00.000Z",
+          },
+        ],
+      });
+
+    const { GET } = await import("@/app/api/operations/chat/route");
+    const okResponse = await GET(
+      new Request("http://localhost/api/operations/chat?channel=general"),
+    );
+    const okBody = await okResponse.json();
+    expect(okResponse.status).toBe(200);
+    expect(okBody.messages).toHaveLength(1);
+    expect(okBody.messages[0].senderRole).toBe("production_spv");
+    expect(okBody.latestByChannel.production).toBe("2026-12-04T07:05:00.000Z");
+    expect(okBody.latestMessageByChannel.production.message).toBe(
+      "Cek stok tapioka sore ini.",
+    );
+
+    mockQuery.mockRejectedValueOnce({ code: "42P01" });
+    const missingTableResponse = await GET(
+      new Request("http://localhost/api/operations/chat?channel=general"),
+    );
+    const missingBody = await missingTableResponse.json();
+    expect(missingTableResponse.status).toBe(503);
+    expect(missingBody.migrationRequired).toBe(true);
+  });
+
+  it("derives sender identity from logged-in role on POST and validates channel/message", async () => {
+    mockCurrentRole = "production_spv";
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          channel: "production",
+          sender_role: "production_spv",
+          sender_label: "SPV / Penanggung Jawab Produksi",
+          message: "Mesin 2 perlu cek teknisi.",
+          created_at: "2026-12-04T07:10:00.000Z",
+        },
+      ],
+    });
+
+    const { POST } = await import("@/app/api/operations/chat/route");
+    const response = await POST(
+      new Request("http://localhost/api/operations/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channel: "production",
+          message: "Mesin 2 perlu cek teknisi.",
+          senderRole: "manager",
+        }),
+      }),
+    );
+    const body = await response.json();
+    expect(response.status).toBe(201);
+    expect(body.message.senderRole).toBe("production_spv");
+    expect(body.message.senderLabel).toBe("SPV / Penanggung Jawab Produksi");
+    const params = mockQuery.mock.calls[0]?.[1] as unknown[];
+    expect(params[1]).toBe("production_spv");
+
+    const invalidChannel = await POST(
+      new Request("http://localhost/api/operations/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ channel: "unknown", message: "Halo" }),
+      }),
+    );
+    expect(invalidChannel.status).toBe(400);
+  });
+
+  it("enforces delete permissions: blocks deleting other role messages for non-manager/dev, allows own role and manager", async () => {
+    const { DELETE } = await import("@/app/api/operations/chat/[id]/route");
+    const msgId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+    mockCurrentRole = "production_spv";
+    mockQuery.mockResolvedValueOnce({
+      rows: [{ id: msgId, sender_role: "admin_staff" }],
+    });
+    const forbidden = await DELETE(
+      new Request(`http://localhost/api/operations/chat/${msgId}`, {
+        method: "DELETE",
+      }),
+      { params: Promise.resolve({ id: msgId }) },
+    );
+    expect(forbidden.status).toBe(403);
+
+    mockCurrentRole = "manager";
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [{ id: msgId, sender_role: "admin_staff" }],
+      })
+      .mockResolvedValueOnce({ rows: [] });
+    const managerOk = await DELETE(
+      new Request(`http://localhost/api/operations/chat/${msgId}`, {
+        method: "DELETE",
+      }),
+      { params: Promise.resolve({ id: msgId }) },
+    );
+    expect(managerOk.status).toBe(200);
   });
 });

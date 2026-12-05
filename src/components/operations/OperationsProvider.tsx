@@ -499,15 +499,23 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           throw new Error("Respons scan dari database tidak valid.");
         }
         const record = payload.record;
+        const closedRecords = Array.isArray(payload.closedRecords)
+          ? payload.closedRecords.filter(isAttendanceRecord)
+          : [];
+        const closedById = new Map(
+          closedRecords.map((closedItem) => [closedItem.id, closedItem]),
+        );
+
         setData((current) => {
-          const exists = current.attendance.some((item) => item.id === record.id);
+          const updatedList = current.attendance.map((item) => {
+            if (item.id === record.id) return record;
+            const closedMatch = closedById.get(item.id);
+            return closedMatch ?? item;
+          });
+          const exists = updatedList.some((item) => item.id === record.id);
           return {
             ...current,
-            attendance: exists
-              ? current.attendance.map((item) =>
-                  item.id === record.id ? record : item,
-                )
-              : [record, ...current.attendance],
+            attendance: exists ? updatedList : [record, ...updatedList],
           };
         });
         setPersistenceError("");

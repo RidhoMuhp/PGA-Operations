@@ -2,10 +2,12 @@ import "server-only";
 
 import { divisionName, isTapiocaProductionTypeId, productionTypes } from "@/data/mockOperations";
 import {
+  buildDailyEmployeeAttendanceSummaries,
   formatWorkDuration,
   getAttendanceCheckInAt,
   getAttendanceDurationMinutes,
   getAttendanceRemarkInfo,
+  getAttendanceUnitShortCode,
   isAttendancePresent,
 } from "@/lib/attendance";
 import {
@@ -1051,9 +1053,15 @@ async function buildAttendanceSheets(
     { division: string; total: number; present: number; absent: number; incomplete: number }
   >();
 
+  const dailySummaries = buildDailyEmployeeAttendanceSummaries(records);
+  const dailySummaryByKey = new Map(
+    dailySummaries.map((item) => [item.key, item]),
+  );
+
   const detailRows: Record<string, ExportCellValue>[] = records.map((record) => {
     const emp = employeeMap.get(record.employeeId);
     const divLabel = divisionName[record.divisionId] ?? record.divisionId;
+    const lineCode = getAttendanceUnitShortCode(record);
     const lineLabel = record.productionTypeId
       ? (productionTypeLabelMap.get(record.productionTypeId) ?? record.productionTypeId)
       : "—";
@@ -1064,6 +1072,13 @@ async function buildAttendanceSheets(
     const remark = getAttendanceRemarkInfo(record);
     const checkInAt = getAttendanceCheckInAt(record);
     const durationMinutes = present ? getAttendanceDurationMinutes(record) : null;
+    const daily = dailySummaryByKey.get(`${record.employeeId}::${record.workDate}`);
+    const isFirstSession = daily?.segments[0]?.record.id === record.id;
+    const punctualityText = !present
+      ? "—"
+      : isFirstSession && daily?.punctuality
+        ? daily.punctuality.label
+        : "Pindah Lini / Lanjutan";
 
     const bucket = divisionSummary.get(record.divisionId) ?? {
       division: divLabel,
@@ -1088,6 +1103,7 @@ async function buildAttendanceSheets(
       employeeId: record.employeeId,
       employeeName: emp?.name ?? "Pegawai tidak dikenal",
       division: divLabel,
+      lineCode,
       productionLine: lineLabel,
       terminalId: record.terminalId ?? "—",
       category: roleLabel,
@@ -1095,12 +1111,40 @@ async function buildAttendanceSheets(
       checkOut: present && record.checkOutAt ? formatIdClock(record.checkOutAt) : "—",
       durationMinutes: durationMinutes ?? null,
       durationText: durationMinutes !== null ? formatWorkDuration(durationMinutes) : "—",
+      punctuality: punctualityText,
       presenceStatus: present ? "Hadir" : "Tidak Hadir",
       remark: remark.label,
       notes: remark.detail ?? "",
       method: record.method === "manual" ? "Manual" : "Barcode",
     };
   });
+
+  const routeRows: Record<string, ExportCellValue>[] = dailySummaries.map(
+    (summary) => {
+      const emp = employeeMap.get(summary.employeeId);
+      return {
+        workDate: formatIdDate(summary.workDate),
+        employeeId: summary.employeeId,
+        employeeName: emp?.name ?? "Pegawai tidak dikenal",
+        routeShort: summary.routeShort,
+        routeDetailed: summary.routeDetailed,
+        transferCount: summary.transferCount,
+        firstCheckIn: summary.present ? formatIdClock(summary.firstCheckInAt) : "—",
+        lastCheckOut:
+          summary.present && summary.lastCheckOutAt
+            ? formatIdClock(summary.lastCheckOutAt)
+            : summary.hasOpenProductionSession
+              ? "Belum Pulang"
+              : "—",
+        totalDurationText:
+          summary.totalDurationMinutes !== null
+            ? formatWorkDuration(summary.totalDurationMinutes)
+            : "—",
+        punctuality: summary.punctuality?.label ?? "—",
+        checkOutTiming: summary.checkOutTiming?.label ?? (summary.hasOpenProductionSession ? "Aktif" : "—"),
+      };
+    },
+  );
 
   return [
     {
@@ -1110,6 +1154,7 @@ async function buildAttendanceSheets(
         { key: "employeeId", header: "ID Pegawai", width: 14 },
         { key: "employeeName", header: "Nama Pegawai", width: 24 },
         { key: "division", header: "Divisi", width: 14 },
+        { key: "lineCode", header: "Kode", width: 10 },
         { key: "productionLine", header: "Lini Produksi", width: 22 },
         { key: "terminalId", header: "Terminal", width: 20 },
         { key: "category", header: "Kategori Pekerjaan", width: 18 },
@@ -1117,12 +1162,30 @@ async function buildAttendanceSheets(
         { key: "checkOut", header: "Jam Pulang", width: 12 },
         { key: "durationMinutes", header: "Durasi (Menit)", type: "integer", width: 14 },
         { key: "durationText", header: "Durasi Kerja", width: 18 },
+        { key: "punctuality", header: "Ketepatan (08:15)", width: 22 },
         { key: "presenceStatus", header: "Status", width: 14 },
         { key: "remark", header: "Keterangan", width: 16 },
         { key: "notes", header: "Catatan", width: 28 },
         { key: "method", header: "Metode", width: 12 },
       ],
       rows: detailRows,
+    },
+    {
+      name: "Alur Perpindahan Harian",
+      columns: [
+        { key: "workDate", header: "Tanggal Kerja", type: "date", width: 15 },
+        { key: "employeeId", header: "ID Pegawai", width: 14 },
+        { key: "employeeName", header: "Nama Pegawai", width: 24 },
+        { key: "routeShort", header: "Kode Alur", width: 22 },
+        { key: "routeDetailed", header: "Alur & Jam Perpindahan", width: 46 },
+        { key: "transferCount", header: "Jumlah Pindah", type: "integer", width: 14 },
+        { key: "firstCheckIn", header: "Masuk Pertama", width: 14 },
+        { key: "lastCheckOut", header: "Pulang Terakhir", width: 15 },
+        { key: "totalDurationText", header: "Total Durasi", width: 18 },
+        { key: "punctuality", header: "Ketepatan Masuk", width: 22 },
+        { key: "checkOutTiming", header: "Status Pulang (17:00)", width: 22 },
+      ],
+      rows: routeRows,
     },
     {
       name: "Rekap per Divisi",

@@ -36,6 +36,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
+import InternalChatWidget from "@/components/operations/InternalChatDrawer";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import ProductionLineIcon from "@/components/operations/ProductionLineIcon";
 import ReportDetail from "@/components/reports/ReportDetail";
@@ -664,6 +665,8 @@ export default function HomeLauncher({
             <LayoutDashboard size={14} className="text-brand-600" aria-hidden="true" />
             <span className="hidden sm:inline">Dashboard</span>
           </Link>
+
+          <InternalChatWidget triggerVariant="pill" />
 
           {authEnforced &&
             (authenticated && activeRoleMeta ? (

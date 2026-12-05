@@ -454,6 +454,18 @@ create table if not exists public.operations_deleted_reports (
   unique (source, original_report_id)
 );
 
+create table if not exists public.operations_internal_messages (
+  id uuid primary key default gen_random_uuid(),
+  channel text not null default 'general'
+    check (channel in ('general', 'production', 'review')),
+  sender_role text not null
+    check (sender_role in ('developer', 'manager', 'admin_staff', 'production_spv')),
+  sender_label text not null,
+  message text not null
+    check (length(trim(message)) between 1 and 1000),
+  created_at timestamptz not null default now()
+);
+
 -- -----------------------------------------------------------------------------
 -- 5. Indexes & Uniqueness Guards
 -- -----------------------------------------------------------------------------
@@ -481,8 +493,11 @@ create index if not exists operations_deleted_reports_expiry_idx
   on public.operations_deleted_reports (expires_at);
 create index if not exists operations_deleted_reports_type_idx
   on public.operations_deleted_reports (report_type, deleted_at desc);
+create index if not exists operations_internal_messages_channel_created_idx
+  on public.operations_internal_messages (channel, created_at desc);
 
--- Always recreate barcode session unique index with the exact 6-column signature
+-- Always recreate barcode session unique index (active open session guard so
+-- production staff can transfer back and forth across lines within the same day)
 drop index if exists public.operations_attendance_barcode_session_unique;
 create unique index operations_attendance_barcode_session_unique
   on public.operations_attendance_records (
@@ -493,7 +508,7 @@ create unique index operations_attendance_barcode_session_unique
     session_id,
     (coalesce(attendance_role, ''))
   )
-  where method = 'barcode';
+  where method = 'barcode' and check_out_at is null;
 
 create unique index if not exists operations_attendance_department_daily_unique
   on public.operations_attendance_records (employee_id, division_id, work_date)
@@ -808,7 +823,8 @@ grant select, insert, update, delete on
   public.operations_attendance_terminals,
   public.operations_attendance_records,
   public.operations_reports,
-  public.operations_deleted_reports
+  public.operations_deleted_reports,
+  public.operations_internal_messages
   to pga_app;
 grant usage, select on all sequences in schema public to pga_app;
 grant execute on function public.create_thread_usage_report(date, text, text, jsonb)
@@ -830,7 +846,8 @@ begin
       public.operations_attendance_terminals,
       public.operations_attendance_records,
       public.operations_reports,
-      public.operations_deleted_reports
+      public.operations_deleted_reports,
+      public.operations_internal_messages
       to service_role';
     execute 'grant usage, select on all sequences in schema public to service_role';
     execute 'grant execute on function public.create_thread_usage_report(date, text, text, jsonb) to service_role';

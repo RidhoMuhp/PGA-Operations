@@ -12,6 +12,7 @@ import {
   getAttendanceDurationMinutes,
   getAttendancePresenceLabel,
   getProductionAttendanceCompletionStatus,
+  getProductionLineShortCode,
 } from "@/lib/attendance";
 import {
   Alert,
@@ -214,15 +215,28 @@ export default function TerminalAttendanceScreen({
   return (
     <div className="space-y-6">
       <header className="rounded-xl bg-navy-900 p-5 text-white shadow-xs sm:p-6">
-        <p className="font-mono text-xs font-medium uppercase tracking-wider text-brand-300">
-          Terminal Absensi · {terminal.id}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-mono text-xs font-medium uppercase tracking-wider text-brand-300">
+            Terminal Absensi · {terminal.id}
+          </p>
+          {isProductionTerminal &&
+            getProductionLineShortCode(terminal.productionTypeId) && (
+              <span className="rounded-md border border-brand-400/40 bg-brand-500/20 px-2 py-0.5 font-mono text-[11px] font-bold tracking-wider text-brand-200">
+                Kode: {getProductionLineShortCode(terminal.productionTypeId)}
+              </span>
+            )}
+        </div>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
               {terminalTitle}
             </h2>
-            <p className="mt-1 text-sm text-slate-300">{terminal.location}</p>
+            <p className="mt-1 text-sm text-slate-300">
+              {terminal.location}
+              {isProductionTerminal
+                ? " · Jam kerja 08:00–17:00 WIB (toleransi 15 menit s/d 08:15 · pindah lini otomatis Check-Out sesi lama)"
+                : ""}
+            </p>
           </div>
           <p
             aria-live="off"

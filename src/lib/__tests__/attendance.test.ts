@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  buildDailyEmployeeAttendanceSummaries,
   calculateWorkDurationMinutes,
+  evaluateCheckInPunctuality,
+  evaluateCheckOutTiming,
   formatWorkDuration,
   getAttendanceCheckInAt,
   getAttendanceDurationMinutes,
   getAttendancePresenceLabel,
   getAttendanceRemarkInfo,
   getProductionAttendanceCompletionStatus,
+  getProductionLineShortCode,
   isAttendancePresent,
   isProductionStaffRole,
 } from "@/lib/attendance";
@@ -127,6 +131,116 @@ describe("attendance domain helpers", () => {
     expect(isProductionStaffRole("Warehouse Staff")).toBe(false);
     expect(isProductionStaffRole("Petugas Kebersihan")).toBe(false);
     expect(isProductionStaffRole("Cleaning Service")).toBe(false);
+  });
+
+  it("maps short production line codes and enforces 08:00-17:00 WIB (+15m tolerance) punctuality rules", () => {
+    expect(getProductionLineShortCode("sagu")).toBe("SG");
+    expect(getProductionLineShortCode("tapioka-1kg")).toBe("TP-1K");
+    expect(getProductionLineShortCode("tapioka-500gr")).toBe("TP-500");
+    expect(getProductionLineShortCode("tapioka-200gr")).toBe("TP-200");
+    expect(getProductionLineShortCode("tapioka-2kg")).toBe("TP-2K");
+    expect(getProductionLineShortCode("maizena")).toBe("MZ");
+    expect(getProductionLineShortCode("maizena-rk")).toBe("MZ-RK");
+
+    // 08:00 WIB (01:00 UTC) & 08:15 WIB (01:15 UTC) -> Tepat Waktu
+    expect(evaluateCheckInPunctuality("2026-12-05T01:00:00.000Z")).toEqual({
+      status: "on_time",
+      lateMinutes: 0,
+      label: "Tepat Waktu",
+    });
+    expect(evaluateCheckInPunctuality("2026-12-05T01:15:00.000Z")).toEqual({
+      status: "on_time",
+      lateMinutes: 0,
+      label: "Tepat Waktu",
+    });
+    // 08:16 WIB (01:16 UTC) -> Terlambat 16 menit
+    expect(evaluateCheckInPunctuality("2026-12-05T01:16:00.000Z")).toEqual({
+      status: "late",
+      lateMinutes: 16,
+      label: "Terlambat 16 menit",
+    });
+    // 09:05 WIB (02:05 UTC) -> Terlambat 1 jam 5 menit
+    expect(evaluateCheckInPunctuality("2026-12-05T02:05:00.000Z")).toEqual({
+      status: "late",
+      lateMinutes: 65,
+      label: "Terlambat 1 jam 5 menit",
+    });
+
+    // Check-out vs 17:00 WIB (10:00 UTC)
+    expect(evaluateCheckOutTiming("2026-12-05T09:30:00.000Z")).toEqual({
+      status: "early",
+      diffMinutes: 30,
+      label: "Pulang Awal (-30 menit)",
+    });
+    expect(evaluateCheckOutTiming("2026-12-05T10:00:00.000Z")).toEqual({
+      status: "on_time",
+      diffMinutes: 0,
+      label: "Selesai Tepat Waktu",
+    });
+    expect(evaluateCheckOutTiming("2026-12-05T10:30:00.000Z")).toEqual({
+      status: "overtime",
+      diffMinutes: 30,
+      label: "Lembur (+30 menit)",
+    });
+  });
+
+  it("aggregates multi-line daily transfer routes (SG -> TP-1K -> SG) without flagging midday transfers as late", () => {
+    const summaries = buildDailyEmployeeAttendanceSummaries([
+      {
+        id: "r1",
+        employeeId: "EMP-001",
+        divisionId: "production",
+        productionTypeId: "sagu",
+        terminalId: "TERM-SAGU-01",
+        workDate: "2026-12-05",
+        scannedAt: "2026-12-05T01:05:00.000Z", // 08:05 WIB
+        checkInAt: "2026-12-05T01:05:00.000Z",
+        checkOutAt: "2026-12-05T03:30:00.000Z", // 10:30 WIB
+        workDurationMinutes: 145,
+        notes: "Pindah ke TP-1K",
+        method: "barcode",
+      },
+      {
+        id: "r2",
+        employeeId: "EMP-001",
+        divisionId: "production",
+        productionTypeId: "tapioka-1kg",
+        terminalId: "TERM-TAPIOKA-1KG-01",
+        workDate: "2026-12-05",
+        scannedAt: "2026-12-05T03:30:00.000Z", // 10:30 WIB
+        checkInAt: "2026-12-05T03:30:00.000Z",
+        checkOutAt: "2026-12-05T06:30:00.000Z", // 13:30 WIB
+        workDurationMinutes: 180,
+        notes: "Pindah dari SG · Pindah ke SG",
+        method: "barcode",
+      },
+      {
+        id: "r3",
+        employeeId: "EMP-001",
+        divisionId: "production",
+        productionTypeId: "sagu",
+        terminalId: "TERM-SAGU-01",
+        workDate: "2026-12-05",
+        scannedAt: "2026-12-05T06:30:00.000Z", // 13:30 WIB
+        checkInAt: "2026-12-05T06:30:00.000Z",
+        checkOutAt: "2026-12-05T10:00:00.000Z", // 17:00 WIB
+        workDurationMinutes: 210,
+        notes: "Pindah dari TP-1K",
+        method: "barcode",
+      },
+    ]);
+
+    expect(summaries).toHaveLength(1);
+    const day = summaries[0];
+    expect(day.routeShort).toBe("SG → TP-1K → SG");
+    expect(day.routeDetailed).toBe(
+      "SG (08:05–10:30) → TP-1K (10:30–13:30) → SG (13:30–17:00)",
+    );
+    expect(day.transferCount).toBe(2);
+    expect(day.totalDurationMinutes).toBe(535);
+    expect(day.punctuality?.status).toBe("on_time");
+    expect(day.checkOutTiming?.status).toBe("on_time");
+    expect(day.hasOpenProductionSession).toBe(false);
   });
 
   it("separates Hadir vs Tidak Hadir status from Keterangan (Sakit, Izin, Cuti, Alpa, Belum Lengkap, Sudah Pulang)", () => {
@@ -284,6 +398,7 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [employeeRow] })
       .mockResolvedValueOnce({ rows: [saguTerminal] })
+      .mockResolvedValueOnce({ rows: [] }) // todayProductionRows
       .mockResolvedValueOnce({ rows: [insertedRow] });
 
     const response = await postAttendance({
@@ -306,6 +421,7 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [employeeRow] })
       .mockResolvedValueOnce({ rows: [saguTerminal] })
+      .mockResolvedValueOnce({ rows: [] }) // todayProductionRows
       .mockRejectedValueOnce({ code: "23505" });
 
     const response = await postAttendance({
@@ -525,6 +641,7 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [employeeRow] })
       .mockResolvedValueOnce({ rows: [tapiokaTerminal] })
+      .mockResolvedValueOnce({ rows: [] }) // todayProductionRows
       .mockResolvedValueOnce({ rows: [insertedTapiokaRow] });
 
     const validResponse = await postAttendance({
@@ -538,5 +655,85 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     expect(validResponse.status).toBe(200);
     expect(validBody.success).toBe(true);
     expect(validBody.record.attendanceRole).toBe("production_staff");
+  });
+
+  it("auto checks out active SG session and opens TP-1K session when transferring production lines", async () => {
+    const tapiokaTerminal = {
+      id: "TERM-TAPIOKA-1KG-01",
+      division_id: "production",
+      production_type_id: "tapioka-1kg",
+      location: "Area Produksi Tapioka 1 KG",
+      is_active: true,
+    };
+
+    const openSaguRow: AttendanceRow = {
+      id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      employee_id: "EMP-001",
+      division_id: "production",
+      production_type_id: "sagu",
+      terminal_id: "TERM-SAGU-01",
+      attendance_role: "production_staff",
+      attendance_status: "present",
+      notes: null,
+      session_id: "TERM-SAGU-01:2026-12-05",
+      work_date: "2026-12-05",
+      scanned_at: "2026-12-05T01:00:00.000Z",
+      check_in_at: "2026-12-05T01:00:00.000Z",
+      check_out_at: null,
+      work_duration_minutes: null,
+      method: "barcode",
+      reviewed_at: null,
+    };
+
+    const closedSaguRow: AttendanceRow = {
+      ...openSaguRow,
+      check_out_at: "2026-12-05T03:30:00.000Z",
+      work_duration_minutes: 150,
+      notes: "Pindah ke TP-1K",
+    };
+
+    const newTapiokaRow: AttendanceRow = {
+      id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      employee_id: "EMP-001",
+      division_id: "production",
+      production_type_id: "tapioka-1kg",
+      terminal_id: "TERM-TAPIOKA-1KG-01",
+      attendance_role: "production_staff",
+      attendance_status: "present",
+      notes: "Pindah dari SG",
+      session_id: "TERM-TAPIOKA-1KG-01:2026-12-05",
+      work_date: "2026-12-05",
+      scanned_at: "2026-12-05T03:30:00.000Z",
+      check_in_at: "2026-12-05T03:30:00.000Z",
+      check_out_at: null,
+      work_duration_minutes: null,
+      method: "barcode",
+      reviewed_at: null,
+    };
+
+    mockQuery
+      .mockResolvedValueOnce({ rows: [employeeRow] })
+      .mockResolvedValueOnce({ rows: [tapiokaTerminal] })
+      .mockResolvedValueOnce({ rows: [openSaguRow] }) // todayProductionRows
+      .mockResolvedValueOnce({ rows: [closedSaguRow] }) // auto-close SG
+      .mockResolvedValueOnce({ rows: [newTapiokaRow] }); // insert TP-1K
+
+    const response = await postAttendance({
+      barcode: "PGA-0001",
+      terminalId: "TERM-TAPIOKA-1KG-01",
+      attendanceRole: "production_staff",
+      attendanceType: "check_in",
+      workDate: "2026-12-05",
+    });
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.success).toBe(true);
+    expect(body.message).toContain("PINDAH dari SG");
+    expect(body.message).toContain("MASUK TP-1K");
+    expect(body.record.notes).toBe("Pindah dari SG");
+    expect(body.closedRecords).toHaveLength(1);
+    expect(body.closedRecords[0].notes).toBe("Pindah ke TP-1K");
+    expect(body.closedRecords[0].workDurationMinutes).toBe(150);
   });
 });
