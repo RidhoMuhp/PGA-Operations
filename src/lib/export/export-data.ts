@@ -88,6 +88,25 @@ function sumNullable(values: Array<number | null | undefined>): number {
   return values.reduce<number>((sum, val) => sum + (val ?? 0), 0);
 }
 
+function buildTotalsRow(
+  rows: Record<string, ExportCellValue>[],
+  labelKey: string,
+  numericKeys: string[],
+  labelText = "TOTAL",
+): Record<string, ExportCellValue> | undefined {
+  if (rows.length === 0) return undefined;
+  const totals: Record<string, ExportCellValue> = {
+    [labelKey]: labelText,
+  };
+  for (const key of numericKeys) {
+    totals[key] = rows.reduce<number>((sum, row) => {
+      const val = row[key];
+      return sum + (typeof val === "number" && Number.isFinite(val) ? val : 0);
+    }, 0);
+  }
+  return totals;
+}
+
 async function fetchOperationsReports(
   params: ParsedExportParams,
   options?: {
@@ -103,59 +122,66 @@ async function fetchOperationsReports(
     return `$${values.length}`;
   };
 
-  if (params.dateFrom) {
-    conditions.push(`report_date >= ${pushParam(params.dateFrom)}::date`);
-  }
-  if (params.dateTo) {
-    conditions.push(`report_date <= ${pushParam(params.dateTo)}::date`);
-  }
-  if (params.division) {
-    conditions.push(`division_id = ${pushParam(params.division)}`);
-  }
-  if (params.status) {
-    conditions.push(`status = ${pushParam(params.status)}`);
-  }
-  if (options?.productionTypeIds && options.productionTypeIds.length > 0) {
-    conditions.push(
-      `production_type_id = any(${pushParam(options.productionTypeIds)}::text[])`,
-    );
-  } else if (params.productionType) {
-    if (isTapiocaProductionTypeId(params.productionType)) {
-      conditions.push(
-        `production_type_id = any(${pushParam(["tapioka-1kg", "tapioka-200gr", "tapioka-500gr", "tapioka-2kg"])}::text[])`,
-      );
-    } else {
-      conditions.push(`production_type_id = ${pushParam(params.productionType)}`);
-    }
-  }
-  if (options?.reportTypeSlug) {
-    conditions.push(`report_type_slug = ${pushParam(options.reportTypeSlug)}`);
-  } else if (params.slug) {
-    conditions.push(`report_type_slug = ${pushParam(params.slug)}`);
-  }
-
-  const whereClause =
-    conditions.length > 0 ? `where ${conditions.join(" and ")}` : "";
-  const limitParam = pushParam(MAX_EXPORT_ROWS + 1);
-
-  const { rows } = await query<OperationsReportRow>(
-    `select * from public.operations_reports
-     ${whereClause}
-     order by report_date desc, created_at desc
-     limit ${limitParam}`,
-    values,
-  );
-
+  const isLegacyWasteId = Boolean(params.reportId?.startsWith("legacy-waste-"));
   const mapped: OperationsReport[] = [];
-  for (const row of rows) {
-    try {
-      mapped.push(mapOperationsReportRow(row));
-    } catch (error) {
-      console.error("Skipping invalid report row during export", {
-        id: row.id,
-        reportNumber: row.report_number,
-        error: error instanceof Error ? error.message : String(error),
-      });
+
+  if (!isLegacyWasteId) {
+    if (params.reportId) {
+      conditions.push(`id::text = ${pushParam(params.reportId)}`);
+    }
+    if (params.dateFrom) {
+      conditions.push(`report_date >= ${pushParam(params.dateFrom)}::date`);
+    }
+    if (params.dateTo) {
+      conditions.push(`report_date <= ${pushParam(params.dateTo)}::date`);
+    }
+    if (params.division) {
+      conditions.push(`division_id = ${pushParam(params.division)}`);
+    }
+    if (params.status) {
+      conditions.push(`status = ${pushParam(params.status)}`);
+    }
+    if (options?.productionTypeIds && options.productionTypeIds.length > 0) {
+      conditions.push(
+        `production_type_id = any(${pushParam(options.productionTypeIds)}::text[])`,
+      );
+    } else if (params.productionType) {
+      if (isTapiocaProductionTypeId(params.productionType)) {
+        conditions.push(
+          `production_type_id = any(${pushParam(["tapioka-1kg", "tapioka-200gr", "tapioka-500gr", "tapioka-2kg"])}::text[])`,
+        );
+      } else {
+        conditions.push(`production_type_id = ${pushParam(params.productionType)}`);
+      }
+    }
+    if (options?.reportTypeSlug) {
+      conditions.push(`report_type_slug = ${pushParam(options.reportTypeSlug)}`);
+    } else if (params.slug) {
+      conditions.push(`report_type_slug = ${pushParam(params.slug)}`);
+    }
+
+    const whereClause =
+      conditions.length > 0 ? `where ${conditions.join(" and ")}` : "";
+    const limitParam = pushParam(MAX_EXPORT_ROWS + 1);
+
+    const { rows } = await query<OperationsReportRow>(
+      `select * from public.operations_reports
+       ${whereClause}
+       order by report_date desc, created_at desc
+       limit ${limitParam}`,
+      values,
+    );
+
+    for (const row of rows) {
+      try {
+        mapped.push(mapOperationsReportRow(row));
+      } catch (error) {
+        console.error("Skipping invalid report row during export", {
+          id: row.id,
+          reportNumber: row.report_number,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
   }
 
@@ -165,6 +191,7 @@ async function fetchOperationsReports(
       throw new Error("Data laporan barang bekas gagal dimuat dari PostgreSQL.");
     }
     for (const report of wasteResult.reports) {
+      if (params.reportId && report.id !== params.reportId) continue;
       if (params.dateFrom && report.reportDate < params.dateFrom) continue;
       if (params.dateTo && report.reportDate > params.dateTo) continue;
       if (params.division && report.divisionId !== params.division) continue;
@@ -347,6 +374,12 @@ function buildSaguSheets(reports: OperationsReport[]): ExportSheetDefinition[] {
         { key: "notes", header: "Catatan", width: 28 },
       ],
       rows: summaryRows,
+      totalsRow: buildTotalsRow(summaryRows, "reportNumber", [
+        "totalRoll",
+        "totalDus",
+        "totalMaterialKg",
+        "totalMaterialSacks",
+      ]),
     },
     {
       name: "Produk & Bahan Baku",
@@ -457,6 +490,13 @@ function buildMaizenaSheets(reports: OperationsReport[]): ExportSheetDefinition[
         { key: "notes", header: "Catatan", width: 28 },
       ],
       rows: summaryRows,
+      totalsRow: buildTotalsRow(summaryRows, "reportNumber", [
+        "maizenaRoll",
+        "totalKg",
+        "totalDus",
+        "totalMatKg",
+        "totalMatSacks",
+      ]),
     },
     {
       name: "Produk & Bahan Baku",
@@ -585,6 +625,14 @@ function buildTapiokaSheets(reports: OperationsReport[]): ExportSheetDefinition[
         { key: "notes", header: "Catatan", width: 28 },
       ],
       rows: summaryRows,
+      totalsRow: buildTotalsRow(summaryRows, "reportNumber", [
+        "totalSacks",
+        "totalMatKg",
+        "totalMatSacks",
+        "plasticRollKilograms",
+        "rejectSheets",
+        "wastePeKg",
+      ]),
     },
     {
       name: "Produk & Bahan Baku",
@@ -677,6 +725,12 @@ function buildRawMaterialUsageSheets(
         { key: "status", header: "Status", width: 15 },
       ],
       rows: detailRows,
+      totalsRow: buildTotalsRow(detailRows, "reportNumber", [
+        "openingStock",
+        "palletTotal",
+        "used",
+        "remaining",
+      ]),
     },
   ];
 }
@@ -718,6 +772,7 @@ function buildWeighingSheets(
         { key: "status", header: "Status", width: 15 },
       ],
       rows: detailRows,
+      totalsRow: buildTotalsRow(detailRows, "reportNumber", ["quantityZak"]),
     },
   ];
 }
@@ -773,6 +828,12 @@ function buildMachineStockSheets(
         { key: "status", header: "Status", width: 15 },
       ],
       rows: detailRows,
+      totalsRow: buildTotalsRow(detailRows, "reportNumber", [
+        "openingStock",
+        "added",
+        "used",
+        "remaining",
+      ]),
     },
   ];
 }
@@ -845,6 +906,7 @@ function buildHandoverSheets(
         { key: "notes", header: "Keterangan", width: 26 },
       ],
       rows: detailRows,
+      totalsRow: buildTotalsRow(detailRows, "reportNumber", ["totalQty"]),
     },
   ];
 }
@@ -958,6 +1020,10 @@ function buildWasteMaterialSheets(
         { key: "notes", header: "Catatan", width: 28 },
       ],
       rows: detailRows,
+      totalsRow: buildTotalsRow(detailRows, "reportNumber", [
+        "quantity",
+        "weightKg",
+      ]),
     },
     buildGenericReportSummarySheet("Ringkasan Laporan", reports),
   ];
@@ -1197,6 +1263,11 @@ async function buildAttendanceSheets(
         { key: "incomplete", header: "Belum Pulang (Produksi)", type: "integer", width: 22 },
       ],
       rows: Array.from(divisionSummary.values()),
+      totalsRow: buildTotalsRow(
+        Array.from(divisionSummary.values()),
+        "division",
+        ["total", "present", "absent", "incomplete"],
+      ),
     },
   ];
 }
@@ -1208,6 +1279,7 @@ export async function buildExportWorkbookPayload(
 ): Promise<ExportWorkbookPayload> {
   const config = exportModuleRegistry[params.module];
   let sheets: ExportSheetDefinition[];
+  let detailReports: OperationsReport[] = [];
 
   switch (params.module) {
     case "attendance":
@@ -1217,6 +1289,7 @@ export async function buildExportWorkbookPayload(
       const reports = await fetchOperationsReports(params, {
         productionTypeIds: ["sagu"],
       });
+      detailReports = reports;
       sheets = buildSaguSheets(reports);
       break;
     }
@@ -1224,6 +1297,7 @@ export async function buildExportWorkbookPayload(
       const reports = await fetchOperationsReports(params, {
         productionTypeIds: ["maizena-rk", "maizena"],
       });
+      detailReports = reports;
       sheets = buildMaizenaSheets(reports);
       break;
     }
@@ -1236,6 +1310,7 @@ export async function buildExportWorkbookPayload(
           "tapioka-2kg",
         ],
       });
+      detailReports = reports;
       sheets = buildTapiokaSheets(reports);
       break;
     }
@@ -1243,6 +1318,7 @@ export async function buildExportWorkbookPayload(
       const reports = await fetchOperationsReports(params, {
         reportTypeSlug: "pemakaian-bahan-baku-produksi",
       });
+      detailReports = reports;
       sheets = buildRawMaterialUsageSheets(reports);
       break;
     }
@@ -1250,6 +1326,7 @@ export async function buildExportWorkbookPayload(
       const reports = await fetchOperationsReports(params, {
         reportTypeSlug: "timbangan-hasil-produksi",
       });
+      detailReports = reports;
       sheets = buildWeighingSheets(reports);
       break;
     }
@@ -1257,6 +1334,7 @@ export async function buildExportWorkbookPayload(
       const reports = await fetchOperationsReports(params, {
         reportTypeSlug: "pemakaian-benang",
       });
+      detailReports = reports;
       sheets = buildMachineStockSheets(reports, "thread");
       break;
     }
@@ -1264,6 +1342,7 @@ export async function buildExportWorkbookPayload(
       const reports = await fetchOperationsReports(params, {
         reportTypeSlug: "pemakaian-karung",
       });
+      detailReports = reports;
       sheets = buildMachineStockSheets(reports, "sack");
       break;
     }
@@ -1271,6 +1350,7 @@ export async function buildExportWorkbookPayload(
       const reports = await fetchOperationsReports(params, {
         reportTypeSlug: "serah-terima-hasil-produksi",
       });
+      detailReports = reports;
       sheets = buildHandoverSheets(reports);
       break;
     }
@@ -1278,6 +1358,7 @@ export async function buildExportWorkbookPayload(
       const reports = await fetchOperationsReports(params, {
         reportTypeSlug: "perbaikan-kanji",
       });
+      detailReports = reports;
       sheets = buildKanjiReworkSheets(reports);
       break;
     }
@@ -1286,6 +1367,7 @@ export async function buildExportWorkbookPayload(
         reportTypeSlug: "laporan-plastik-kardus-bekas",
         includeLegacyWaste: true,
       });
+      detailReports = reports;
       sheets = buildWasteMaterialSheets(reports, params.itemType);
       break;
     }
@@ -1295,6 +1377,7 @@ export async function buildExportWorkbookPayload(
       const reports = await fetchOperationsReports(params, {
         includeLegacyWaste: true,
       });
+      detailReports = reports;
       sheets = [
         buildGenericReportSummarySheet(
           params.module === "approvals" ? "Approval Laporan" : "Rekap Laporan",
@@ -1305,14 +1388,28 @@ export async function buildExportWorkbookPayload(
     }
   }
 
+  const singleReport =
+    params.reportId && detailReports.length === 1 ? detailReports[0] : null;
+
   return {
-    title: config.title,
-    moduleName: config.moduleName,
-    periodLabel: formatPeriodLabel(params.dateFrom, params.dateTo),
-    filterSummary: buildFilterSummary(params),
+    title: singleReport ? singleReport.reportName : config.title,
+    moduleName: singleReport ? singleReport.reportNumber : config.moduleName,
+    periodLabel: singleReport
+      ? formatIdDate(singleReport.reportDate)
+      : formatPeriodLabel(params.dateFrom, params.dateTo),
+    filterSummary: singleReport
+      ? `Detail Laporan · ${singleReport.department}`
+      : buildFilterSummary(params),
     exportedAt: now,
     exportedByLabel,
     sheets,
     csvSheetIndex: 0,
+    ...(detailReports.length > 0 ? { detailReports } : {}),
+    ...(singleReport
+      ? {
+          detailFirst: true,
+          filenameHint: `pga-detail-${singleReport.reportNumber}`,
+        }
+      : {}),
   };
 }

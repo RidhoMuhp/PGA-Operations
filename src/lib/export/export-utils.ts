@@ -51,6 +51,7 @@ export interface ParsedExportParams {
   search?: string;
   itemType?: string;
   slug?: string;
+  reportId?: string;
 }
 
 export type ParseExportParamsResult =
@@ -152,6 +153,11 @@ export function parseExportQueryParams(
     return { ok: false, error: "Parameter kategori laporan tidak valid." };
   }
 
+  const rawReportId = searchParams.get("reportId")?.trim() || "";
+  if (rawReportId && !/^[a-zA-Z0-9_-]{1,80}$/.test(rawReportId)) {
+    return { ok: false, error: "Parameter ID laporan tidak valid." };
+  }
+
   return {
     ok: true,
     params: {
@@ -167,6 +173,7 @@ export function parseExportQueryParams(
       ...(rawSearch ? { search: rawSearch } : {}),
       ...(rawItemType && rawItemType !== "all" ? { itemType: rawItemType } : {}),
       ...(rawSlug ? { slug: rawSlug } : {}),
+      ...(rawReportId ? { reportId: rawReportId } : {}),
     },
   };
 }

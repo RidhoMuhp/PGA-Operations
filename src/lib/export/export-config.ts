@@ -4,6 +4,7 @@ import {
   REVIEW_ARCHIVE_ROLES,
   type AuthRole,
 } from "@/lib/authRoles";
+import type { OperationsReport } from "@/types/operations";
 
 export const EXPORT_COMPANY_NAME = "PT Pancaran Gemilang Abadi";
 export const MAX_EXPORT_ROWS = 10_000;
@@ -204,6 +205,7 @@ export interface ExportSheetDefinition {
   name: string;
   columns: ExportColumnDefinition[];
   rows: Record<string, ExportCellValue>[];
+  totalsRow?: Record<string, ExportCellValue>;
 }
 
 export interface ExportWorkbookPayload {
@@ -215,4 +217,7 @@ export interface ExportWorkbookPayload {
   exportedByLabel: string;
   sheets: ExportSheetDefinition[];
   csvSheetIndex?: number;
+  detailReports?: OperationsReport[];
+  detailFirst?: boolean;
+  filenameHint?: string;
 }

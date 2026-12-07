@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { FileSpreadsheet, Loader2, Pencil, Trash2 } from "lucide-react";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { Report } from "@/types/report";
 import { ThreadUsageReport } from "@/types/threadUsage";
 import type { MachineStockUsage } from "@/types/threadUsage";
@@ -63,10 +64,68 @@ export default function ReportDetail({
   onEdit?: () => void;
   onDelete?: () => Promise<void>;
 }) {
+  const { authenticated, role } = useAuthSession();
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
 
   if (!report) return null;
+
+  const canExportDetail = Boolean(authenticated && role);
+
+  const exportDetailExcel = async () => {
+    if (!canExportDetail || exporting) return;
+    setExporting(true);
+    setExportError("");
+    try {
+      const url = `/api/operations/export?module=all-reports&format=xlsx&reportId=${encodeURIComponent(report.id)}`;
+      const response = await fetch(url, { cache: "no-store" });
+      if (!response.ok) {
+        let message = "Gagal mengekspor detail laporan ke Excel.";
+        try {
+          const data: unknown = await response.json();
+          if (
+            typeof data === "object" &&
+            data !== null &&
+            "error" in data &&
+            typeof data.error === "string"
+          ) {
+            message = data.error;
+          }
+        } catch {
+          // ignore JSON parse error
+        }
+        throw new Error(message);
+      }
+
+      const blob = await response.blob();
+      const disposition = response.headers.get("content-disposition");
+      const filenameMatch = disposition
+        ? /filename="?([^";]+)"?/i.exec(disposition)
+        : null;
+      const safeReportNumber = report.reportNumber.replace(/[^a-zA-Z0-9-_]/g, "-");
+      const filename =
+        filenameMatch?.[1] || `pga-detail-${safeReportNumber}.xlsx`;
+
+      const objectUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(objectUrl);
+    } catch (error) {
+      setExportError(
+        error instanceof Error
+          ? error.message
+          : "Gagal mengekspor detail laporan ke Excel.",
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const productionTypeId =
     "productionTypeId" in report && typeof report.productionTypeId === "string"
@@ -164,27 +223,47 @@ export default function ReportDetail({
       footer={
         <div className="space-y-3">
           {deleteError && <Alert tone="danger">{deleteError}</Alert>}
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button variant="secondary" size="md" onClick={onClose} disabled={deleting}>
-              Tutup
-            </Button>
-            {onDelete && (
-              <Button
-                variant="danger-outline"
-                size="md"
-                onClick={() => void deleteReport()}
-                disabled={deleting}
-              >
-                <Trash2 size={15} />
-                {deleting ? "Menghapus..." : "Hapus Laporan"}
+          {exportError && <Alert tone="danger">{exportError}</Alert>}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              {canExportDetail && (
+                <Button
+                  variant="secondary"
+                  size="md"
+                  onClick={() => void exportDetailExcel()}
+                  disabled={exporting || deleting}
+                >
+                  {exporting ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <FileSpreadsheet size={15} className="text-emerald-700" />
+                  )}
+                  {exporting ? "Mengekspor Excel..." : "Export Excel"}
+                </Button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button variant="secondary" size="md" onClick={onClose} disabled={deleting}>
+                Tutup
               </Button>
-            )}
-            {onEdit && (
-              <Button variant="primary" size="md" onClick={onEdit} disabled={deleting}>
-                <Pencil size={15} />
-                Edit Laporan
-              </Button>
-            )}
+              {onDelete && (
+                <Button
+                  variant="danger-outline"
+                  size="md"
+                  onClick={() => void deleteReport()}
+                  disabled={deleting}
+                >
+                  <Trash2 size={15} />
+                  {deleting ? "Menghapus..." : "Hapus Laporan"}
+                </Button>
+              )}
+              {onEdit && (
+                <Button variant="primary" size="md" onClick={onEdit} disabled={deleting}>
+                  <Pencil size={15} />
+                  Edit Laporan
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       }

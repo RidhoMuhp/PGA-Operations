@@ -185,7 +185,7 @@ describe("Centralized Export Engine (CSV & ExcelJS)", () => {
 
     const valid = parseExportQueryParams(
       new URLSearchParams(
-        "module=all-reports&format=xlsx&dateFrom=2026-11-01&dateTo=2026-12-01&status=approved&division=production",
+        "module=all-reports&format=xlsx&dateFrom=2026-11-01&dateTo=2026-12-01&status=approved&division=production&reportId=rep-001",
       ),
     );
     expect(valid.ok).toBe(true);
@@ -194,7 +194,146 @@ describe("Centralized Export Engine (CSV & ExcelJS)", () => {
       expect(valid.params.dateTo).toBe("2026-12-01");
       expect(valid.params.status).toBe("approved");
       expect(valid.params.division).toBe("production");
+      expect(valid.params.reportId).toBe("rep-001");
     }
+
+    expect(
+      parseExportQueryParams(
+        new URLSearchParams("module=all-reports&format=xlsx&reportId=bad id!"),
+      ).ok,
+    ).toBe(false);
+  });
+
+  it("renders Detail Laporan worksheet matching ReportDetail sections, totals row, and print pageSetup", async () => {
+    const sampleSaguReport = {
+      id: "11111111-1111-4111-8111-111111111111",
+      reportNumber: "PRD-SG-20261207-001",
+      reportName: "Laporan Produksi Sagu",
+      reportTypeSlug: "laporan-produksi-sagu",
+      divisionId: "production" as const,
+      productionTypeId: "sagu" as const,
+      department: "Produksi" as const,
+      submittedBy: "SPV Produksi",
+      reportDate: "2026-12-07",
+      status: "approved" as const,
+      notes: "Produksi berjalan lancar tanpa kendala mesin.",
+      createdAt: "2026-12-07T08:00:00.000Z",
+      saguProduction: {
+        operatorNames: ["Budi Santoso"],
+        technicianNames: ["Agus Pratama"],
+        productionStaffNames: ["Dedi", "Rina"],
+        responsibleName: "Hendra",
+        machineCounters: [
+          { machineNumber: 1, counter: 1250 },
+          { machineNumber: 2, counter: 1100 },
+        ],
+        rollCounts: [12, 15],
+        products: [
+          { productType: "Sagu Merpati 500 gr" as const, dus: 140 },
+          { productType: "Sagu Merpati 1 kg" as const, dus: 85 },
+        ],
+        rawMaterials: [
+          { materialType: "Tepung Sagu" as const, kilograms: 2250, sacks: 45 },
+        ],
+      },
+    };
+
+    const sampleMaterialReport = {
+      id: "22222222-2222-4222-8222-222222222222",
+      reportNumber: "PRD-BB-20261207-001",
+      reportName: "Pemakaian Bahan Baku Produksi",
+      reportTypeSlug: "pemakaian-bahan-baku-produksi",
+      divisionId: "production" as const,
+      department: "Produksi" as const,
+      submittedBy: "SPV Produksi",
+      reportDate: "2026-12-07",
+      status: "submitted" as const,
+      createdAt: "2026-12-07T09:00:00.000Z",
+      productionMaterialUsage: {
+        materials: [
+          {
+            materialType: "SPM" as const,
+            machines: Array.from({ length: 12 }, (_, idx) => ({
+              machineNumber: idx + 1,
+              openingStock: idx === 0 ? 50 : 0,
+              palletQuantities: Array.from({ length: 20 }, (_, p) =>
+                idx === 0 && p === 0 ? 20 : 0,
+              ),
+              used: idx === 0 ? 45 : 0,
+              remaining: idx === 0 ? 25 : 0,
+            })),
+          },
+        ],
+      },
+    };
+
+    const buffer = await buildExcelBuffer({
+      title: "Laporan Produksi Sagu",
+      moduleName: "PRD-SG-20261207-001",
+      periodLabel: "07 Des 2026",
+      filterSummary: "Detail Laporan · Produksi",
+      exportedAt: new Date("2026-12-07T10:00:00.000Z"),
+      exportedByLabel: "Owner / Manajer",
+      detailFirst: true,
+      detailReports: [sampleSaguReport, sampleMaterialReport],
+      sheets: [
+        {
+          name: "Ringkasan",
+          columns: [
+            { key: "reportNumber", header: "No. Laporan" },
+            { key: "totalDus", header: "Total Dus", type: "integer" },
+            { key: "status", header: "Status" },
+          ],
+          rows: [
+            {
+              reportNumber: "PRD-SG-20261207-001",
+              totalDus: 225,
+              status: "Disetujui",
+            },
+          ],
+          totalsRow: {
+            reportNumber: "TOTAL",
+            totalDus: 225,
+          },
+        },
+      ],
+    });
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer as unknown as ExcelJS.Buffer);
+
+    // Detail Laporan must be first when detailFirst=true
+    expect(wb.worksheets[0].name).toBe("Detail Laporan");
+    expect(wb.worksheets[1].name).toBe("Ringkasan");
+
+    const detailSheet = wb.worksheets[0];
+    expect(detailSheet.pageSetup.fitToPage).toBe(true);
+    expect(detailSheet.pageSetup.fitToWidth).toBe(1);
+    expect(detailSheet.pageSetup.orientation).toBe("landscape"); // 14-col matrix
+
+    const allValues: string[] = [];
+    detailSheet.eachRow((row) => {
+      row.eachCell((cell) => {
+        if (cell.value !== null && cell.value !== undefined) {
+          allValues.push(String(cell.value));
+        }
+      });
+    });
+
+    expect(allValues).toContain("PT PANCARAN GEMILANG ABADI");
+    expect(allValues).toContain("Data Produksi Tepung Sagu");
+    expect(allValues).toContain("Hasil Produksi");
+    expect(allValues).toContain("Bahan Baku Terpakai");
+    expect(allValues).toContain("Catatan Pemakaian Bahan Baku Produksi (zak)");
+    expect(allValues).toContain("M12");
+    expect(allValues).toContain("Sisa");
+    expect(allValues).toContain("225");
+
+    // Tabular summary sheet includes styled TOTAL footer row and print setup
+    const summarySheet = wb.worksheets[1];
+    expect(summarySheet.getCell(8, 1).value).toBe("TOTAL");
+    expect(summarySheet.getCell(8, 2).value).toBe(225);
+    expect(summarySheet.pageSetup.fitToWidth).toBe(1);
   });
 });
 
@@ -293,6 +432,81 @@ describe("GET /api/operations/export RBAC & multi-module endpoint", () => {
       );
       expect(csvRes.status).toBe(200);
     }
+
+    infoSpy.mockRestore();
+  });
+
+  it("exports a single report in Detail Laporan format via reportId for all staff roles", async () => {
+    const adminToken = createOperationsSessionToken("admin_staff")!;
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          id: "33333333-3333-4333-8333-333333333333",
+          report_number: "GDG-BNG-20261207-001",
+          report_name: "Pemakaian Benang",
+          report_type_slug: "pemakaian-benang",
+          division_id: "warehouse",
+          production_type_id: null,
+          department: "Gudang",
+          submitted_by: "SPV Produksi",
+          report_date: "2026-12-07",
+          status: "approved",
+          notes: "Stok benang aman.",
+          payload: {
+            machineUsage: [
+              {
+                machine: 1,
+                color: "Putih",
+                openingStock: 10,
+                added: 5,
+                used: 8,
+                remaining: 7,
+              },
+              {
+                machine: 2,
+                color: "Biru",
+                openingStock: 6,
+                added: 4,
+                used: 3,
+                remaining: 7,
+              },
+            ],
+          },
+          created_at: "2026-12-07T08:00:00.000Z",
+          updated_at: "2026-12-07T08:00:00.000Z",
+        },
+      ],
+    });
+    mockListWasteReports.mockResolvedValueOnce({ reports: [] });
+
+    const res = await callExport(
+      "module=all-reports&format=xlsx&reportId=33333333-3333-4333-8333-333333333333",
+      adminToken,
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toContain(
+      "pga-detail-GDG-BNG-20261207-001.xlsx",
+    );
+
+    const wb = new ExcelJS.Workbook();
+    const arrayBuf = await res.arrayBuffer();
+    await wb.xlsx.load(arrayBuf);
+    expect(wb.worksheets[0].name).toBe("Detail Laporan");
+
+    const sheetTexts: string[] = [];
+    wb.worksheets[0].eachRow((row) => {
+      row.eachCell((cell) => {
+        if (cell.value !== null && cell.value !== undefined) {
+          sheetTexts.push(String(cell.value));
+        }
+      });
+    });
+    expect(sheetTexts).toContain("Catatan Pemakaian Benang (roll/cone)");
+    expect(sheetTexts).toContain("M1");
+    expect(sheetTexts).toContain("TOTAL");
+    expect(sheetTexts).toContain("14");
 
     infoSpy.mockRestore();
   });

@@ -53,13 +53,15 @@ export async function GET(request: Request) {
       now,
     );
 
-    const filename = buildExportFilename(
-      moduleConfig.filePrefix,
-      params.format,
-      params.dateFrom,
-      params.dateTo,
-      now,
-    );
+    const filename = workbookPayload.filenameHint
+      ? `${workbookPayload.filenameHint.replace(/[^a-zA-Z0-9-_]/g, "-")}.${params.format}`
+      : buildExportFilename(
+          moduleConfig.filePrefix,
+          params.format,
+          params.dateFrom,
+          params.dateTo,
+          now,
+        );
 
     let buffer: Buffer;
     let contentType: string;
