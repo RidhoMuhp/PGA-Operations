@@ -104,7 +104,7 @@ export default function AttendanceBarcodeScanner({
 
   const submitBarcode = useCallback(
     async (value: string, focusInput = true) => {
-      if (categorizedAttendance && !attendanceRole) {
+      if (categorizedAttendance && !isCheckOutMode && !attendanceRole) {
         setFeedback({
           success: false,
           message: "Pilih kategori absensi sebelum memindai barcode.",
@@ -127,7 +127,9 @@ export default function AttendanceBarcodeScanner({
         const result = await recordAttendance(
           scannedBarcode,
           terminal.id,
-          categorizedAttendance ? attendanceRole || undefined : undefined,
+          categorizedAttendance && !isCheckOutMode
+            ? attendanceRole || undefined
+            : undefined,
           isProductionTerminal ? attendanceType : undefined,
         );
         setFeedback(result);
@@ -151,6 +153,7 @@ export default function AttendanceBarcodeScanner({
       attendanceRole,
       attendanceType,
       categorizedAttendance,
+      isCheckOutMode,
       isProductionTerminal,
       onSaved,
       recordAttendance,
@@ -213,7 +216,7 @@ export default function AttendanceBarcodeScanner({
 
   const openCamera = () => {
     setCameraError("");
-    if (categorizedAttendance && !attendanceRole) {
+    if (categorizedAttendance && !isCheckOutMode && !attendanceRole) {
       setFeedback({
         success: false,
         message: "Pilih kategori absensi sebelum membuka kamera.",
@@ -261,31 +264,7 @@ export default function AttendanceBarcodeScanner({
 
       <CardContent className="space-y-4">
         <form onSubmit={submitScan} className="space-y-4">
-          {/* 1. Kategori Pekerjaan (komponen lama, tidak diubah) */}
-          {categorizedAttendance && (
-            <FieldLabel label="Kategori absensi" required>
-              <select
-                value={attendanceRole}
-                onChange={(event) => {
-                  const selectedRole = attendanceRoleOptions.find(
-                    (option) => option.value === event.target.value,
-                  );
-                  setAttendanceRole(selectedRole?.value ?? "");
-                }}
-                disabled={controlsDisabled}
-                className={`${controlBaseClass} min-h-11`}
-              >
-                <option value="">Pilih kategori untuk scan ini</option>
-                {attendanceRoleOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </FieldLabel>
-          )}
-
-          {/* 2. Jenis Absensi (komponen baru khusus terminal Produksi) */}
+          {/* 1. Jenis Absensi (khusus terminal Produksi) */}
           {isProductionTerminal && (
             <fieldset disabled={controlsDisabled} className="space-y-1.5">
               <legend className="flex items-center gap-1 text-[13px] font-medium text-slate-700">
@@ -374,7 +353,7 @@ export default function AttendanceBarcodeScanner({
                         >
                           {isCheckInOption
                             ? "Check In · Catat jam masuk"
-                            : "Check Out · Catat jam pulang"}
+                            : "Check Out · 1× scan semua produksi"}
                         </span>
                       </span>
                     </label>
@@ -382,6 +361,39 @@ export default function AttendanceBarcodeScanner({
                 })}
               </div>
             </fieldset>
+          )}
+
+          {/* 2. Kategori Pekerjaan (hanya wajib saat Absen Masuk; saat Pulang otomatis lintas lini produksi) */}
+          {categorizedAttendance && !isCheckOutMode && (
+            <FieldLabel label="Kategori absensi" required>
+              <select
+                value={attendanceRole}
+                onChange={(event) => {
+                  const selectedRole = attendanceRoleOptions.find(
+                    (option) => option.value === event.target.value,
+                  );
+                  setAttendanceRole(selectedRole?.value ?? "");
+                }}
+                disabled={controlsDisabled}
+                className={`${controlBaseClass} min-h-11`}
+              >
+                <option value="">Pilih kategori untuk scan ini</option>
+                {attendanceRoleOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </FieldLabel>
+          )}
+
+          {isCheckOutMode && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
+              <strong>Absen Pulang 1× untuk Semua Produksi:</strong> pegawai
+              cukup scan pulang sekali di terminal produksi mana saja, dan
+              seluruh sesi aktif di semua divisi produksi hari ini otomatis
+              tercatat keluar.
+            </div>
           )}
 
           {/* 3. Input / Scanner Barcode Pekerja (komponen lama dipertahankan) */}

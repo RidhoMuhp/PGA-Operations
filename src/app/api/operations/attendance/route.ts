@@ -135,12 +135,17 @@ export async function POST(request: Request) {
       );
     }
 
-    const requiresAttendanceRole = usesAttendanceRole(
-      terminal.production_type_id,
-    );
+    const requiresAttendanceRole =
+      attendanceType !== "check_out" &&
+      usesAttendanceRole(terminal.production_type_id);
     if (
       (requiresAttendanceRole && !isAttendanceRole(body.attendanceRole)) ||
-      (!requiresAttendanceRole && body.attendanceRole !== undefined)
+      (!requiresAttendanceRole &&
+        attendanceType !== "check_out" &&
+        body.attendanceRole !== undefined) ||
+      (attendanceType === "check_out" &&
+        body.attendanceRole !== undefined &&
+        !isAttendanceRole(body.attendanceRole))
     ) {
       return Response.json(
         {
@@ -165,45 +170,46 @@ export async function POST(request: Request) {
       getProductionLineShortCode(terminal.production_type_id) ?? terminal.id;
 
     if (isProductionTerminal && attendanceType === "check_out") {
-      const { rows: existingRows } = await query<AttendanceRow>(
+      const { rows: todayProductionRows } = await query<AttendanceRow>(
         `select * from public.operations_attendance_records
          where employee_id = $1
            and division_id = 'production'
-           and production_type_id = $2
-           and terminal_id = $3
-           and session_id = $4
-           and coalesce(attendance_role, '') = coalesce($5, '')
+           and work_date = $2
            and method = 'barcode'
-         order by (check_out_at is null) desc, coalesce(check_in_at, scanned_at) desc
-         limit 1`,
-        [
-          employee.employee_id,
-          terminal.production_type_id,
-          terminal.id,
-          sessionId,
-          attendanceRole,
-        ],
+         order by coalesce(check_in_at, scanned_at) asc`,
+        [employee.employee_id, workDate],
       );
-      const existing = existingRows[0];
-      if (!existing) {
+
+      if (todayProductionRows.length === 0) {
         return Response.json(
           {
             success: false,
-            error: `${employee.full_name} belum memiliki catatan absen masuk di terminal ${targetCode} (${terminal.id}) hari ini${roleSuffix}. Lakukan absen masuk terlebih dahulu.`,
+            error: `${employee.full_name} belum memiliki catatan absen masuk di lini produksi mana pun hari ini. Lakukan absen masuk terlebih dahulu.`,
           },
           { status: 404 },
         );
       }
-      if (existing.check_out_at) {
+
+      const openSessions = todayProductionRows.filter((item) => !item.check_out_at);
+      if (openSessions.length === 0) {
+        const latestClosed = [...todayProductionRows]
+          .filter((item) => Boolean(item.check_out_at))
+          .sort((a, b) =>
+            (b.check_out_at ?? "").localeCompare(a.check_out_at ?? ""),
+          )[0];
+        const closedClock = latestClosed?.check_out_at
+          ? ` pukul ${formatClock(latestClosed.check_out_at)}`
+          : "";
         return Response.json(
           {
             success: false,
-            error: `${employee.full_name} sudah melakukan absen pulang (Check Out) pada sesi ini pukul ${formatClock(existing.check_out_at)}${roleSuffix}. Scan duplikat tidak disimpan.`,
+            error: `${employee.full_name} sudah melakukan absen pulang (Check Out) hari ini${closedClock}. Scan duplikat tidak disimpan.`,
           },
           { status: 409 },
         );
       }
 
+      const crossLineNote = `Pulang via ${targetCode}`;
       const { rows: updatedRows } = await query<AttendanceRow>(
         `update public.operations_attendance_records
          set check_in_at = coalesce(check_in_at, scanned_at),
@@ -211,35 +217,81 @@ export async function POST(request: Request) {
              work_duration_minutes = floor(
                extract(epoch from (now() - coalesce(check_in_at, scanned_at))) / 60
              )::integer,
-             attendance_status = coalesce(attendance_status, 'present')
-         where id = $1
+             attendance_status = coalesce(attendance_status, 'present'),
+             notes = case
+               when production_type_id is distinct from $3 then
+                 case
+                   when coalesce(trim(notes), '') = '' then $4
+                   else trim(notes) || ' · ' || $4
+                 end
+               else notes
+             end
+         where employee_id = $1
+           and division_id = 'production'
+           and work_date = $2
+           and method = 'barcode'
            and check_out_at is null
          returning *`,
-        [existing.id],
+        [
+          employee.employee_id,
+          workDate,
+          terminal.production_type_id,
+          crossLineNote,
+        ],
       );
-      const updated = updatedRows[0];
-      if (!updated) {
+
+      if (updatedRows.length === 0) {
         return Response.json(
           {
             success: false,
-            error: `${employee.full_name} sudah melakukan absen pulang (Check Out) pada sesi ini${roleSuffix}.`,
+            error: `${employee.full_name} sudah melakukan absen pulang (Check Out) pada semua sesi produksi hari ini.`,
           },
           { status: 409 },
         );
       }
 
-      const durationText = formatWorkDuration(updated.work_duration_minutes);
-      const checkOutTiming = updated.check_out_at
-        ? evaluateCheckOutTiming(updated.check_out_at)
+      const sortedUpdated = [...updatedRows].sort((a, b) =>
+        (a.check_in_at ?? a.scanned_at).localeCompare(
+          b.check_in_at ?? b.scanned_at,
+        ),
+      );
+      const primary =
+        sortedUpdated.find(
+          (row) => row.production_type_id === terminal.production_type_id,
+        ) ?? sortedUpdated[sortedUpdated.length - 1];
+
+      const closedLineCodes = Array.from(
+        new Set(
+          sortedUpdated.map(
+            (row) =>
+              getProductionLineShortCode(row.production_type_id) ??
+              row.terminal_id ??
+              "PRD",
+          ),
+        ),
+      );
+      const isSameLineOnly =
+        closedLineCodes.length === 1 && closedLineCodes[0] === targetCode;
+
+      const durationText = formatWorkDuration(primary.work_duration_minutes);
+      const checkOutTiming = primary.check_out_at
+        ? evaluateCheckOutTiming(primary.check_out_at)
         : null;
       const timingSuffix =
         checkOutTiming && checkOutTiming.status !== "on_time"
           ? ` · ${checkOutTiming.label}`
           : "";
+
+      const summaryMessage = isSameLineOnly
+        ? `${employee.full_name} tercatat PULANG di ${targetCode} (${terminal.id}) · Durasi kerja: ${durationText}${timingSuffix}.`
+        : `${employee.full_name} tercatat PULANG via ${targetCode} — semua sesi aktif produksi (${closedLineCodes.join(", ")}) otomatis dicatat keluar · Durasi: ${durationText}${timingSuffix}.`;
+
+      const mappedClosedRecords = sortedUpdated.map(mapAttendanceRow);
       return Response.json({
         success: true,
-        message: `${employee.full_name} tercatat PULANG${roleSuffix} di ${targetCode} (${terminal.id}) · Durasi kerja: ${durationText}${timingSuffix}.`,
-        record: mapAttendanceRow(updated),
+        message: summaryMessage,
+        record: mapAttendanceRow(primary),
+        closedRecords: mappedClosedRecords,
       });
     }
 

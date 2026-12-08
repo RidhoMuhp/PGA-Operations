@@ -736,4 +736,115 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     expect(body.closedRecords[0].notes).toBe("Pindah ke TP-1K");
     expect(body.closedRecords[0].workDurationMinutes).toBe(150);
   });
+
+  it("closes all open production sessions across divisions with 1x check-out without requiring attendanceRole", async () => {
+    const tapiokaTerminal = {
+      id: "TERM-TAPIOKA-1KG-01",
+      division_id: "production",
+      production_type_id: "tapioka-1kg",
+      location: "Area Produksi Tapioka 1 KG",
+      is_active: true,
+    };
+
+    const openSaguRow: AttendanceRow = {
+      id: "11111111-aaaa-4aaa-8aaa-111111111111",
+      employee_id: "EMP-001",
+      division_id: "production",
+      production_type_id: "sagu",
+      terminal_id: "TERM-SAGU-01",
+      attendance_role: "machine_operator",
+      attendance_status: "present",
+      notes: null,
+      session_id: "TERM-SAGU-01:2026-12-07",
+      work_date: "2026-12-07",
+      scanned_at: "2026-12-07T01:00:00.000Z",
+      check_in_at: "2026-12-07T01:00:00.000Z",
+      check_out_at: null,
+      work_duration_minutes: null,
+      method: "barcode",
+      reviewed_at: null,
+    };
+
+    const openMaizenaRow: AttendanceRow = {
+      id: "22222222-bbbb-4bbb-8bbb-222222222222",
+      employee_id: "EMP-001",
+      division_id: "production",
+      production_type_id: "maizena",
+      terminal_id: "TERM-MAIZENA-01",
+      attendance_role: "production_staff",
+      attendance_status: "present",
+      notes: "Pindah dari SG",
+      session_id: "TERM-MAIZENA-01:2026-12-07",
+      work_date: "2026-12-07",
+      scanned_at: "2026-12-07T04:00:00.000Z",
+      check_in_at: "2026-12-07T04:00:00.000Z",
+      check_out_at: null,
+      work_duration_minutes: null,
+      method: "barcode",
+      reviewed_at: null,
+    };
+
+    const closedSaguRow: AttendanceRow = {
+      ...openSaguRow,
+      check_out_at: "2026-12-07T10:00:00.000Z",
+      work_duration_minutes: 540,
+      notes: "Pulang via TP-1K",
+    };
+
+    const closedMaizenaRow: AttendanceRow = {
+      ...openMaizenaRow,
+      check_out_at: "2026-12-07T10:00:00.000Z",
+      work_duration_minutes: 360,
+      notes: "Pindah dari SG · Pulang via TP-1K",
+    };
+
+    mockQuery
+      .mockResolvedValueOnce({ rows: [employeeRow] })
+      .mockResolvedValueOnce({ rows: [tapiokaTerminal] })
+      .mockResolvedValueOnce({ rows: [openSaguRow, openMaizenaRow] }) // todayProductionRows
+      .mockResolvedValueOnce({ rows: [closedSaguRow, closedMaizenaRow] }); // universal check-out UPDATE
+
+    // Notice: no attendanceRole passed even though TP-1K normally requires it on check-in
+    const response = await postAttendance({
+      barcode: "PGA-0001",
+      terminalId: "TERM-TAPIOKA-1KG-01",
+      attendanceType: "check_out",
+      workDate: "2026-12-07",
+    });
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.success).toBe(true);
+    expect(body.message).toContain("PULANG via TP-1K");
+    expect(body.message).toContain("SG, MZ");
+    expect(body.closedRecords).toHaveLength(2);
+    expect(body.closedRecords[0].checkOutAt).toBe("2026-12-07T10:00:00.000Z");
+    expect(body.closedRecords[1].checkOutAt).toBe("2026-12-07T10:00:00.000Z");
+    expect(body.record.id).toBe(closedMaizenaRow.id);
+
+    // Subsequent duplicate check-out scan returns 409 across all production lines
+    mockQuery
+      .mockResolvedValueOnce({ rows: [employeeRow] })
+      .mockResolvedValueOnce({ rows: [tapiokaTerminal] })
+      .mockResolvedValueOnce({ rows: [closedSaguRow, closedMaizenaRow] });
+
+    const duplicateRes = await postAttendance({
+      barcode: "PGA-0001",
+      terminalId: "TERM-TAPIOKA-1KG-01",
+      attendanceType: "check_out",
+      workDate: "2026-12-07",
+    });
+    expect(duplicateRes.status).toBe(409);
+  });
+
+  it("recognizes chained transfer-out notes like 'Pindah dari SG · Pindah ke MZ'", () => {
+    const info = getAttendanceRemarkInfo({
+      divisionId: "production",
+      attendanceStatus: "present",
+      checkOutAt: "2026-12-07T06:00:00.000Z",
+      method: "barcode",
+      notes: "Pindah dari SG · Pindah ke MZ",
+    });
+    expect(info.label).toBe("Pindah Lini");
+  });
 });

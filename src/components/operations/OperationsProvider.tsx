@@ -507,15 +507,36 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
         );
 
         setData((current) => {
+          const seenIds = new Set<string>();
           const updatedList = current.attendance.map((item) => {
-            if (item.id === record.id) return record;
+            if (item.id === record.id) {
+              seenIds.add(item.id);
+              return record;
+            }
             const closedMatch = closedById.get(item.id);
-            return closedMatch ?? item;
+            if (closedMatch) {
+              seenIds.add(item.id);
+              return closedMatch;
+            }
+            return item;
           });
-          const exists = updatedList.some((item) => item.id === record.id);
+          const missingRecords: AttendanceRecord[] = [];
+          if (!seenIds.has(record.id)) {
+            missingRecords.push(record);
+            seenIds.add(record.id);
+          }
+          for (const closedItem of closedRecords) {
+            if (!seenIds.has(closedItem.id)) {
+              missingRecords.push(closedItem);
+              seenIds.add(closedItem.id);
+            }
+          }
           return {
             ...current,
-            attendance: exists ? updatedList : [record, ...updatedList],
+            attendance:
+              missingRecords.length > 0
+                ? [...missingRecords, ...updatedList]
+                : updatedList,
           };
         });
         setPersistenceError("");

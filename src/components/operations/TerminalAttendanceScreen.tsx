@@ -234,7 +234,7 @@ export default function TerminalAttendanceScreen({
             <p className="mt-1 text-sm text-slate-300">
               {terminal.location}
               {isProductionTerminal
-                ? " · Jam kerja 08:00–17:00 WIB (toleransi 15 menit s/d 08:15 · pindah lini otomatis Check-Out sesi lama)"
+                ? " · Jam kerja 08:00–17:00 WIB (toleransi s/d 08:15 · pindah lini otomatis Check-Out sesi lama · 1× scan pulang menutup semua sesi produksi)"
                 : ""}
             </p>
           </div>
@@ -501,16 +501,23 @@ export default function TerminalAttendanceScreen({
                             </Badge>
                           </td>
                           <td className="px-4 py-3">
-                            <Badge
-                              tone={
-                                completion === "complete" ? "info" : "warning"
-                              }
-                              dot
-                            >
-                              {completion === "complete"
-                                ? "Lengkap"
-                                : "Belum Lengkap"}
-                            </Badge>
+                            <div className="space-y-0.5">
+                              <Badge
+                                tone={
+                                  completion === "complete" ? "info" : "warning"
+                                }
+                                dot
+                              >
+                                {completion === "complete"
+                                  ? "Lengkap"
+                                  : "Belum Lengkap"}
+                              </Badge>
+                              {record.notes && (
+                                <p className="text-[11px] text-slate-500">
+                                  {record.notes}
+                                </p>
+                              )}
+                            </div>
                           </td>
                         </>
                       ) : (

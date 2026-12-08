@@ -160,7 +160,7 @@ export function evaluateCheckOutTiming(
 }
 
 export function isTransferClosedNote(notes: string | null | undefined): boolean {
-  return Boolean(notes && /^Pindah ke\s+/i.test(notes.trim()));
+  return Boolean(notes && /(?:^|·\s*)Pindah ke\s+/i.test(notes.trim()));
 }
 
 export function formatWorkClock(isoTimestamp: string): string {
