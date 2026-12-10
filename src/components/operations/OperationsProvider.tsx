@@ -135,7 +135,7 @@ function isEmployee(value: unknown): value is Employee {
 
 function isTerminal(value: unknown): value is AttendanceTerminal {
   if (!isRecord(value)) return false;
-  const validDivisions = ["production", "warehouse", "cleaning"];
+  const validDivisions = ["production", "warehouse", "operations", "cleaning"];
   const isProductionTerminal = value.divisionId === "production";
   return (
     typeof value.id === "string" &&
