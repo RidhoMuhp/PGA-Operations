@@ -128,21 +128,28 @@ export async function PATCH(
     }
 
     const hasCheckOutField = "checkOutAt" in body;
-    if (hasCheckOutField && current.division_id !== "production") {
+    const isTimedShiftRecord =
+      current.division_id === "production" ||
+      current.division_id === "operations";
+    if (hasCheckOutField && !isTimedShiftRecord) {
       return Response.json(
-        { error: "Waktu pulang hanya berlaku untuk absensi Produksi." },
+        {
+          error:
+            "Waktu pulang hanya berlaku untuk absensi Produksi atau Absensi Awal.",
+        },
         { status: 400 },
       );
     }
 
     const nextScannedAtIso = new Date(body.scannedAt).toISOString();
-    let nextCheckInAt: string | null =
-      current.division_id === "production" ? nextScannedAtIso : (current.check_in_at ?? null);
+    let nextCheckInAt: string | null = isTimedShiftRecord
+      ? nextScannedAtIso
+      : (current.check_in_at ?? null);
     let nextCheckOutAt: string | null = current.check_out_at ?? null;
     let nextWorkDurationMinutes: number | null =
       current.work_duration_minutes ?? null;
 
-    if (current.division_id === "production") {
+    if (isTimedShiftRecord) {
       if (hasCheckOutField) {
         if (body.checkOutAt === null || body.checkOutAt === "") {
           nextCheckOutAt = null;
@@ -210,7 +217,7 @@ export async function PATCH(
         : current.session_id;
 
     const { rows: updatedRows } =
-      current.division_id === "production"
+      isTimedShiftRecord
         ? await query<AttendanceRow>(
             `update public.operations_attendance_records
              set employee_id = $1, work_date = $2, scanned_at = $3, session_id = $4,

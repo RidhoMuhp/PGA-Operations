@@ -7,6 +7,7 @@ import AttendanceRecordDialog from "@/components/operations/AttendanceRecordDial
 import ExportActionBar from "@/components/operations/ExportActionBar";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import {
+  evaluateCheckInPunctuality,
   formatWorkDuration,
   getAttendanceCheckInAt,
   getAttendanceDurationMinutes,
@@ -28,6 +29,7 @@ import {
 import {
   divisionName,
   getLocalDateString,
+  isGeneralAttendanceTerminal,
   productionTypes,
 } from "@/data/mockOperations";
 import {
@@ -87,13 +89,16 @@ export default function TerminalAttendanceScreen({
   } | null>(null);
 
   const isProductionTerminal = terminal.divisionId === "production";
+  const isGeneralTerminal = isGeneralAttendanceTerminal(terminal);
+  const supportsCheckInOut = isProductionTerminal || isGeneralTerminal;
   const categorizedAttendance = usesAttendanceRole(terminal.productionTypeId);
 
   const productionType = productionTypes.find(
     (type) => type.id === terminal.productionTypeId,
   );
-  const terminalTitle =
-    productionType?.name ?? `Absensi ${divisionName[terminal.divisionId]}`;
+  const terminalTitle = isGeneralTerminal
+    ? "Absensi Awal — Seluruh Pegawai"
+    : (productionType?.name ?? `Absensi ${divisionName[terminal.divisionId]}`);
   const today = now ? getLocalDateString(now) : summaryDate;
 
   const todayRecords = useMemo(
@@ -146,6 +151,45 @@ export default function TerminalAttendanceScreen({
   const scannedEmployeeCount = new Set(
     todayScans.map((record) => record.employeeId),
   ).size;
+
+  // For Absensi Awal (TERM-GENERAL-01), map each employee's assigned production lines on the selected date
+  const assignedLinesByEmployee = useMemo(() => {
+    const map = new Map<string, string[]>();
+    if (!isGeneralTerminal) return map;
+    for (const record of data.attendance) {
+      if (
+        record.divisionId === "production" &&
+        record.workDate === summaryDate &&
+        record.productionTypeId
+      ) {
+        const code =
+          getProductionLineShortCode(record.productionTypeId) ??
+          record.productionTypeId;
+        const list = map.get(record.employeeId) ?? [];
+        if (!list.includes(code)) list.push(code);
+        map.set(record.employeeId, list);
+      }
+    }
+    return map;
+  }, [data.attendance, isGeneralTerminal, summaryDate]);
+
+  const todayAssignedEmployeeCount = useMemo(() => {
+    if (!isGeneralTerminal) return 0;
+    const assignedToday = new Set(
+      data.attendance
+        .filter(
+          (record) =>
+            record.divisionId === "production" && record.workDate === today,
+        )
+        .map((record) => record.employeeId),
+    );
+    return new Set(
+      todayRecords
+        .filter((record) => record.method === "barcode")
+        .map((record) => record.employeeId)
+        .filter((employeeId) => assignedToday.has(employeeId)),
+    ).size;
+  }, [data.attendance, isGeneralTerminal, today, todayRecords]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000);
@@ -208,9 +252,11 @@ export default function TerminalAttendanceScreen({
     ? categorizedAttendance
       ? 8
       : 7
-    : categorizedAttendance
+    : isGeneralTerminal
       ? 7
-      : 6;
+      : categorizedAttendance
+        ? 7
+        : 6;
 
   return (
     <div className="space-y-6">
@@ -219,12 +265,18 @@ export default function TerminalAttendanceScreen({
           <p className="font-mono text-xs font-medium uppercase tracking-wider text-brand-300">
             Terminal Absensi · {terminal.id}
           </p>
-          {isProductionTerminal &&
+          {isGeneralTerminal ? (
+            <span className="rounded-md border border-emerald-400/40 bg-emerald-500/20 px-2 py-0.5 font-mono text-[11px] font-bold tracking-wider text-emerald-200">
+              Kode: AWAL · Apel Pagi
+            </span>
+          ) : (
+            isProductionTerminal &&
             getProductionLineShortCode(terminal.productionTypeId) && (
               <span className="rounded-md border border-brand-400/40 bg-brand-500/20 px-2 py-0.5 font-mono text-[11px] font-bold tracking-wider text-brand-200">
                 Kode: {getProductionLineShortCode(terminal.productionTypeId)}
               </span>
-            )}
+            )
+          )}
         </div>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -232,10 +284,13 @@ export default function TerminalAttendanceScreen({
               {terminalTitle}
             </h2>
             <p className="mt-1 text-sm text-slate-300">
-              {terminal.location}
-              {isProductionTerminal
-                ? " · Jam kerja 08:00–17:00 WIB (toleransi s/d 08:15 · pindah lini otomatis Check-Out sesi lama · 1× scan pulang menutup semua sesi produksi)"
-                : ""}
+              {isGeneralTerminal
+                ? "Absensi datang seluruh pegawai sebelum jam 08:00 WIB (toleransi 15 menit s/d 08:15) sebelum pembagian lini produksi · 1× scan pulang menutup semua sesi aktif."
+                : `${terminal.location}${
+                    isProductionTerminal
+                      ? " · Jam kerja 08:00–17:00 WIB (toleransi s/d 08:15 · pindah lini otomatis Check-Out sesi lama · 1× scan pulang menutup semua sesi produksi)"
+                      : ""
+                  }`}
             </p>
           </div>
           <p
@@ -274,6 +329,15 @@ export default function TerminalAttendanceScreen({
               <p className="tabular mt-4 text-4xl font-semibold tracking-tight text-emerald-950">
                 {ready ? scannedEmployeeCount : "—"}
               </p>
+              {isGeneralTerminal && ready && (
+                <p className="tabular mt-2 text-xs text-emerald-800">
+                  Sudah masuk lini:{" "}
+                  <strong>{todayAssignedEmployeeCount}</strong> · Belum dibagi:{" "}
+                  <strong>
+                    {Math.max(0, scannedEmployeeCount - todayAssignedEmployeeCount)}
+                  </strong>
+                </p>
+              )}
               {isProductionTerminal && ready && (
                 <p className="tabular mt-2 text-xs text-emerald-800">
                   Sudah pulang: <strong>{todayCheckedOutCount}</strong> · Belum
@@ -299,10 +363,10 @@ export default function TerminalAttendanceScreen({
                   <p className="font-mono text-xs text-slate-500">
                     {latestEmployee.id}
                   </p>
-                  {isProductionTerminal ? (
+                  {supportsCheckInOut ? (
                     <div className="tabular space-y-1 pt-1.5 text-xs text-slate-700">
                       <p>
-                        Masuk:{" "}
+                        {isGeneralTerminal ? "Datang:" : "Masuk:"}{" "}
                         <strong className="text-emerald-700">
                           {formatTime(
                             getAttendanceCheckInAt(latestSuccessfulScan),
@@ -310,7 +374,7 @@ export default function TerminalAttendanceScreen({
                         </strong>
                       </p>
                       <p>
-                        Pulang:{" "}
+                        {isGeneralTerminal ? "Masuk lini / Pulang:" : "Pulang:"}{" "}
                         <strong
                           className={
                             latestSuccessfulScan.checkOutAt
@@ -320,7 +384,9 @@ export default function TerminalAttendanceScreen({
                         >
                           {latestSuccessfulScan.checkOutAt
                             ? formatTime(latestSuccessfulScan.checkOutAt)
-                            : "Belum pulang"}
+                            : isGeneralTerminal
+                              ? "Menunggu pembagian lini"
+                              : "Belum pulang"}
                         </strong>
                       </p>
                       {latestDuration !== null && (
@@ -437,6 +503,14 @@ export default function TerminalAttendanceScreen({
                     <th className="px-4 py-3">Kehadiran</th>
                     <th className="px-4 py-3">Kelengkapan</th>
                   </>
+                ) : isGeneralTerminal ? (
+                  <>
+                    <th className="px-4 py-3">Jabatan</th>
+                    <th className="px-4 py-3">Jam Datang</th>
+                    <th className="px-4 py-3">Ketepatan (08:00)</th>
+                    <th className="px-4 py-3">Masuk Lini / Pulang</th>
+                    <th className="px-4 py-3">Status Pembagian</th>
+                  </>
                 ) : (
                   <>
                     <th className="px-4 py-3">Divisi</th>
@@ -520,6 +594,65 @@ export default function TerminalAttendanceScreen({
                             </div>
                           </td>
                         </>
+                      ) : isGeneralTerminal ? (
+                        (() => {
+                          const punctuality =
+                            evaluateCheckInPunctuality(checkInAt);
+                          const assignedLines =
+                            assignedLinesByEmployee.get(record.employeeId) ?? [];
+                          return (
+                            <>
+                              <td className="px-4 py-3 text-slate-600">
+                                {employee?.role ?? "—"}
+                              </td>
+                              <td className="tabular px-4 py-3 font-medium text-slate-800">
+                                {formatTime(checkInAt)}
+                              </td>
+                              <td className="px-4 py-3">
+                                {punctuality ? (
+                                  <Badge
+                                    tone={
+                                      punctuality.status === "late"
+                                        ? "danger"
+                                        : "success"
+                                    }
+                                  >
+                                    {punctuality.label}
+                                  </Badge>
+                                ) : (
+                                  <span className="text-xs text-slate-400">—</span>
+                                )}
+                              </td>
+                              <td className="tabular px-4 py-3 text-slate-700">
+                                {record.checkOutAt
+                                  ? formatTime(record.checkOutAt)
+                                  : "—"}
+                              </td>
+                              <td className="px-4 py-3">
+                                <div className="space-y-0.5">
+                                  {assignedLines.length > 0 ? (
+                                    <Badge tone="info" dot>
+                                      Masuk: {assignedLines.join(" → ")}
+                                    </Badge>
+                                  ) : record.checkOutAt ? (
+                                    <Badge tone="info" dot>
+                                      Sudah Pulang
+                                    </Badge>
+                                  ) : (
+                                    <Badge tone="warning" dot>
+                                      Menunggu Pembagian
+                                    </Badge>
+                                  )}
+                                  {record.notes && (
+                                    <p className="text-[11px] text-slate-500">
+                                      {record.notes}
+                                    </p>
+                                  )}
+                                </div>
+                              </td>
+                            </>
+                          );
+                        })()
                       ) : (
                         <>
                           <td className="px-4 py-3 text-slate-600">

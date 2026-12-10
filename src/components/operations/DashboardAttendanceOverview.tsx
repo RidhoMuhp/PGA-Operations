@@ -305,7 +305,10 @@ export default function DashboardAttendanceOverview({
             <strong className="font-semibold text-slate-900">
               {WORK_SCHEDULE_RULE.label}
             </strong>
-            {" · "}Kode produksi: <span className="font-mono text-[11px] font-semibold text-slate-700">SG, TP-1K, TP-500, TP-200, TP-2K, MZ, MZ-RK</span>
+            {" · "}Kode alur:{" "}
+            <span className="font-mono text-[11px] font-semibold text-slate-700">
+              AWAL, SG, TP-1K, TP-500, TP-200, TP-2K, MZ, MZ-RK
+            </span>
           </span>
         </p>
 

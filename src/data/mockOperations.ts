@@ -136,7 +136,25 @@ export function isTapiocaProductionTypeId(
   return productionTypeId?.startsWith("tapioka-") ?? false;
 }
 
+export const GENERAL_ATTENDANCE_TERMINAL_ID = "TERM-GENERAL-01";
+
+export function isGeneralAttendanceTerminal(
+  terminal: Pick<AttendanceTerminal, "id" | "divisionId" | "productionTypeId"> | null | undefined,
+): boolean {
+  if (!terminal) return false;
+  return (
+    terminal.id === GENERAL_ATTENDANCE_TERMINAL_ID ||
+    (terminal.divisionId === "operations" && terminal.productionTypeId === null)
+  );
+}
+
 export const attendanceTerminals: AttendanceTerminal[] = [
+  {
+    id: GENERAL_ATTENDANCE_TERMINAL_ID,
+    divisionId: "operations",
+    productionTypeId: null,
+    location: "Absensi Awal — Seluruh Pegawai (Apel Pagi)",
+  },
   { id: "TERM-SAGU-01", divisionId: "production", productionTypeId: "sagu", location: "Area Produksi Sagu" },
   { id: "TERM-TAPIOKA-1KG-01", divisionId: "production", productionTypeId: "tapioka-1kg", location: "Area Produksi Tapioka 1 kg" },
   { id: "TERM-TAPIOKA-200G-01", divisionId: "production", productionTypeId: "tapioka-200gr", location: "Area Produksi Tapioka 200 gr" },

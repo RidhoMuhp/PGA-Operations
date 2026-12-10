@@ -11,6 +11,7 @@ import {
   getAttendanceCheckInAt,
   getAttendanceDurationMinutes,
 } from "@/lib/attendance";
+import { isGeneralAttendanceTerminal } from "@/data/mockOperations";
 import {
   Alert,
   Badge,
@@ -93,8 +94,10 @@ export default function AttendanceBarcodeScanner({
   } | null>(null);
 
   const isProductionTerminal = terminal.divisionId === "production";
+  const isGeneralTerminal = isGeneralAttendanceTerminal(terminal);
+  const supportsCheckInOut = isProductionTerminal || isGeneralTerminal;
   const categorizedAttendance = usesAttendanceRole(terminal.productionTypeId);
-  const isCheckOutMode = isProductionTerminal && attendanceType === "check_out";
+  const isCheckOutMode = supportsCheckInOut && attendanceType === "check_out";
   const controlsDisabled =
     !ready || Boolean(persistenceError) || scanning || cameraActive;
 
@@ -130,7 +133,7 @@ export default function AttendanceBarcodeScanner({
           categorizedAttendance && !isCheckOutMode
             ? attendanceRole || undefined
             : undefined,
-          isProductionTerminal ? attendanceType : undefined,
+          supportsCheckInOut ? attendanceType : undefined,
         );
         setFeedback(result);
         if (result.success) {
@@ -154,7 +157,7 @@ export default function AttendanceBarcodeScanner({
       attendanceType,
       categorizedAttendance,
       isCheckOutMode,
-      isProductionTerminal,
+      supportsCheckInOut,
       onSaved,
       recordAttendance,
       terminal.id,
@@ -254,9 +257,13 @@ export default function AttendanceBarcodeScanner({
           </span>
         }
         action={
-          isProductionTerminal ? (
+          supportsCheckInOut ? (
             <Badge tone={isCheckOutMode ? "info" : "success"} dot>
-              {isCheckOutMode ? "Mode Pulang" : "Mode Masuk"}
+              {isCheckOutMode
+                ? "Mode Pulang"
+                : isGeneralTerminal
+                  ? "Absensi Awal"
+                  : "Mode Masuk"}
             </Badge>
           ) : undefined
         }
@@ -264,8 +271,8 @@ export default function AttendanceBarcodeScanner({
 
       <CardContent className="space-y-4">
         <form onSubmit={submitScan} className="space-y-4">
-          {/* 1. Jenis Absensi (khusus terminal Produksi) */}
-          {isProductionTerminal && (
+          {/* 1. Jenis Absensi (terminal Produksi & Absensi Awal) */}
+          {supportsCheckInOut && (
             <fieldset disabled={controlsDisabled} className="space-y-1.5">
               <legend className="flex items-center gap-1 text-[13px] font-medium text-slate-700">
                 <span>Jenis Absensi</span>
@@ -352,7 +359,9 @@ export default function AttendanceBarcodeScanner({
                           }`}
                         >
                           {isCheckInOption
-                            ? "Check In · Catat jam masuk"
+                            ? isGeneralTerminal
+                              ? "Check In · Absensi pagi sebelum 08:00"
+                              : "Check In · Catat jam masuk"
                             : "Check Out · 1× scan semua produksi"}
                         </span>
                       </span>
@@ -387,11 +396,20 @@ export default function AttendanceBarcodeScanner({
             </FieldLabel>
           )}
 
+          {isGeneralTerminal && !isCheckOutMode && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900">
+              <strong>Absensi Awal — Seluruh Pegawai (Sebelum 08:00 WIB):</strong>{" "}
+              pindai barcode seluruh pegawai saat tiba sebelum dibagi ke lini
+              produksi. Ketepatan waktu (batas 08:15) otomatis dihitung dari
+              scan ini.
+            </div>
+          )}
+
           {isCheckOutMode && (
             <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
               <strong>Absen Pulang 1× untuk Semua Produksi:</strong> pegawai
-              cukup scan pulang sekali di terminal produksi mana saja, dan
-              seluruh sesi aktif di semua divisi produksi hari ini otomatis
+              cukup scan pulang sekali di terminal produksi mana saja (atau
+              terminal Absensi Awal), dan seluruh sesi aktif hari ini otomatis
               tercatat keluar.
             </div>
           )}
@@ -404,15 +422,17 @@ export default function AttendanceBarcodeScanner({
             onChange={(event) => setBarcode(event.target.value)}
             disabled={controlsDisabled}
             placeholder={
-              isProductionTerminal
+              supportsCheckInOut
                 ? isCheckOutMode
                   ? "Siap memindai barcode untuk PULANG (Check Out)..."
-                  : "Siap memindai barcode untuk MASUK (Check In)..."
+                  : isGeneralTerminal
+                    ? "Siap memindai barcode untuk ABSENSI AWAL seluruh pegawai..."
+                    : "Siap memindai barcode untuk MASUK (Check In)..."
                 : "Siap menerima barcode USB..."
             }
             aria-label="Input barcode pegawai"
             className={`w-full rounded-xl border-2 bg-white px-4 py-4 font-mono text-lg font-semibold tracking-wide text-slate-900 transition-colors placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-4 disabled:bg-slate-50 sm:text-xl ${
-              isProductionTerminal
+              supportsCheckInOut
                 ? isCheckOutMode
                   ? "border-blue-300 focus:border-blue-600 focus:ring-blue-100"
                   : "border-emerald-300 focus:border-emerald-600 focus:ring-emerald-100"
@@ -421,7 +441,7 @@ export default function AttendanceBarcodeScanner({
           />
 
           <div className="grid gap-2.5 sm:grid-cols-2">
-            {isProductionTerminal ? (
+            {supportsCheckInOut ? (
               <Button
                 type="submit"
                 variant={isCheckOutMode ? "primary" : "success"}
@@ -439,7 +459,9 @@ export default function AttendanceBarcodeScanner({
                   ? "Menyimpan scan..."
                   : isCheckOutMode
                     ? "Catat Absen Pulang"
-                    : "Catat Absen Masuk"}
+                    : isGeneralTerminal
+                      ? "Catat Absensi Awal"
+                      : "Catat Absen Masuk"}
               </Button>
             ) : (
               <Button

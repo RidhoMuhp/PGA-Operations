@@ -22,12 +22,15 @@ import {
   PackageOpen,
   Settings,
   ShieldCheck,
+  UserCheck,
   X,
 } from "lucide-react";
 import {
   attendanceTerminals,
   divisionName,
   divisions,
+  GENERAL_ATTENDANCE_TERMINAL_ID,
+  isGeneralAttendanceTerminal,
   productionTypes,
 } from "@/data/mockOperations";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
@@ -49,6 +52,11 @@ const navigationGroups: { title: string; items: NavItem[] }[] = [
     title: "Operasional",
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+      {
+        label: "Absensi Awal",
+        href: `/terminals/${GENERAL_ATTENDANCE_TERMINAL_ID}`,
+        icon: UserCheck,
+      },
       { label: "Produksi", href: "/divisions/production", icon: Factory },
       { label: "Semua Laporan", href: "/reports", icon: Files },
     ],
@@ -253,16 +261,19 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       const productionName = productionTypes.find(
         (type) => type.id === terminal?.productionTypeId,
       )?.name;
-      const terminalTitle =
-        productionName ??
-        (terminal ? `Absensi ${divisionName[terminal.divisionId]}` : "Terminal Absensi");
+      const terminalTitle = isGeneralAttendanceTerminal(terminal)
+        ? "Absensi Awal — Seluruh Pegawai"
+        : (productionName ??
+          (terminal ? `Absensi ${divisionName[terminal.divisionId]}` : "Terminal Absensi"));
       return {
         title: terminalTitle,
         breadcrumbs: [
           { label: "Dashboard", href: "/dashboard" },
-          ...(terminal?.divisionId === "production"
-            ? [{ label: "Produksi", href: "/divisions/production" }]
-            : terminal
+          ...(isGeneralAttendanceTerminal(terminal)
+            ? [{ label: "Absensi Awal" }]
+            : terminal?.divisionId === "production"
+              ? [{ label: "Produksi", href: "/divisions/production" }]
+              : terminal
               ? [
                   {
                     label: divisionName[terminal.divisionId],

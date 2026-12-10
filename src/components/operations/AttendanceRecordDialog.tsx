@@ -60,7 +60,8 @@ export default function AttendanceRecordDialog({
   ) => Promise<AttendanceRecord>;
   onDelete: (recordId: string) => Promise<void>;
 }) {
-  const isProductionAttendance = record.divisionId === "production";
+  const isProductionAttendance =
+    record.divisionId === "production" || record.divisionId === "operations";
   const isStaffAttendance =
     record.divisionId === "warehouse" || record.divisionId === "cleaning";
 

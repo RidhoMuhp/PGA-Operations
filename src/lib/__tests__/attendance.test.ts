@@ -847,4 +847,125 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     });
     expect(info.label).toBe("Pindah Lini");
   });
+
+  it("supports general morning attendance (TERM-GENERAL-01) before 08:00 -> production line assignment -> 1x check-out", async () => {
+    const generalTerminal = {
+      id: "TERM-GENERAL-01",
+      division_id: "operations",
+      production_type_id: null,
+      location: "Absensi Awal — Seluruh Pegawai (Apel Pagi)",
+      is_active: true,
+    };
+    const saguTerminal = {
+      id: "TERM-SAGU-01",
+      division_id: "production",
+      production_type_id: "sagu",
+      location: "Area Produksi Sagu",
+      is_active: true,
+    };
+
+    const morningOpenRow: AttendanceRow = {
+      id: "33333333-aaaa-4aaa-8aaa-333333333333",
+      employee_id: "EMP-001",
+      division_id: "operations",
+      production_type_id: null,
+      terminal_id: "TERM-GENERAL-01",
+      attendance_role: null,
+      attendance_status: "present",
+      notes: null,
+      session_id: "TERM-GENERAL-01:2026-12-10",
+      work_date: "2026-12-10",
+      scanned_at: "2026-12-10T00:50:00.000Z", // 07:50 WIB (Tepat Waktu)
+      check_in_at: "2026-12-10T00:50:00.000Z",
+      check_out_at: null,
+      work_duration_minutes: null,
+      method: "barcode",
+      reviewed_at: null,
+    };
+
+    // 1. Scan Absensi Awal at 07:50 WIB (no role needed)
+    mockQuery
+      .mockResolvedValueOnce({ rows: [employeeRow] })
+      .mockResolvedValueOnce({ rows: [generalTerminal] })
+      .mockResolvedValueOnce({ rows: [] }) // no existing general morning check-in
+      .mockResolvedValueOnce({ rows: [morningOpenRow] });
+
+    const morningRes = await postAttendance({
+      barcode: "PGA-0001",
+      terminalId: "TERM-GENERAL-01",
+      attendanceType: "check_in",
+      workDate: "2026-12-10",
+    });
+    const morningBody = await morningRes.json();
+    expect(morningRes.status).toBe(200);
+    expect(morningBody.success).toBe(true);
+    expect(morningBody.message).toContain("Absensi Awal");
+    expect(morningBody.message).toContain("Tepat Waktu");
+
+    // 2. Assigned to Sagu at 08:25 WIB -> auto-closes Absensi Awal, preserves 07:50 punctuality!
+    const morningClosedRow: AttendanceRow = {
+      ...morningOpenRow,
+      check_out_at: "2026-12-10T01:25:00.000Z", // 08:25 WIB
+      work_duration_minutes: 35,
+      notes: "Masuk lini SG",
+    };
+    const saguAssignedRow: AttendanceRow = {
+      id: "44444444-bbbb-4bbb-8bbb-444444444444",
+      employee_id: "EMP-001",
+      division_id: "production",
+      production_type_id: "sagu",
+      terminal_id: "TERM-SAGU-01",
+      attendance_role: "machine_operator",
+      attendance_status: "present",
+      notes: "Dari Absensi Awal",
+      session_id: "TERM-SAGU-01:2026-12-10",
+      work_date: "2026-12-10",
+      scanned_at: "2026-12-10T01:25:00.000Z",
+      check_in_at: "2026-12-10T01:25:00.000Z",
+      check_out_at: null,
+      work_duration_minutes: null,
+      method: "barcode",
+      reviewed_at: null,
+    };
+
+    mockQuery
+      .mockResolvedValueOnce({ rows: [employeeRow] })
+      .mockResolvedValueOnce({ rows: [saguTerminal] })
+      .mockResolvedValueOnce({ rows: [morningOpenRow] }) // todayShiftRows includes operations
+      .mockResolvedValueOnce({ rows: [morningClosedRow] }) // auto-close AWAL
+      .mockResolvedValueOnce({ rows: [saguAssignedRow] }); // insert SG
+
+    const assignRes = await postAttendance({
+      barcode: "PGA-0001",
+      terminalId: "TERM-SAGU-01",
+      attendanceRole: "machine_operator",
+      attendanceType: "check_in",
+      workDate: "2026-12-10",
+    });
+    const assignBody = await assignRes.json();
+    expect(assignRes.status).toBe(200);
+    expect(assignBody.message).toContain("MASUK SG");
+    expect(assignBody.message).toContain("dari Absensi Awal 07:50");
+    expect(assignBody.message).toContain("Tepat Waktu");
+    expect(assignBody.record.notes).toBe("Dari Absensi Awal");
+    expect(assignBody.closedRecords).toHaveLength(1);
+    expect(assignBody.closedRecords[0].notes).toBe("Masuk lini SG");
+
+    // 3. Daily summary computes AWAL -> SG route, 07:50 on-time punctuality, 0 production transfers, full duration
+    const saguClosedAt17: AttendanceRow = {
+      ...saguAssignedRow,
+      check_out_at: "2026-12-10T10:00:00.000Z", // 17:00 WIB
+      work_duration_minutes: 515,
+    };
+    const [daily] = buildDailyEmployeeAttendanceSummaries([
+      mapAttendanceRow(morningClosedRow),
+      mapAttendanceRow(saguClosedAt17),
+    ]);
+    expect(daily.routeShort).toBe("AWAL → SG");
+    expect(daily.routeDetailed).toBe("AWAL (07:50–08:25) → SG (08:25–17:00)");
+    expect(daily.transferCount).toBe(0); // AWAL -> SG is initial assignment, not a mid-day production line transfer
+    expect(daily.punctuality?.status).toBe("on_time");
+    expect(daily.totalDurationMinutes).toBe(550);
+    expect(daily.hasOpenProductionSession).toBe(false);
+  });
 });

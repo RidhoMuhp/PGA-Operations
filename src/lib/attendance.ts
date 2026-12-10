@@ -39,7 +39,7 @@ export const productionLineShortCodes: Record<ProductionTypeId, string> = {
 export const divisionShortCodes: Record<DivisionId, string> = {
   production: "PRD",
   warehouse: "GDG",
-  operations: "OPS",
+  operations: "AWAL",
   cleaning: "KBR",
 };
 
@@ -248,7 +248,8 @@ export function buildDailyEmployeeAttendanceSummaries(
         }
         const startText = formatWorkClock(seg.checkInAt);
         const endText = seg.checkOutAt ? formatWorkClock(seg.checkOutAt) : "aktif";
-        return seg.record.divisionId === "production"
+        return seg.record.divisionId === "production" ||
+          seg.record.divisionId === "operations"
           ? `${seg.code} (${startText}–${endText})`
           : `${seg.code} (${startText})`;
       })
@@ -257,13 +258,19 @@ export function buildDailyEmployeeAttendanceSummaries(
     const productionSegments = segments.filter(
       (seg) => seg.record.divisionId === "production" && isAttendancePresent(seg.record),
     );
-    const hasOpenProductionSession = productionSegments.some(
+    const timedShiftSegments = segments.filter(
+      (seg) =>
+        (seg.record.divisionId === "production" ||
+          seg.record.divisionId === "operations") &&
+        isAttendancePresent(seg.record),
+    );
+    const hasOpenProductionSession = timedShiftSegments.some(
       (seg) => !seg.checkOutAt,
     );
 
     const firstPresent = presentRecords[0] ?? first;
     const firstCheckInAt = getAttendanceCheckInAt(firstPresent);
-    const closedCheckOuts = productionSegments
+    const closedCheckOuts = timedShiftSegments
       .map((seg) => seg.checkOutAt)
       .filter((val): val is string => Boolean(val))
       .sort();
@@ -274,7 +281,7 @@ export function buildDailyEmployeeAttendanceSummaries(
 
     let totalDuration = 0;
     let hasDuration = false;
-    for (const seg of productionSegments) {
+    for (const seg of timedShiftSegments) {
       if (seg.durationMinutes !== null) {
         totalDuration += seg.durationMinutes;
         hasDuration = true;
@@ -526,6 +533,28 @@ export function getAttendanceRemarkInfo(
       label: "Belum Lengkap",
       tone: "warning",
       detail: trimmedNotes ?? "Belum absen pulang",
+    };
+  }
+
+  if (record.divisionId === "operations") {
+    if (record.checkOutAt) {
+      if (trimmedNotes && /(?:^|·\s*)(?:Masuk lini|Pindah ke)\s+/i.test(trimmedNotes)) {
+        return {
+          label: "Masuk Lini",
+          tone: "info",
+          detail: trimmedNotes,
+        };
+      }
+      return {
+        label: "Sudah Pulang",
+        tone: "info",
+        detail: trimmedNotes,
+      };
+    }
+    return {
+      label: "Absensi Awal",
+      tone: "info",
+      detail: trimmedNotes ?? "Menunggu pembagian lini / pulang",
     };
   }
 

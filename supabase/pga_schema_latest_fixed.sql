@@ -193,7 +193,7 @@ alter table public.operations_attendance_terminals
       )
     )
     or (
-      division_id in ('warehouse', 'cleaning')
+      division_id in ('warehouse', 'cleaning', 'operations')
       and production_type_id is null
     )
   );
@@ -202,6 +202,7 @@ alter table public.operations_attendance_terminals
 insert into public.operations_attendance_terminals (
   id, division_id, production_type_id, location
 ) values
+  ('TERM-GENERAL-01', 'operations', null, 'Absensi Awal — Seluruh Pegawai (Apel Pagi)'),
   ('TERM-SAGU-01', 'production', 'sagu', 'Area Produksi Sagu'),
   ('TERM-TAPIOKA-1KG-01', 'production', 'tapioka-1kg', 'Area Produksi Tapioka 1 kg'),
   ('TERM-TAPIOKA-200G-01', 'production', 'tapioka-200gr', 'Area Produksi Tapioka 200 gr'),
@@ -328,7 +329,7 @@ alter table public.operations_attendance_records
       and (
         (division_id = 'production' and production_type_id is not null)
         or (
-          division_id in ('warehouse', 'cleaning')
+          division_id in ('warehouse', 'cleaning', 'operations')
           and production_type_id is null
         )
       )
@@ -353,7 +354,7 @@ alter table public.operations_attendance_records
     attendance_status is null
     or (
       attendance_status in ('present', 'permission', 'sick', 'absent')
-      and division_id in ('warehouse', 'cleaning')
+      and division_id in ('warehouse', 'cleaning', 'operations')
     )
     or (
       attendance_status = 'present'
