@@ -141,18 +141,6 @@ const WORK_POSITION_ORDER: WorkPositionDefinition[] = [
     },
   },
   {
-    terminalId: GARDENER_TERMINAL_ID,
-    productionTypeId: null,
-    label: "Tukang Kebun",
-    group: "Pekerjaan Lainnya",
-    fallbackTerminal: {
-      id: GARDENER_TERMINAL_ID,
-      divisionId: "operations",
-      productionTypeId: null,
-      location: "Tukang Kebun",
-    },
-  },
-  {
     terminalId: PLASTIC_PRESS_TERMINAL_ID,
     productionTypeId: null,
     label: "Press Plastik",
@@ -204,7 +192,8 @@ function isUnifiedWorkRecord(record: AttendanceRecord): boolean {
   return (
     record.divisionId === "production" ||
     (record.divisionId === "operations" &&
-      record.terminalId !== GENERAL_ATTENDANCE_TERMINAL_ID)
+      record.terminalId !== GENERAL_ATTENDANCE_TERMINAL_ID &&
+      record.terminalId !== GARDENER_TERMINAL_ID)
   );
 }
 
@@ -242,7 +231,9 @@ export default function ProductionAttendanceCenterPage() {
     updateAttendanceRecord,
     deleteAttendanceRecord,
   } = useOperations();
-  const [selectedTerminalId, setSelectedTerminalId] = useState("TERM-SAGU-01");
+  const [selectedTerminalId, setSelectedTerminalId] = useState(
+    HELPER_GUDANG_TERMINAL_ID,
+  );
   const [filterTerminalId, setFilterTerminalId] = useState<string>("all");
   const [now, setNow] = useState<Date | null>(null);
   const [summaryDate, setSummaryDate] = useState(() => getLocalDateString());

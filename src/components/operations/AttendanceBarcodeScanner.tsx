@@ -113,10 +113,21 @@ export default function AttendanceBarcodeScanner({
   const isOperationalWorkUnit = isOperationalWorkUnitTerminal(terminal);
   const supportsCheckInOut =
     isProductionTerminal || isGeneralTerminal || isOperationalWorkUnit;
+  const hasPositionSelector = Boolean(
+    positionOptions && positionOptions.length > 0 && onSelectTerminal,
+  );
   const categorizedAttendance = usesAttendanceRole(terminal.productionTypeId);
   const isCheckOutMode = supportsCheckInOut && attendanceType === "check_out";
   const controlsDisabled =
     !ready || Boolean(persistenceError) || scanning || cameraActive;
+
+  const isPositionOptionDisabled = (option: ScannerPositionOption) =>
+    Boolean(option.disabled) ||
+    (!attendanceRole && usesAttendanceRole(option.terminal.productionTypeId));
+
+  const activePositionOption = positionOptions?.find(
+    (option) => option.terminal.id === terminal.id,
+  );
 
   useEffect(() => {
     if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus();
@@ -124,6 +135,14 @@ export default function AttendanceBarcodeScanner({
 
   const submitBarcode = useCallback(
     async (value: string, focusInput = true) => {
+      if (activePositionOption?.disabled && !isCheckOutMode) {
+        setFeedback({
+          success: false,
+          message:
+            "Terminal posisi ini belum aktif di database. Jalankan migrasi SQL terlebih dahulu.",
+        });
+        return;
+      }
       if (categorizedAttendance && !isCheckOutMode && !attendanceRole) {
         setFeedback({
           success: false,
@@ -170,6 +189,7 @@ export default function AttendanceBarcodeScanner({
       }
     },
     [
+      activePositionOption?.disabled,
       attendanceRole,
       attendanceType,
       categorizedAttendance,
@@ -236,6 +256,14 @@ export default function AttendanceBarcodeScanner({
 
   const openCamera = () => {
     setCameraError("");
+    if (activePositionOption?.disabled && !isCheckOutMode) {
+      setFeedback({
+        success: false,
+        message:
+          "Terminal posisi ini belum aktif di database. Jalankan migrasi SQL terlebih dahulu.",
+      });
+      return;
+    }
     if (categorizedAttendance && !isCheckOutMode && !attendanceRole) {
       setFeedback({
         success: false,
@@ -389,21 +417,53 @@ export default function AttendanceBarcodeScanner({
             </fieldset>
           )}
 
-          {/* 2. Kategori Pekerjaan (hanya wajib saat Absen Masuk; saat Pulang otomatis lintas lini produksi) */}
-          {categorizedAttendance && !isCheckOutMode && (
-            <FieldLabel label="Kategori absensi" required>
+          {/* 2. Kategori Pekerjaan (hanya wajib saat Absen Masuk lini produksi; jika kosong hanya Pekerjaan Lainnya yang aktif) */}
+          {(categorizedAttendance || hasPositionSelector) && !isCheckOutMode && (
+            <FieldLabel
+              label="Kategori absensi"
+              required={!hasPositionSelector && categorizedAttendance}
+            >
               <select
                 value={attendanceRole}
                 onChange={(event) => {
                   const selectedRole = attendanceRoleOptions.find(
                     (option) => option.value === event.target.value,
                   );
-                  setAttendanceRole(selectedRole?.value ?? "");
+                  const nextRole = selectedRole?.value ?? "";
+                  setAttendanceRole(nextRole);
+                  setFeedback(null);
+
+                  if (hasPositionSelector && positionOptions && onSelectTerminal) {
+                    if (!nextRole && usesAttendanceRole(terminal.productionTypeId)) {
+                      const firstOther = positionOptions.find(
+                        (opt) =>
+                          !opt.disabled &&
+                          !usesAttendanceRole(opt.terminal.productionTypeId),
+                      );
+                      if (firstOther) onSelectTerminal(firstOther.terminal.id);
+                    } else if (
+                      nextRole &&
+                      !usesAttendanceRole(terminal.productionTypeId)
+                    ) {
+                      const firstProduction = positionOptions.find(
+                        (opt) =>
+                          !opt.disabled &&
+                          usesAttendanceRole(opt.terminal.productionTypeId),
+                      );
+                      if (firstProduction) {
+                        onSelectTerminal(firstProduction.terminal.id);
+                      }
+                    }
+                  }
                 }}
                 disabled={controlsDisabled}
                 className={`${controlBaseClass} min-h-11`}
               >
-                <option value="">Pilih kategori untuk scan ini</option>
+                <option value="">
+                  {hasPositionSelector
+                    ? "Tanpa kategori (Pekerjaan Lainnya)"
+                    : "Pilih kategori untuk scan ini"}
+                </option>
                 {attendanceRoleOptions.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
@@ -422,7 +482,18 @@ export default function AttendanceBarcodeScanner({
                 <select
                   value={terminal.id}
                   onChange={(event) => {
-                    onSelectTerminal(event.target.value);
+                    const nextId = event.target.value;
+                    const nextOption = positionOptions.find(
+                      (opt) => opt.terminal.id === nextId,
+                    );
+                    if (
+                      nextOption &&
+                      !usesAttendanceRole(nextOption.terminal.productionTypeId) &&
+                      attendanceRole
+                    ) {
+                      setAttendanceRole("");
+                    }
+                    onSelectTerminal(nextId);
                     setFeedback(null);
                     if (window.matchMedia("(pointer: fine)").matches) {
                       inputRef.current?.focus();
@@ -432,18 +503,29 @@ export default function AttendanceBarcodeScanner({
                   className={`${controlBaseClass} min-h-11`}
                 >
                   {(() => {
-                    const hasGroups = positionOptions.some((opt) => Boolean(opt.group));
-                    if (!hasGroups) {
-                      return positionOptions.map((option) => (
+                    const renderOption = (option: ScannerPositionOption) => {
+                      const optionDisabled = isPositionOptionDisabled(option);
+                      const disabledSuffix = option.disabled
+                        ? " — perlu migrasi DB"
+                        : !attendanceRole &&
+                            usesAttendanceRole(option.terminal.productionTypeId)
+                          ? " — pilih kategori dulu"
+                          : "";
+                      return (
                         <option
                           key={option.terminal.id}
                           value={option.terminal.id}
-                          disabled={option.disabled}
+                          disabled={optionDisabled}
                         >
                           {option.label} ({option.code})
-                          {option.disabled ? " — perlu migrasi DB" : ""}
+                          {disabledSuffix}
                         </option>
-                      ));
+                      );
+                    };
+
+                    const hasGroups = positionOptions.some((opt) => Boolean(opt.group));
+                    if (!hasGroups) {
+                      return positionOptions.map(renderOption);
                     }
                     const groups = Array.from(
                       new Set(positionOptions.map((opt) => opt.group ?? "Lainnya")),
@@ -452,16 +534,7 @@ export default function AttendanceBarcodeScanner({
                       <optgroup key={groupLabel} label={groupLabel}>
                         {positionOptions
                           .filter((opt) => (opt.group ?? "Lainnya") === groupLabel)
-                          .map((option) => (
-                            <option
-                              key={option.terminal.id}
-                              value={option.terminal.id}
-                              disabled={option.disabled}
-                            >
-                              {option.label} ({option.code})
-                              {option.disabled ? " — perlu migrasi DB" : ""}
-                            </option>
-                          ))}
+                          .map(renderOption)}
                       </optgroup>
                     ));
                   })()}

@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock3,
   Factory,
+  Sprout,
   UserCheck,
   Users,
   Warehouse,
@@ -16,11 +17,22 @@ import ExportActionBar from "@/components/operations/ExportActionBar";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { Badge, PageHeader, StatCard } from "@/components/ui";
 import {
+  CLEANING_WORK_UNIT_TERMINAL_ID,
+  GARDENER_TERMINAL_ID,
   GENERAL_ATTENDANCE_TERMINAL_ID,
   getLocalDateString,
-  operationalWorkUnitTerminalIds,
+  HELPER_GUDANG_TERMINAL_ID,
+  PLASTIC_PRESS_TERMINAL_ID,
+  SACK_FOLDING_TERMINAL_ID,
 } from "@/data/mockOperations";
 import { buildDailyEmployeeAttendanceSummaries } from "@/lib/attendance";
+
+const PRODUCTION_EXTRA_TERMINAL_IDS = [
+  HELPER_GUDANG_TERMINAL_ID,
+  PLASTIC_PRESS_TERMINAL_ID,
+  CLEANING_WORK_UNIT_TERMINAL_ID,
+  SACK_FOLDING_TERMINAL_ID,
+] as const;
 
 interface AttendanceCardItem {
   id: string;
@@ -44,9 +56,9 @@ export default function AttendanceCenterPage() {
     [data.terminals],
   );
 
-  const missingWorkUnitTerminals = useMemo(
+  const missingProductionWorkUnitTerminals = useMemo(
     () =>
-      operationalWorkUnitTerminalIds.filter(
+      PRODUCTION_EXTRA_TERMINAL_IDS.filter(
         (id) => !registeredTerminalIds.has(id),
       ),
     [registeredTerminalIds],
@@ -98,12 +110,25 @@ export default function AttendanceCenterPage() {
     (item) => item.present && Boolean(item.lastCheckOutAt),
   ).length;
 
-  const { warehouseTotal, workUnitTotal, workUnitActive } = useMemo(() => {
+  const {
+    warehouseTotal,
+    workUnitTotal,
+    workUnitActive,
+    gardenerTotal,
+    gardenerActive,
+  } = useMemo(() => {
     const warehouseSet = new Set<string>();
     const unitAll = new Set<string>();
     const unitOpen = new Set<string>();
+    const gardenerAll = new Set<string>();
+    const gardenerOpen = new Set<string>();
 
     for (const record of todayAttendance) {
+      if (record.terminalId === GARDENER_TERMINAL_ID) {
+        gardenerAll.add(record.employeeId);
+        if (!record.checkOutAt) gardenerOpen.add(record.employeeId);
+        continue;
+      }
       if (
         record.divisionId === "production" ||
         (record.divisionId === "operations" &&
@@ -121,6 +146,8 @@ export default function AttendanceCenterPage() {
       warehouseTotal: warehouseSet.size,
       workUnitTotal: unitAll.size,
       workUnitActive: unitOpen.size,
+      gardenerTotal: gardenerAll.size,
+      gardenerActive: gardenerOpen.size,
     };
   }, [todayAttendance]);
 
@@ -147,7 +174,20 @@ export default function AttendanceCenterPage() {
         "border-brand-200 hover:border-brand-400 hover:bg-brand-50/30",
       iconBgClass: "border-brand-200 bg-brand-50 text-brand-700",
       Icon: Factory,
-      needsMigration: ready && missingWorkUnitTerminals.length > 0,
+      needsMigration: ready && missingProductionWorkUnitTerminals.length > 0,
+    },
+    {
+      id: GARDENER_TERMINAL_ID,
+      href: `/terminals/${GARDENER_TERMINAL_ID}`,
+      title: "Tukang Kebun",
+      code: "KBN",
+      countLabel: ready ? `${gardenerTotal} hadir` : "—",
+      activeCount: ready ? gardenerActive : undefined,
+      accentClass:
+        "border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/20",
+      iconBgClass: "border-emerald-100 bg-emerald-50 text-emerald-700",
+      Icon: Sprout,
+      needsMigration: ready && !registeredTerminalIds.has(GARDENER_TERMINAL_ID),
     },
     {
       id: "TERM-WAREHOUSE-01",
@@ -200,7 +240,7 @@ export default function AttendanceCenterPage() {
         />
       </div>
 
-      <section className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+      <section className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((card) => {
           const Icon = card.Icon;
           return (
