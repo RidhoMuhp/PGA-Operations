@@ -11,7 +11,10 @@ import {
   getAttendanceCheckInAt,
   getAttendanceDurationMinutes,
 } from "@/lib/attendance";
-import { isGeneralAttendanceTerminal } from "@/data/mockOperations";
+import {
+  isGeneralAttendanceTerminal,
+  isOperationalWorkUnitTerminal,
+} from "@/data/mockOperations";
 import {
   Alert,
   Badge,
@@ -65,14 +68,26 @@ function getCameraErrorMessage(error: unknown) {
   return "Kamera gagal dibuka. Pastikan browser mendukung kamera, izin telah diberikan, dan halaman menggunakan HTTPS.";
 }
 
+export interface ScannerPositionOption {
+  terminal: AttendanceTerminal;
+  label: string;
+  code: string;
+  group?: string;
+  disabled?: boolean;
+}
+
 export default function AttendanceBarcodeScanner({
   terminal,
   testEmployee,
   onSaved,
+  positionOptions,
+  onSelectTerminal,
 }: {
   terminal: AttendanceTerminal;
   testEmployee?: Employee;
   onSaved?: (record: AttendanceRecord) => void;
+  positionOptions?: ScannerPositionOption[];
+  onSelectTerminal?: (terminalId: string) => void;
 }) {
   const { ready, persistenceError, recordAttendance } = useOperations();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -95,7 +110,9 @@ export default function AttendanceBarcodeScanner({
 
   const isProductionTerminal = terminal.divisionId === "production";
   const isGeneralTerminal = isGeneralAttendanceTerminal(terminal);
-  const supportsCheckInOut = isProductionTerminal || isGeneralTerminal;
+  const isOperationalWorkUnit = isOperationalWorkUnitTerminal(terminal);
+  const supportsCheckInOut =
+    isProductionTerminal || isGeneralTerminal || isOperationalWorkUnit;
   const categorizedAttendance = usesAttendanceRole(terminal.productionTypeId);
   const isCheckOutMode = supportsCheckInOut && attendanceType === "check_out";
   const controlsDisabled =
@@ -395,6 +412,62 @@ export default function AttendanceBarcodeScanner({
               </select>
             </FieldLabel>
           )}
+
+          {/* 3. Dropdown Posisi / Pekerjaan (setelah dropdown Kategori, khusus layar Absen Produksi terpadu) */}
+          {positionOptions &&
+            positionOptions.length > 0 &&
+            onSelectTerminal &&
+            !isCheckOutMode && (
+              <FieldLabel label="Posisi / Pekerjaan" required>
+                <select
+                  value={terminal.id}
+                  onChange={(event) => {
+                    onSelectTerminal(event.target.value);
+                    setFeedback(null);
+                    if (window.matchMedia("(pointer: fine)").matches) {
+                      inputRef.current?.focus();
+                    }
+                  }}
+                  disabled={controlsDisabled}
+                  className={`${controlBaseClass} min-h-11`}
+                >
+                  {(() => {
+                    const hasGroups = positionOptions.some((opt) => Boolean(opt.group));
+                    if (!hasGroups) {
+                      return positionOptions.map((option) => (
+                        <option
+                          key={option.terminal.id}
+                          value={option.terminal.id}
+                          disabled={option.disabled}
+                        >
+                          {option.label} ({option.code})
+                          {option.disabled ? " — perlu migrasi DB" : ""}
+                        </option>
+                      ));
+                    }
+                    const groups = Array.from(
+                      new Set(positionOptions.map((opt) => opt.group ?? "Lainnya")),
+                    );
+                    return groups.map((groupLabel) => (
+                      <optgroup key={groupLabel} label={groupLabel}>
+                        {positionOptions
+                          .filter((opt) => (opt.group ?? "Lainnya") === groupLabel)
+                          .map((option) => (
+                            <option
+                              key={option.terminal.id}
+                              value={option.terminal.id}
+                              disabled={option.disabled}
+                            >
+                              {option.label} ({option.code})
+                              {option.disabled ? " — perlu migrasi DB" : ""}
+                            </option>
+                          ))}
+                      </optgroup>
+                    ));
+                  })()}
+                </select>
+              </FieldLabel>
+            )}
 
           {isGeneralTerminal && !isCheckOutMode && (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900">

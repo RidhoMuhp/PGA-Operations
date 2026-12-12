@@ -1,4 +1,5 @@
 import { authRoleMeta } from "@/lib/authRoles";
+import { recordAuthAuditEvent } from "@/lib/authAudit";
 import {
   authenticateOperationsPassword,
   createOperationsSessionToken,
@@ -35,6 +36,11 @@ export async function POST(request: Request) {
       : null;
 
   if (!matchedRole) {
+    await recordAuthAuditEvent({
+      request,
+      eventType: "login_failed",
+      role: null,
+    });
     return Response.json(
       { error: "Password salah." },
       { status: 401, headers: { "Cache-Control": "no-store" } },
@@ -48,6 +54,12 @@ export async function POST(request: Request) {
       { status: 503, headers: { "Cache-Control": "no-store" } },
     );
   }
+
+  await recordAuthAuditEvent({
+    request,
+    eventType: "login_success",
+    role: matchedRole,
+  });
 
   const meta = authRoleMeta[matchedRole];
   const response = Response.json({

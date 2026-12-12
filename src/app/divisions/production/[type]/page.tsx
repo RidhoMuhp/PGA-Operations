@@ -4,10 +4,10 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
   ArrowRight,
-  Barcode,
   Clock3,
   FilePlus2,
   History,
+  UserCheck,
   Users,
 } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
@@ -64,11 +64,6 @@ export default function ProductionTypeWorkspacePage() {
           .map((productionType) => productionType.id)
       : [type.id],
   );
-  const terminals = data.terminals.filter(
-    (item) =>
-      item.productionTypeId !== null &&
-      productionTypeIds.has(item.productionTypeId),
-  );
   const attendance = data.attendance.filter(
     (record) =>
       record.productionTypeId !== undefined &&
@@ -92,18 +87,26 @@ export default function ProductionTypeWorkspacePage() {
         title={isTapioca ? "Produksi Tepung Tapioka" : type.name}
         description={
           isTapioca
-            ? "Kelola absensi seluruh area Tapioka dan laporan gabungan untuk semua varian."
-            : `Scan kehadiran di terminal area ini dan kelola laporan khusus untuk ${type.product}.`
+            ? "Kelola laporan harian gabungan untuk semua varian Tepung Tapioka. Absensi lini kini terpusat di Absensi Center."
+            : `Kelola laporan harian dan riwayat produksi khusus untuk ${type.product}. Absensi lini kini terpusat di Absensi Center.`
         }
         backHref="/divisions/production"
         backLabel="Semua tipe produksi"
         actions={
-          <Link
-            href={`/divisions/production/${type.id}/reports/new`}
-            className={buttonClasses({ variant: "primary", size: "md" })}
-          >
-            <FilePlus2 size={16} /> Buat Laporan Harian
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/attendance"
+              className={buttonClasses({ variant: "secondary", size: "md" })}
+            >
+              <UserCheck size={16} /> Absensi Center
+            </Link>
+            <Link
+              href={`/divisions/production/${type.id}/reports/new`}
+              className={buttonClasses({ variant: "primary", size: "md" })}
+            >
+              <FilePlus2 size={16} /> Buat Laporan Harian
+            </Link>
+          </div>
         }
       />
 
@@ -113,6 +116,8 @@ export default function ProductionTypeWorkspacePage() {
           value={ready ? scannedEmployees : "—"}
           icon={<Users size={18} />}
           tone="success"
+          href="/attendance"
+          note="Buka di Absensi Center"
         />
         <StatCard
           label="Laporan tercatat"
@@ -132,34 +137,7 @@ export default function ProductionTypeWorkspacePage() {
         />
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {terminals.length ? (
-          terminals.map((terminal) => (
-            <Link
-              key={terminal.id}
-              href={`/terminals/${terminal.id}`}
-              className="group flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-colors hover:border-brand-300 hover:bg-brand-50/15"
-            >
-              <span className="grid h-10 w-10 place-items-center rounded-lg border border-brand-100 bg-brand-50 text-brand-700">
-                <Barcode size={19} />
-              </span>
-              <h3 className="mt-4 text-[15px] font-semibold text-slate-900 group-hover:text-brand-700">
-                {isTapioca ? `Terminal ${terminal.location}` : "Terminal Absensi"}
-              </h3>
-              <p className="mt-1 flex-1 text-sm text-slate-500">
-                <span className="font-mono text-xs">{terminal.id}</span> · {terminal.location}
-              </p>
-              <p className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700">
-                Buka layar scan <ArrowRight size={14} />
-              </p>
-            </Link>
-          ))
-        ) : (
-          <Alert tone="warning">
-            Terminal absensi belum terdaftar untuk lini ini.
-          </Alert>
-        )}
-
+      <div className="grid gap-4 md:grid-cols-2">
         <Link
           href={`/divisions/production/${type.id}/reports/new`}
           className="group flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-colors hover:border-blue-300 hover:bg-blue-50/15"
@@ -200,7 +178,11 @@ export default function ProductionTypeWorkspacePage() {
       </div>
 
       <Alert tone="info">
-        Terminal menetapkan tipe produksi secara otomatis. Pegawai melakukan scan mandiri; penanggung jawab dapat meninjau dan mengekspor ringkasan harian.
+        Seluruh absensi (Apel Pagi, pembagian lini produksi, perpindahan unit kerja, dan absen pulang 1×) kini terpusat di{" "}
+        <Link href="/attendance" className="font-semibold underline">
+          Absensi Center
+        </Link>
+        .
       </Alert>
     </div>
   );

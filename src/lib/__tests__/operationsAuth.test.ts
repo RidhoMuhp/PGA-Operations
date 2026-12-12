@@ -23,9 +23,10 @@ const DEV_PASSWORD = "dev-password-2026";
 const MANAGER_PASSWORD = "mgr-password-2026";
 const ADMIN_PASSWORD = "adm-password-2026";
 const SPV_PASSWORD = "spv-password-2026";
+const IT_PASSWORD = "it-password-2026";
 const VALID_SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef";
 
-describe("operationsAuth & 4-level RBAC", () => {
+describe("operationsAuth & 5-level RBAC", () => {
   const originalEnv = { ...process.env };
 
   beforeEach(() => {
@@ -34,6 +35,7 @@ describe("operationsAuth & 4-level RBAC", () => {
     delete process.env.OPERATIONS_PASSWORD_MANAGER;
     delete process.env.OPERATIONS_PASSWORD_ADMIN;
     delete process.env.OPERATIONS_PASSWORD_SPV;
+    delete process.env.OPERATIONS_PASSWORD_IT;
     delete process.env.OPERATIONS_ENFORCE_AUTH_IN_DEV;
     delete process.env.OPERATIONS_PUBLIC_ORIGIN;
 
@@ -41,6 +43,7 @@ describe("operationsAuth & 4-level RBAC", () => {
     process.env.OPERATIONS_PASSWORD_MANAGER = MANAGER_PASSWORD;
     process.env.OPERATIONS_PASSWORD_ADMIN = ADMIN_PASSWORD;
     process.env.OPERATIONS_PASSWORD_SPV = SPV_PASSWORD;
+    process.env.OPERATIONS_PASSWORD_IT = IT_PASSWORD;
     process.env.OPERATIONS_AUTH_SECRET = VALID_SECRET;
   });
 
@@ -70,17 +73,20 @@ describe("operationsAuth & 4-level RBAC", () => {
     delete process.env.OPERATIONS_PASSWORD_MANAGER;
     delete process.env.OPERATIONS_PASSWORD_ADMIN;
     delete process.env.OPERATIONS_PASSWORD_SPV;
+    delete process.env.OPERATIONS_PASSWORD_IT;
     process.env.OPERATIONS_LOGIN_PASSWORD = "legacy-dev-pass";
     expect(isOperationsAuthConfigured()).toBe(true);
     expect(authenticateOperationsPassword("legacy-dev-pass")).toBe("developer");
   });
 
-  it("identifies all 4 staff levels automatically from the submitted password", () => {
+  it("identifies all 5 staff levels (including IT) automatically from the submitted password", () => {
     expect(authenticateOperationsPassword(DEV_PASSWORD)).toBe("developer");
     expect(authenticateOperationsPassword(MANAGER_PASSWORD)).toBe("manager");
     expect(authenticateOperationsPassword(ADMIN_PASSWORD)).toBe("admin_staff");
     expect(authenticateOperationsPassword(SPV_PASSWORD)).toBe("production_spv");
+    expect(authenticateOperationsPassword(IT_PASSWORD)).toBe("it");
 
+    expect(verifyOperationsPassword(IT_PASSWORD)).toBe(true);
     expect(verifyOperationsPassword(SPV_PASSWORD)).toBe(true);
     expect(authenticateOperationsPassword("wrong-password-123")).toBeNull();
     expect(verifyOperationsPassword(null)).toBe(false);
@@ -145,6 +151,7 @@ describe("operationsAuth & 4-level RBAC", () => {
 
     // Level 4: SPV Produksi -> Dashboard + Operasional only
     expect(canRoleAccessPath("production_spv", "/dashboard")).toBe(true);
+    expect(canRoleAccessPath("production_spv", "/attendance")).toBe(true);
     expect(canRoleAccessPath("production_spv", "/divisions/production")).toBe(true);
     expect(canRoleAccessPath("production_spv", "/terminals/TERM-SAGU-01")).toBe(true);
     expect(canRoleAccessPath("production_spv", "/reports")).toBe(true);
@@ -165,8 +172,8 @@ describe("operationsAuth & 4-level RBAC", () => {
     expect(canRoleAccessPath("admin_staff", "/reports")).toBe(false);
     expect(canRoleAccessPath("admin_staff", "/settings")).toBe(false);
 
-    // Level 1 & 2: Developer & Owner/Manager -> full access
-    for (const fullRole of ["developer", "manager"] as const) {
+    // Full access accounts: Developer, Owner/Manager, and IT -> full access
+    for (const fullRole of ["developer", "manager", "it"] as const) {
       expect(canRoleAccessPath(fullRole, "/dashboard")).toBe(true);
       expect(canRoleAccessPath(fullRole, "/divisions/production")).toBe(true);
       expect(canRoleAccessPath(fullRole, "/approvals")).toBe(true);

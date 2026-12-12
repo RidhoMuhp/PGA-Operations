@@ -1,0 +1,830 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Clock3, Pencil, Trash2, Users } from "lucide-react";
+import AttendanceBarcodeScanner, {
+  type ScannerPositionOption,
+} from "@/components/operations/AttendanceBarcodeScanner";
+import AttendanceRecordDialog from "@/components/operations/AttendanceRecordDialog";
+import ExportActionBar from "@/components/operations/ExportActionBar";
+import { useOperations } from "@/components/operations/OperationsProvider";
+import {
+  formatWorkDuration,
+  getAttendanceCheckInAt,
+  getAttendanceDurationMinutes,
+  getAttendancePresenceLabel,
+  getAttendanceUnitShortCode,
+  getOperationalTerminalShortCode,
+  getProductionAttendanceCompletionStatus,
+  getProductionLineShortCode,
+} from "@/lib/attendance";
+import {
+  Alert,
+  Badge,
+  Card,
+  CardContent,
+  controlBaseClass,
+  Pagination,
+  SearchInput,
+  TableEmptyRow,
+  TableLoadingRow,
+} from "@/components/ui";
+import {
+  BOX_FOLDING_TERMINAL_ID,
+  CLEANING_WORK_UNIT_TERMINAL_ID,
+  GARDENER_TERMINAL_ID,
+  GENERAL_ATTENDANCE_TERMINAL_ID,
+  getLocalDateString,
+  HELPER_GUDANG_TERMINAL_ID,
+  PLASTIC_PRESS_TERMINAL_ID,
+} from "@/data/mockOperations";
+import {
+  attendanceRoleOptions,
+  type AttendanceRecord,
+  type AttendanceRole,
+  type AttendanceTerminal,
+  type ProductionTypeId,
+} from "@/types/operations";
+
+interface WorkPositionDefinition {
+  terminalId: string;
+  productionTypeId: ProductionTypeId | null;
+  label: string;
+  group: "Lini Produksi" | "Pekerjaan Lainnya";
+  fallbackTerminal: AttendanceTerminal;
+}
+
+const WORK_POSITION_ORDER: WorkPositionDefinition[] = [
+  {
+    terminalId: "TERM-SAGU-01",
+    productionTypeId: "sagu",
+    label: "Produksi Sagu",
+    group: "Lini Produksi",
+    fallbackTerminal: {
+      id: "TERM-SAGU-01",
+      divisionId: "production",
+      productionTypeId: "sagu",
+      location: "Area Produksi Sagu",
+    },
+  },
+  {
+    terminalId: "TERM-TAPIOKA-1KG-01",
+    productionTypeId: "tapioka-1kg",
+    label: "Tapioka 1 kg",
+    group: "Lini Produksi",
+    fallbackTerminal: {
+      id: "TERM-TAPIOKA-1KG-01",
+      divisionId: "production",
+      productionTypeId: "tapioka-1kg",
+      location: "Area Produksi Tapioka 1 kg",
+    },
+  },
+  {
+    terminalId: "TERM-TAPIOKA-500G-01",
+    productionTypeId: "tapioka-500gr",
+    label: "Tapioka 500 gr",
+    group: "Lini Produksi",
+    fallbackTerminal: {
+      id: "TERM-TAPIOKA-500G-01",
+      divisionId: "production",
+      productionTypeId: "tapioka-500gr",
+      location: "Area Produksi Tapioka 500 gr",
+    },
+  },
+  {
+    terminalId: "TERM-TAPIOKA-200G-01",
+    productionTypeId: "tapioka-200gr",
+    label: "Tapioka 200 gr",
+    group: "Lini Produksi",
+    fallbackTerminal: {
+      id: "TERM-TAPIOKA-200G-01",
+      divisionId: "production",
+      productionTypeId: "tapioka-200gr",
+      location: "Area Produksi Tapioka 200 gr",
+    },
+  },
+  {
+    terminalId: "TERM-TAPIOKA-2KG-01",
+    productionTypeId: "tapioka-2kg",
+    label: "Tapioka 2 kg",
+    group: "Lini Produksi",
+    fallbackTerminal: {
+      id: "TERM-TAPIOKA-2KG-01",
+      divisionId: "production",
+      productionTypeId: "tapioka-2kg",
+      location: "Area Produksi Tapioka 2 kg",
+    },
+  },
+  {
+    terminalId: "TERM-MAIZENA-RK-01",
+    productionTypeId: "maizena-rk",
+    label: "Produksi Maizena RK",
+    group: "Lini Produksi",
+    fallbackTerminal: {
+      id: "TERM-MAIZENA-RK-01",
+      divisionId: "production",
+      productionTypeId: "maizena-rk",
+      location: "Area Produksi Maizena RK",
+    },
+  },
+  {
+    terminalId: HELPER_GUDANG_TERMINAL_ID,
+    productionTypeId: null,
+    label: "Helper Gudang",
+    group: "Pekerjaan Lainnya",
+    fallbackTerminal: {
+      id: HELPER_GUDANG_TERMINAL_ID,
+      divisionId: "operations",
+      productionTypeId: null,
+      location: "Helper Gudang",
+    },
+  },
+  {
+    terminalId: GARDENER_TERMINAL_ID,
+    productionTypeId: null,
+    label: "Tukang Kebun",
+    group: "Pekerjaan Lainnya",
+    fallbackTerminal: {
+      id: GARDENER_TERMINAL_ID,
+      divisionId: "operations",
+      productionTypeId: null,
+      location: "Tukang Kebun",
+    },
+  },
+  {
+    terminalId: PLASTIC_PRESS_TERMINAL_ID,
+    productionTypeId: null,
+    label: "Press Plastik",
+    group: "Pekerjaan Lainnya",
+    fallbackTerminal: {
+      id: PLASTIC_PRESS_TERMINAL_ID,
+      divisionId: "operations",
+      productionTypeId: null,
+      location: "Press Plastik",
+    },
+  },
+  {
+    terminalId: CLEANING_WORK_UNIT_TERMINAL_ID,
+    productionTypeId: null,
+    label: "Kebersihan",
+    group: "Pekerjaan Lainnya",
+    fallbackTerminal: {
+      id: CLEANING_WORK_UNIT_TERMINAL_ID,
+      divisionId: "operations",
+      productionTypeId: null,
+      location: "Kebersihan",
+    },
+  },
+  {
+    terminalId: BOX_FOLDING_TERMINAL_ID,
+    productionTypeId: null,
+    label: "Lipat Kardus",
+    group: "Pekerjaan Lainnya",
+    fallbackTerminal: {
+      id: BOX_FOLDING_TERMINAL_ID,
+      divisionId: "operations",
+      productionTypeId: null,
+      location: "Lipat Kardus",
+    },
+  },
+];
+
+const PAGE_SIZE = 15;
+
+function getPositionCode(item: WorkPositionDefinition): string {
+  return (
+    getProductionLineShortCode(item.productionTypeId) ??
+    getOperationalTerminalShortCode(item.terminalId) ??
+    item.terminalId
+  );
+}
+
+function isUnifiedWorkRecord(record: AttendanceRecord): boolean {
+  return (
+    record.divisionId === "production" ||
+    (record.divisionId === "operations" &&
+      record.terminalId !== GENERAL_ATTENDANCE_TERMINAL_ID)
+  );
+}
+
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).format(new Date(value));
+}
+
+function formatDateTime(value: Date) {
+  return new Intl.DateTimeFormat("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).format(value);
+}
+
+function getAttendanceRoleLabel(role?: AttendanceRole) {
+  return (
+    attendanceRoleOptions.find((option) => option.value === role)?.label ?? "—"
+  );
+}
+
+export default function ProductionAttendanceCenterPage() {
+  const {
+    data,
+    ready,
+    persistenceError,
+    updateAttendanceRecord,
+    deleteAttendanceRecord,
+  } = useOperations();
+  const [selectedTerminalId, setSelectedTerminalId] = useState("TERM-SAGU-01");
+  const [filterTerminalId, setFilterTerminalId] = useState<string>("all");
+  const [now, setNow] = useState<Date | null>(null);
+  const [summaryDate, setSummaryDate] = useState(() => getLocalDateString());
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [editingRecord, setEditingRecord] = useState<AttendanceRecord | null>(
+    null,
+  );
+  const [deletingRecordId, setDeletingRecordId] = useState("");
+  const [actionFeedback, setActionFeedback] = useState<{
+    success: boolean;
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    const immediate = window.setTimeout(() => setNow(new Date()), 0);
+    return () => {
+      window.clearTimeout(immediate);
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const { positionOptions, missingPositions } = useMemo(() => {
+    const terminalById = new Map(data.terminals.map((t) => [t.id, t]));
+    const options: ScannerPositionOption[] = [];
+    const missing: WorkPositionDefinition[] = [];
+
+    for (const item of WORK_POSITION_ORDER) {
+      const terminal = terminalById.get(item.terminalId);
+      if (!terminal) {
+        missing.push(item);
+        options.push({
+          terminal: item.fallbackTerminal,
+          label: item.label,
+          code: getPositionCode(item),
+          group: item.group,
+          disabled: true,
+        });
+        continue;
+      }
+      options.push({
+        terminal,
+        label: item.label,
+        code: getPositionCode(item),
+        group: item.group,
+        disabled: false,
+      });
+    }
+    return { positionOptions: options, missingPositions: missing };
+  }, [data.terminals]);
+
+  const activePosition =
+    positionOptions.find(
+      (opt) => opt.terminal.id === selectedTerminalId && !opt.disabled,
+    ) ??
+    positionOptions.find((opt) => !opt.disabled) ??
+    null;
+
+  const today = now ? getLocalDateString(now) : summaryDate;
+
+  const todayWorkScans = useMemo(
+    () =>
+      data.attendance
+        .filter(
+          (record) =>
+            isUnifiedWorkRecord(record) &&
+            record.workDate === today &&
+            record.method === "barcode",
+        )
+        .sort((a, b) =>
+          (b.checkOutAt ?? b.checkInAt ?? b.scannedAt).localeCompare(
+            a.checkOutAt ?? a.checkInAt ?? a.scannedAt,
+          ),
+        ),
+    [data.attendance, today],
+  );
+
+  const scannedEmployeeCount = new Set(
+    todayWorkScans.map((record) => record.employeeId),
+  ).size;
+  const todayCheckedOutCount = todayWorkScans.filter((record) =>
+    Boolean(record.checkOutAt),
+  ).length;
+  const latestSuccessfulScan = todayWorkScans[0];
+  const latestEmployee = latestSuccessfulScan
+    ? data.employees.find((emp) => emp.id === latestSuccessfulScan.employeeId)
+    : undefined;
+  const latestDuration = latestSuccessfulScan
+    ? getAttendanceDurationMinutes(latestSuccessfulScan)
+    : null;
+  const testEmployee = data.employees.find((emp) => emp.isTestRecord);
+
+  const selectedFilterItem = WORK_POSITION_ORDER.find(
+    (item) => item.terminalId === filterTerminalId,
+  );
+
+  const summaryRecords = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    return data.attendance
+      .filter((record) => {
+        if (!isUnifiedWorkRecord(record) || record.workDate !== summaryDate) {
+          return false;
+        }
+        if (filterTerminalId !== "all") {
+          const matchesTerminal = record.terminalId === filterTerminalId;
+          const matchesProdType =
+            selectedFilterItem?.productionTypeId &&
+            record.productionTypeId === selectedFilterItem.productionTypeId;
+          if (!matchesTerminal && !matchesProdType) {
+            return false;
+          }
+        }
+        if (!query) return true;
+        const emp = data.employees.find((e) => e.id === record.employeeId);
+        const code = getAttendanceUnitShortCode(record);
+        return (
+          emp?.name.toLocaleLowerCase().includes(query) ||
+          emp?.id.toLocaleLowerCase().includes(query) ||
+          code.toLocaleLowerCase().includes(query)
+        );
+      })
+      .sort((a, b) =>
+        getAttendanceCheckInAt(b).localeCompare(getAttendanceCheckInAt(a)),
+      );
+  }, [
+    data.attendance,
+    data.employees,
+    filterTerminalId,
+    search,
+    selectedFilterItem,
+    summaryDate,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(summaryRecords.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedRecords = summaryRecords.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE,
+  );
+
+  const removeAttendanceRecord = async (record: AttendanceRecord) => {
+    if (
+      record.reviewedAt ||
+      deletingRecordId ||
+      !window.confirm(
+        "Hapus catatan absensi ini? Data yang dihapus tidak dapat dikembalikan.",
+      )
+    ) {
+      return;
+    }
+
+    setDeletingRecordId(record.id);
+    try {
+      await deleteAttendanceRecord(record.id);
+      setActionFeedback({
+        success: true,
+        message: "Catatan absensi berhasil dihapus.",
+      });
+    } catch (error) {
+      setActionFeedback({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Catatan absensi gagal dihapus.",
+      });
+    } finally {
+      setDeletingRecordId("");
+    }
+  };
+
+  if (!ready) {
+    return (
+      <p className="rounded-xl bg-white p-6 text-sm text-slate-600">
+        Memuat konfigurasi terminal produksi...
+      </p>
+    );
+  }
+  if (persistenceError) {
+    return (
+      <p
+        role="alert"
+        className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-800"
+      >
+        {persistenceError}
+      </p>
+    );
+  }
+  if (!activePosition) {
+    return (
+      <p className="rounded-xl bg-white p-6 text-sm text-slate-600">
+        Terminal absensi produksi belum terdaftar di database.
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <Link
+          href="/attendance"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 hover:text-brand-800 hover:underline"
+        >
+          <ArrowLeft size={14} aria-hidden="true" />
+          Kembali ke Absensi Center
+        </Link>
+      </div>
+
+      <header className="rounded-xl bg-navy-900 p-5 text-white shadow-xs sm:p-6">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-mono text-xs font-medium uppercase tracking-wider text-brand-300">
+            Absen Produksi & Unit Kerja
+          </p>
+          <span className="rounded-md border border-brand-400/40 bg-brand-500/20 px-2 py-0.5 font-mono text-[11px] font-bold tracking-wider text-brand-200">
+            {activePosition.label} ({activePosition.code})
+          </span>
+        </div>
+        <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
+              Absen Produksi
+            </h2>
+            <p className="mt-1 text-sm text-slate-300">
+              Pilih posisi lini produksi atau pekerjaan lain di dropdown untuk scan masuk, pindah kerja, dan pulang.
+            </p>
+          </div>
+          <p
+            aria-live="off"
+            className="tabular inline-flex items-center gap-2 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium text-slate-100"
+          >
+            <Clock3 size={14} className="text-slate-300" aria-hidden="true" />
+            {now ? formatDateTime(now) : "Memuat waktu..."}
+          </p>
+        </div>
+      </header>
+
+      {missingPositions.length > 0 && (
+        <Alert tone="warning">
+          Posisi berikut memerlukan migrasi database (
+          <code className="font-mono text-xs">
+            20261212_attendance_center_terminals.sql
+          </code>
+          ):{" "}
+          <strong>{missingPositions.map((item) => item.label).join(", ")}</strong>.
+        </Alert>
+      )}
+
+      <section className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(290px,0.65fr)]">
+        <AttendanceBarcodeScanner
+          terminal={activePosition.terminal}
+          testEmployee={testEmployee}
+          positionOptions={positionOptions}
+          onSelectTerminal={setSelectedTerminalId}
+        />
+
+        <div className="space-y-4">
+          <Card className="border-emerald-200 bg-emerald-50/70">
+            <CardContent className="p-5">
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 place-items-center rounded-lg border border-emerald-200 bg-white text-emerald-700">
+                  <Users size={19} />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-emerald-950">
+                    Pegawai tercatat hari ini
+                  </p>
+                  <p className="tabular text-xs text-emerald-700">
+                    Semua posisi · {today}
+                  </p>
+                </div>
+              </div>
+              <p className="tabular mt-4 text-4xl font-semibold tracking-tight text-emerald-950">
+                {scannedEmployeeCount}
+              </p>
+              <p className="tabular mt-2 text-xs text-emerald-800">
+                Sesi selesai / pindah: <strong>{todayCheckedOutCount}</strong> ·
+                Sedang aktif:{" "}
+                <strong>
+                  {Math.max(0, todayWorkScans.length - todayCheckedOutCount)}
+                </strong>
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Scan terakhir
+              </p>
+              {latestSuccessfulScan && latestEmployee ? (
+                <div className="mt-3 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-base font-semibold text-slate-900">
+                      {latestEmployee.name}
+                    </p>
+                    <Badge tone="brand">
+                      {getAttendanceUnitShortCode(latestSuccessfulScan)}
+                    </Badge>
+                  </div>
+                  <p className="font-mono text-xs text-slate-500">
+                    {latestEmployee.id}
+                  </p>
+                  <div className="tabular space-y-1 pt-1.5 text-xs text-slate-700">
+                    <p>
+                      Masuk:{" "}
+                      <strong className="text-emerald-700">
+                        {formatTime(getAttendanceCheckInAt(latestSuccessfulScan))}
+                      </strong>
+                    </p>
+                    <p>
+                      Pulang:{" "}
+                      <strong
+                        className={
+                          latestSuccessfulScan.checkOutAt
+                            ? "text-blue-700"
+                            : "text-amber-700"
+                        }
+                      >
+                        {latestSuccessfulScan.checkOutAt
+                          ? formatTime(latestSuccessfulScan.checkOutAt)
+                          : "Sedang aktif"}
+                      </strong>
+                    </p>
+                    {latestDuration !== null && (
+                      <p>
+                        Durasi:{" "}
+                        <strong className="text-slate-900">
+                          {formatWorkDuration(latestDuration)}
+                        </strong>
+                      </p>
+                    )}
+                  </div>
+                  {latestSuccessfulScan.attendanceRole && (
+                    <div className="pt-1">
+                      <Badge tone="neutral">
+                        {getAttendanceRoleLabel(
+                          latestSuccessfulScan.attendanceRole,
+                        )}
+                      </Badge>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-slate-500">
+                  Belum ada scan hari ini.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </section>
+
+      {actionFeedback && (
+        <Alert tone={actionFeedback.success ? "success" : "danger"}>
+          {actionFeedback.message}
+        </Alert>
+      )}
+
+      <Card>
+        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h3 className="text-[15px] font-semibold text-slate-900">
+              Ringkasan Absen Produksi
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {summaryRecords.length} catatan ·{" "}
+              {filterTerminalId === "all"
+                ? "Semua posisi"
+                : (selectedFilterItem?.label ?? filterTerminalId)}
+            </p>
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <select
+              value={filterTerminalId}
+              onChange={(event) => {
+                setFilterTerminalId(event.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter posisi pekerjaan"
+              className={`${controlBaseClass} min-h-10 sm:w-52`}
+            >
+              <option value="all">Semua posisi</option>
+              <optgroup label="Lini Produksi">
+                {WORK_POSITION_ORDER.filter(
+                  (item) => item.group === "Lini Produksi",
+                ).map((item) => (
+                  <option key={item.terminalId} value={item.terminalId}>
+                    {item.label} ({getPositionCode(item)})
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Pekerjaan Lainnya">
+                {WORK_POSITION_ORDER.filter(
+                  (item) => item.group === "Pekerjaan Lainnya",
+                ).map((item) => (
+                  <option key={item.terminalId} value={item.terminalId}>
+                    {item.label} ({getPositionCode(item)})
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+            <input
+              type="date"
+              value={summaryDate}
+              onChange={(event) => {
+                setSummaryDate(event.target.value);
+                setPage(1);
+              }}
+              aria-label="Tanggal ringkasan"
+              className={`${controlBaseClass} min-h-10 sm:w-40`}
+            />
+            <SearchInput
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Cari nama, ID, atau kode..."
+              aria-label="Cari pegawai di absen produksi"
+              className="w-full sm:w-52"
+            />
+            <ExportActionBar
+              module="attendance"
+              filters={{
+                date: summaryDate,
+                division: selectedFilterItem?.productionTypeId
+                  ? "production"
+                  : undefined,
+                productionType:
+                  selectedFilterItem?.productionTypeId ?? undefined,
+                search,
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[960px] text-left text-sm">
+            <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-5 py-3">Pegawai</th>
+                <th className="px-4 py-3">Posisi</th>
+                <th className="px-4 py-3">Kategori</th>
+                <th className="px-4 py-3">Jam Masuk</th>
+                <th className="px-4 py-3">Jam Pulang</th>
+                <th className="px-4 py-3">Durasi Kerja</th>
+                <th className="px-4 py-3">Kehadiran</th>
+                <th className="px-4 py-3">Kelengkapan</th>
+                <th className="px-5 py-3 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {!ready ? (
+                <TableLoadingRow colSpan={9} label="Memuat data absensi..." />
+              ) : paginatedRecords.length > 0 ? (
+                paginatedRecords.map((record) => {
+                  const employee = data.employees.find(
+                    (emp) => emp.id === record.employeeId,
+                  );
+                  const checkInAt = getAttendanceCheckInAt(record);
+                  const durationMinutes = getAttendanceDurationMinutes(record);
+                  const completion =
+                    getProductionAttendanceCompletionStatus(record);
+                  const unitCode = getAttendanceUnitShortCode(record);
+
+                  return (
+                    <tr
+                      key={record.id}
+                      className="transition-colors hover:bg-slate-50/70"
+                    >
+                      <td className="px-5 py-3">
+                        <p className="font-medium text-slate-900">
+                          {employee?.name ?? "Pegawai"}
+                        </p>
+                        <p className="font-mono text-[11px] text-slate-500">
+                          {employee?.id ?? record.employeeId}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge tone="brand">{unitCode}</Badge>
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">
+                        {getAttendanceRoleLabel(record.attendanceRole)}
+                      </td>
+                      <td className="tabular px-4 py-3 font-medium text-slate-800">
+                        {formatTime(checkInAt)}
+                      </td>
+                      <td className="tabular px-4 py-3 text-slate-700">
+                        {record.checkOutAt
+                          ? formatTime(record.checkOutAt)
+                          : "—"}
+                      </td>
+                      <td className="tabular px-4 py-3 text-slate-700">
+                        {formatWorkDuration(durationMinutes)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge tone="success" dot>
+                          {getAttendancePresenceLabel(record)}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="space-y-0.5">
+                          <Badge
+                            tone={
+                              completion === "complete" ? "info" : "warning"
+                            }
+                            dot
+                          >
+                            {completion === "complete"
+                              ? "Lengkap"
+                              : "Belum Lengkap"}
+                          </Badge>
+                          {record.notes && (
+                            <p className="text-[11px] text-slate-500">
+                              {record.notes}
+                            </p>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-5 py-3">
+                        <div className="flex items-center justify-end gap-1">
+                          {record.reviewedAt ? (
+                            <span className="text-xs text-slate-400">
+                              Sudah ditinjau
+                            </span>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setEditingRecord(record)}
+                                aria-label={`Edit absensi ${employee?.name ?? record.employeeId}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                              >
+                                <Pencil size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingRecordId === record.id}
+                                onClick={() =>
+                                  void removeAttendanceRecord(record)
+                                }
+                                aria-label={`Hapus absensi ${employee?.name ?? record.employeeId}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <TableEmptyRow
+                  colSpan={9}
+                  title="Belum ada catatan absen produksi"
+                  description="Pilih posisi di atas lalu pindai barcode pegawai."
+                />
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <Pagination
+          page={safePage}
+          pageSize={PAGE_SIZE}
+          totalItems={summaryRecords.length}
+          onPageChange={setPage}
+        />
+      </Card>
+
+      {editingRecord && (
+        <AttendanceRecordDialog
+          record={editingRecord}
+          employees={data.employees}
+          onClose={() => setEditingRecord(null)}
+          onSave={updateAttendanceRecord}
+          onDelete={deleteAttendanceRecord}
+        />
+      )}
+    </div>
+  );
+}

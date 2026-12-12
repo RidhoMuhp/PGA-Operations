@@ -203,6 +203,11 @@ insert into public.operations_attendance_terminals (
   id, division_id, production_type_id, location
 ) values
   ('TERM-GENERAL-01', 'operations', null, 'Absensi Awal — Seluruh Pegawai (Apel Pagi)'),
+  ('TERM-HELPER-GUDANG-01', 'operations', null, 'Helper Gudang'),
+  ('TERM-GARDENER-01', 'operations', null, 'Tukang Kebun'),
+  ('TERM-PLASTIC-PRESS-01', 'operations', null, 'Press Plastik'),
+  ('TERM-CLEANING-OPS-01', 'operations', null, 'Kebersihan'),
+  ('TERM-BOX-FOLDING-01', 'operations', null, 'Lipat Kardus'),
   ('TERM-SAGU-01', 'production', 'sagu', 'Area Produksi Sagu'),
   ('TERM-TAPIOKA-1KG-01', 'production', 'tapioka-1kg', 'Area Produksi Tapioka 1 kg'),
   ('TERM-TAPIOKA-200G-01', 'production', 'tapioka-200gr', 'Area Produksi Tapioka 200 gr'),
@@ -460,12 +465,34 @@ create table if not exists public.operations_internal_messages (
   channel text not null default 'general'
     check (channel in ('general', 'production', 'review')),
   sender_role text not null
-    check (sender_role in ('developer', 'manager', 'admin_staff', 'production_spv')),
+    check (sender_role in ('developer', 'manager', 'admin_staff', 'production_spv', 'it')),
   sender_label text not null,
   message text not null
     check (length(trim(message)) between 1 and 1000),
   created_at timestamptz not null default now()
 );
+
+create table if not exists public.operations_auth_audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  event_type text not null
+    check (event_type in ('login_success', 'login_failed', 'logout')),
+  role text
+    check (
+      role is null
+      or role in ('developer', 'manager', 'admin_staff', 'production_spv', 'it')
+    ),
+  role_label text,
+  ip_address text,
+  device_label text,
+  user_agent text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists operations_auth_audit_logs_created_idx
+  on public.operations_auth_audit_logs (created_at desc);
+
+create index if not exists operations_auth_audit_logs_event_role_idx
+  on public.operations_auth_audit_logs (event_type, role, created_at desc);
 
 -- -----------------------------------------------------------------------------
 -- 5. Indexes & Uniqueness Guards
@@ -827,6 +854,7 @@ grant select, insert, update, delete on
   public.operations_deleted_reports,
   public.operations_internal_messages
   to pga_app;
+grant select, insert on public.operations_auth_audit_logs to pga_app;
 grant usage, select on all sequences in schema public to pga_app;
 grant execute on function public.create_thread_usage_report(date, text, text, jsonb)
   to pga_app;

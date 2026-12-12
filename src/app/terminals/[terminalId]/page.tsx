@@ -1,9 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import TerminalAttendanceScreen from "@/components/operations/TerminalAttendanceScreen";
 import { useOperations } from "@/components/operations/OperationsProvider";
-import { GENERAL_ATTENDANCE_TERMINAL_ID } from "@/data/mockOperations";
+import {
+  GENERAL_ATTENDANCE_TERMINAL_ID,
+  operationalWorkUnitTerminalIds,
+} from "@/data/mockOperations";
 
 export default function TerminalPage() {
   const { terminalId } = useParams<{ terminalId: string }>();
@@ -25,6 +29,19 @@ export default function TerminalPage() {
           <p className="mt-1">
             Jalankan migrasi <code className="font-mono">supabase/migrations/20261210_general_morning_attendance.sql</code> pada PostgreSQL lalu muat ulang halaman.
           </p>
+        </div>
+      );
+    }
+    if ((operationalWorkUnitTerminalIds as readonly string[]).includes(terminalId)) {
+      return (
+        <div role="alert" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
+          <p className="font-semibold">Terminal unit kerja ({terminalId}) belum diaktifkan di database.</p>
+          <p>
+            Jalankan migrasi <code className="font-mono">supabase/migrations/20261212_attendance_center_terminals.sql</code> pada PostgreSQL lalu muat ulang halaman.
+          </p>
+          <Link href="/attendance" className="inline-block font-semibold text-amber-950 underline">
+            ← Kembali ke Absensi Center
+          </Link>
         </div>
       );
     }

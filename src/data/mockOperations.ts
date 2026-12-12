@@ -137,14 +137,35 @@ export function isTapiocaProductionTypeId(
 }
 
 export const GENERAL_ATTENDANCE_TERMINAL_ID = "TERM-GENERAL-01";
+export const HELPER_GUDANG_TERMINAL_ID = "TERM-HELPER-GUDANG-01";
+export const GARDENER_TERMINAL_ID = "TERM-GARDENER-01";
+export const PLASTIC_PRESS_TERMINAL_ID = "TERM-PLASTIC-PRESS-01";
+export const CLEANING_WORK_UNIT_TERMINAL_ID = "TERM-CLEANING-OPS-01";
+export const BOX_FOLDING_TERMINAL_ID = "TERM-BOX-FOLDING-01";
+
+export const operationalWorkUnitTerminalIds = [
+  HELPER_GUDANG_TERMINAL_ID,
+  GARDENER_TERMINAL_ID,
+  PLASTIC_PRESS_TERMINAL_ID,
+  CLEANING_WORK_UNIT_TERMINAL_ID,
+  BOX_FOLDING_TERMINAL_ID,
+] as const;
 
 export function isGeneralAttendanceTerminal(
   terminal: Pick<AttendanceTerminal, "id" | "divisionId" | "productionTypeId"> | null | undefined,
 ): boolean {
   if (!terminal) return false;
+  return terminal.id === GENERAL_ATTENDANCE_TERMINAL_ID;
+}
+
+export function isOperationalWorkUnitTerminal(
+  terminal: Pick<AttendanceTerminal, "id" | "divisionId" | "productionTypeId"> | null | undefined,
+): boolean {
+  if (!terminal) return false;
   return (
-    terminal.id === GENERAL_ATTENDANCE_TERMINAL_ID ||
-    (terminal.divisionId === "operations" && terminal.productionTypeId === null)
+    terminal.divisionId === "operations" &&
+    terminal.productionTypeId === null &&
+    terminal.id !== GENERAL_ATTENDANCE_TERMINAL_ID
   );
 }
 
@@ -154,6 +175,36 @@ export const attendanceTerminals: AttendanceTerminal[] = [
     divisionId: "operations",
     productionTypeId: null,
     location: "Absensi Awal — Seluruh Pegawai (Apel Pagi)",
+  },
+  {
+    id: HELPER_GUDANG_TERMINAL_ID,
+    divisionId: "operations",
+    productionTypeId: null,
+    location: "Helper Gudang",
+  },
+  {
+    id: GARDENER_TERMINAL_ID,
+    divisionId: "operations",
+    productionTypeId: null,
+    location: "Tukang Kebun",
+  },
+  {
+    id: PLASTIC_PRESS_TERMINAL_ID,
+    divisionId: "operations",
+    productionTypeId: null,
+    location: "Press Plastik",
+  },
+  {
+    id: CLEANING_WORK_UNIT_TERMINAL_ID,
+    divisionId: "operations",
+    productionTypeId: null,
+    location: "Kebersihan",
+  },
+  {
+    id: BOX_FOLDING_TERMINAL_ID,
+    divisionId: "operations",
+    productionTypeId: null,
+    location: "Lipat Kardus",
   },
   { id: "TERM-SAGU-01", divisionId: "production", productionTypeId: "sagu", location: "Area Produksi Sagu" },
   { id: "TERM-TAPIOKA-1KG-01", divisionId: "production", productionTypeId: "tapioka-1kg", location: "Area Produksi Tapioka 1 kg" },

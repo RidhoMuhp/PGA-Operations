@@ -5,9 +5,11 @@ import {
   evaluateCheckOutTiming,
   formatWorkClock,
   formatWorkDuration,
+  getOperationalTerminalShortCode,
   getProductionLineShortCode,
   getStaffAttendanceDivision,
 } from "@/lib/attendance";
+import { GENERAL_ATTENDANCE_TERMINAL_ID } from "@/data/mockOperations";
 import { mapAttendanceRow } from "@/lib/operationsMappers";
 import { isPostgresErrorCode, query } from "@/lib/postgres/db";
 import type {
@@ -129,15 +131,19 @@ export async function POST(request: Request) {
 
     const isProductionTerminal = terminal.division_id === "production";
     const isGeneralTerminal =
+      terminal.id === GENERAL_ATTENDANCE_TERMINAL_ID;
+    const isOperationalWorkUnit =
       terminal.division_id === "operations" &&
-      terminal.production_type_id === null;
-    const supportsCheckInOut = isProductionTerminal || isGeneralTerminal;
+      terminal.production_type_id === null &&
+      !isGeneralTerminal;
+    const isWorkUnitTerminal = isProductionTerminal || isOperationalWorkUnit;
+    const supportsCheckInOut = isWorkUnitTerminal || isGeneralTerminal;
 
     if (!supportsCheckInOut && attendanceType === "check_out") {
       return Response.json(
         {
           error:
-            "Absen pulang (Check Out) hanya berlaku untuk terminal Produksi atau Absensi Awal.",
+            "Absen pulang (Check Out) hanya berlaku untuk terminal Absensi Center (Apel Pagi, Produksi, atau Unit Kerja).",
         },
         { status: 400 },
       );
@@ -176,7 +182,15 @@ export async function POST(request: Request) {
     const sessionId = `${terminal.id}:${workDate}`;
     const targetCode = isGeneralTerminal
       ? "AWAL"
-      : (getProductionLineShortCode(terminal.production_type_id) ?? terminal.id);
+      : (getProductionLineShortCode(terminal.production_type_id) ??
+        getOperationalTerminalShortCode(terminal.id) ??
+        terminal.id);
+
+    const resolveRowShortCode = (row: AttendanceRow): string =>
+      getProductionLineShortCode(row.production_type_id) ??
+      getOperationalTerminalShortCode(row.terminal_id) ??
+      row.terminal_id ??
+      "PRD";
 
     if (supportsCheckInOut && attendanceType === "check_out") {
       const { rows: todayShiftRows } = await query<AttendanceRow>(
@@ -193,7 +207,7 @@ export async function POST(request: Request) {
         return Response.json(
           {
             success: false,
-            error: `${employee.full_name} belum memiliki catatan absen masuk di Absensi Awal atau lini produksi hari ini. Lakukan absen masuk terlebih dahulu.`,
+            error: `${employee.full_name} belum memiliki catatan absen masuk di Apel Pagi, lini produksi, atau unit kerja hari ini. Lakukan absen masuk terlebih dahulu.`,
           },
           { status: 404 },
         );
@@ -223,9 +237,23 @@ export async function POST(request: Request) {
         `update public.operations_attendance_records
          set check_in_at = coalesce(check_in_at, scanned_at),
              check_out_at = now(),
-             work_duration_minutes = floor(
-               extract(epoch from (now() - coalesce(check_in_at, scanned_at))) / 60
-             )::integer,
+             work_duration_minutes = greatest(
+               0,
+               floor(
+                 extract(
+                   epoch from (
+                     now() - greatest(
+                       coalesce(check_in_at, scanned_at),
+                       case
+                         when terminal_id = 'TERM-GENERAL-01'
+                           then (work_date::timestamp + interval '8 hours') at time zone 'Asia/Jakarta'
+                         else coalesce(check_in_at, scanned_at)
+                       end
+                     )
+                   )
+                 ) / 60
+               )::integer
+             ),
              attendance_status = coalesce(attendance_status, 'present'),
              notes = case
                when terminal_id is distinct from $3 then
@@ -264,15 +292,7 @@ export async function POST(request: Request) {
         sortedUpdated[sortedUpdated.length - 1];
 
       const closedLineCodes = Array.from(
-        new Set(
-          sortedUpdated.map((row) =>
-            row.division_id === "operations"
-              ? "AWAL"
-              : (getProductionLineShortCode(row.production_type_id) ??
-                row.terminal_id ??
-                "PRD"),
-          ),
-        ),
+        new Set(sortedUpdated.map(resolveRowShortCode)),
       );
       const isSameLineOnly =
         closedLineCodes.length === 1 && closedLineCodes[0] === targetCode;
@@ -305,12 +325,12 @@ export async function POST(request: Request) {
       const { rows: existingGeneralRows } = await query<AttendanceRow>(
         `select * from public.operations_attendance_records
          where employee_id = $1
-           and division_id = 'operations'
-           and work_date = $2
+           and terminal_id = $2
+           and work_date = $3
            and method = 'barcode'
          order by coalesce(check_in_at, scanned_at) asc
          limit 1`,
-        [employee.employee_id, workDate],
+        [employee.employee_id, GENERAL_ATTENDANCE_TERMINAL_ID, workDate],
       );
       const existingGeneral = existingGeneralRows[0];
       if (existingGeneral) {
@@ -355,16 +375,16 @@ export async function POST(request: Request) {
 
       return Response.json({
         success: true,
-        message: `${employee.full_name} tercatat HADIR (Absensi Awal) pukul ${inClock}${punctualityText}. Siap dibagi ke lini produksi.`,
+        message: `${employee.full_name} tercatat HADIR (Absensi Awal) pukul ${inClock}${punctualityText}. Siap dibagi ke unit kerja.`,
         record: mapAttendanceRow(row),
       });
     }
 
-    duplicateMessage = isProductionTerminal
+    duplicateMessage = isWorkUnitTerminal
       ? `${employee.full_name} sudah melakukan absen masuk (Check In) di terminal ${targetCode} hari ini${roleSuffix}. Scan duplikat tidak disimpan.`
       : `${employee.full_name} sudah memindai barcode di terminal ini hari ini${roleSuffix}. Scan duplikat tidak disimpan.`;
 
-    if (isProductionTerminal) {
+    if (isWorkUnitTerminal) {
       const { rows: todayShiftRows } = await query<AttendanceRow>(
         `select * from public.operations_attendance_records
          where employee_id = $1
@@ -378,9 +398,8 @@ export async function POST(request: Request) {
       const sameTerminalOpen = todayShiftRows.find(
         (item) =>
           !item.check_out_at &&
-          item.division_id === "production" &&
           item.terminal_id === terminal.id &&
-          item.production_type_id === terminal.production_type_id &&
+          (item.production_type_id ?? null) === (terminal.production_type_id ?? null) &&
           (item.attendance_role ?? null) === attendanceRole,
       );
       if (sameTerminalOpen) {
@@ -398,17 +417,33 @@ export async function POST(request: Request) {
       );
       const closedRows: AttendanceRow[] = [];
       for (const openSession of otherOpenSessions) {
-        const autoCloseNote =
-          openSession.division_id === "operations"
-            ? `Masuk lini ${targetCode}`
-            : `Pindah ke ${targetCode}`;
+        const isClosingMorning =
+          openSession.terminal_id === GENERAL_ATTENDANCE_TERMINAL_ID ||
+          (openSession.division_id === "operations" && !openSession.terminal_id);
+        const autoCloseNote = isClosingMorning
+          ? `${isProductionTerminal ? "Masuk lini" : "Masuk unit"} ${targetCode}`
+          : `Pindah ke ${targetCode}`;
         const { rows: autoClosed } = await query<AttendanceRow>(
           `update public.operations_attendance_records
            set check_in_at = coalesce(check_in_at, scanned_at),
                check_out_at = now(),
-               work_duration_minutes = floor(
-                 extract(epoch from (now() - coalesce(check_in_at, scanned_at))) / 60
-               )::integer,
+               work_duration_minutes = greatest(
+                 0,
+                 floor(
+                   extract(
+                     epoch from (
+                       now() - greatest(
+                         coalesce(check_in_at, scanned_at),
+                         case
+                           when terminal_id = 'TERM-GENERAL-01'
+                             then (work_date::timestamp + interval '8 hours') at time zone 'Asia/Jakarta'
+                           else coalesce(check_in_at, scanned_at)
+                         end
+                       )
+                     )
+                   ) / 60
+                 )::integer
+               ),
                attendance_status = coalesce(attendance_status, 'present'),
                notes = case
                  when coalesce(trim(notes), '') = '' then $2
@@ -424,20 +459,19 @@ export async function POST(request: Request) {
         }
       }
 
-      const lastClosedProduction = [...closedRows]
-        .reverse()
-        .find((closed) => closed.division_id === "production");
-      const closedGeneralMorning = closedRows.find(
-        (closed) => closed.division_id === "operations",
-      );
-      const earliestGeneralMorning =
-        closedGeneralMorning ??
-        todayShiftRows.find((item) => item.division_id === "operations");
+      const isMorningRow = (row: AttendanceRow) =>
+        row.terminal_id === GENERAL_ATTENDANCE_TERMINAL_ID ||
+        (row.division_id === "operations" && !row.terminal_id);
 
-      const previousCode = lastClosedProduction
-        ? (getProductionLineShortCode(lastClosedProduction.production_type_id) ??
-          lastClosedProduction.terminal_id ??
-          "PRD")
+      const lastClosedWorkUnit = [...closedRows]
+        .reverse()
+        .find((closed) => !isMorningRow(closed));
+      const closedGeneralMorning = closedRows.find(isMorningRow);
+      const earliestGeneralMorning =
+        closedGeneralMorning ?? todayShiftRows.find(isMorningRow);
+
+      const previousCode = lastClosedWorkUnit
+        ? resolveRowShortCode(lastClosedWorkUnit)
         : null;
       const transferInNote = previousCode
         ? `Pindah dari ${previousCode}`
@@ -476,12 +510,12 @@ export async function POST(request: Request) {
       const mappedClosedRecords = closedRows.map(mapAttendanceRow);
 
       let successMessage: string;
-      if (lastClosedProduction && previousCode) {
-        const outClock = lastClosedProduction.check_out_at
-          ? formatWorkClock(lastClosedProduction.check_out_at)
+      if (lastClosedWorkUnit && previousCode) {
+        const outClock = lastClosedWorkUnit.check_out_at
+          ? formatWorkClock(lastClosedWorkUnit.check_out_at)
           : formatWorkClock(row.check_in_at ?? row.scanned_at);
         const prevDuration = formatWorkDuration(
-          lastClosedProduction.work_duration_minutes,
+          lastClosedWorkUnit.work_duration_minutes,
         );
         successMessage = `${employee.full_name} tercatat PINDAH dari ${previousCode} (keluar ${outClock} · ${prevDuration}) → MASUK ${targetCode}${roleSuffix}.`;
       } else if (earliestGeneralMorning) {

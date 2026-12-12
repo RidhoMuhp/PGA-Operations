@@ -1,4 +1,6 @@
+import { recordAuthAuditEvent } from "@/lib/authAudit";
 import {
+  getOperationsSessionFromRequest,
   isTrustedOperationsRequestOrigin,
   operationsSessionCookie,
 } from "@/lib/operationsAuth";
@@ -11,6 +13,15 @@ export async function POST(request: Request) {
       { error: "Permintaan logout tidak valid." },
       { status: 403, headers: { "Cache-Control": "no-store" } },
     );
+  }
+
+  const activeSession = getOperationsSessionFromRequest(request);
+  if (activeSession) {
+    await recordAuthAuditEvent({
+      request,
+      eventType: "logout",
+      role: activeSession.role,
+    });
   }
 
   return new Response(null, {

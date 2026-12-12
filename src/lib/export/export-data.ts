@@ -8,7 +8,9 @@ import {
   getAttendanceDurationMinutes,
   getAttendanceRemarkInfo,
   getAttendanceUnitShortCode,
+  getOperationalTerminalLabel,
   isAttendancePresent,
+  isContinuationAttendanceNote,
 } from "@/lib/attendance";
 import {
   exportModuleRegistry,
@@ -1085,9 +1087,10 @@ async function buildAttendanceSheets(
       if (!queryText) return true;
       const emp = employeeMap.get(record.employeeId);
       const divLabel = divisionName[record.divisionId] ?? record.divisionId;
+      const lineCode = getAttendanceUnitShortCode(record);
       const lineLabel = record.productionTypeId
         ? (productionTypeLabelMap.get(record.productionTypeId) ?? "")
-        : "";
+        : (getOperationalTerminalLabel(record.terminalId) ?? "");
       const roleLabel = record.attendanceRole
         ? (attendanceRoleLabelMap.get(record.attendanceRole) ?? "")
         : "";
@@ -1097,6 +1100,7 @@ async function buildAttendanceSheets(
         emp?.name ?? "",
         record.employeeId,
         divLabel,
+        lineCode,
         lineLabel,
         roleLabel,
         record.terminalId ?? "",
@@ -1119,7 +1123,37 @@ async function buildAttendanceSheets(
     { division: string; total: number; present: number; absent: number; incomplete: number }
   >();
 
-  const dailySummaries = buildDailyEmployeeAttendanceSummaries(records);
+  const isDivisionOrLineFiltered = Boolean(
+    params.division || params.productionType,
+  );
+  let morningContextRecords: AttendanceRecord[] | undefined;
+  if (isDivisionOrLineFiltered && records.length > 0) {
+    const morningConditions: string[] = [
+      "division_id = 'operations'",
+      "method = 'barcode'",
+    ];
+    const morningValues: unknown[] = [];
+    if (params.dateFrom) {
+      morningValues.push(params.dateFrom);
+      morningConditions.push(`work_date >= $${morningValues.length}::date`);
+    }
+    if (params.dateTo) {
+      morningValues.push(params.dateTo);
+      morningConditions.push(`work_date <= $${morningValues.length}::date`);
+    }
+    const morningRes = await query<AttendanceRow>(
+      `select * from public.operations_attendance_records
+       where ${morningConditions.join(" and ")}
+       order by work_date desc, scanned_at asc`,
+      morningValues,
+    );
+    morningContextRecords = [...records, ...morningRes.rows.map(mapAttendanceRow)];
+  }
+
+  const dailySummaries = buildDailyEmployeeAttendanceSummaries(
+    records,
+    morningContextRecords,
+  );
   const dailySummaryByKey = new Map(
     dailySummaries.map((item) => [item.key, item]),
   );
@@ -1130,7 +1164,7 @@ async function buildAttendanceSheets(
     const lineCode = getAttendanceUnitShortCode(record);
     const lineLabel = record.productionTypeId
       ? (productionTypeLabelMap.get(record.productionTypeId) ?? record.productionTypeId)
-      : "—";
+      : (getOperationalTerminalLabel(record.terminalId) ?? "—");
     const roleLabel = record.attendanceRole
       ? (attendanceRoleLabelMap.get(record.attendanceRole) ?? record.attendanceRole)
       : "—";
@@ -1139,12 +1173,16 @@ async function buildAttendanceSheets(
     const checkInAt = getAttendanceCheckInAt(record);
     const durationMinutes = present ? getAttendanceDurationMinutes(record) : null;
     const daily = dailySummaryByKey.get(`${record.employeeId}::${record.workDate}`);
-    const isFirstSession = daily?.segments[0]?.record.id === record.id;
+    const isContinuation = isContinuationAttendanceNote(record.notes);
+    const isFirstSession =
+      !isContinuation && daily?.segments[0]?.record.id === record.id;
     const punctualityText = !present
       ? "—"
-      : isFirstSession && daily?.punctuality
-        ? daily.punctuality.label
-        : "Pindah Lini / Lanjutan";
+      : isContinuation
+        ? "Lanjutan / Dari Absensi Awal"
+        : isFirstSession && daily?.punctuality
+          ? daily.punctuality.label
+          : "Pindah Lini / Lanjutan";
 
     const bucket = divisionSummary.get(record.divisionId) ?? {
       division: divLabel,
@@ -1156,7 +1194,11 @@ async function buildAttendanceSheets(
     bucket.total += 1;
     if (present) {
       bucket.present += 1;
-      if (record.divisionId === "production" && !record.checkOutAt) {
+      if (
+        (record.divisionId === "production" ||
+          record.divisionId === "operations") &&
+        !record.checkOutAt
+      ) {
         bucket.incomplete += 1;
       }
     } else {
@@ -1221,7 +1263,7 @@ async function buildAttendanceSheets(
         { key: "employeeName", header: "Nama Pegawai", width: 24 },
         { key: "division", header: "Divisi", width: 14 },
         { key: "lineCode", header: "Kode", width: 10 },
-        { key: "productionLine", header: "Lini Produksi", width: 22 },
+        { key: "productionLine", header: "Lini / Unit Kerja", width: 22 },
         { key: "terminalId", header: "Terminal", width: 20 },
         { key: "category", header: "Kategori Pekerjaan", width: 18 },
         { key: "checkIn", header: "Jam Masuk", width: 12 },
@@ -1260,7 +1302,7 @@ async function buildAttendanceSheets(
         { key: "total", header: "Total Catatan", type: "integer", width: 15 },
         { key: "present", header: "Hadir", type: "integer", width: 13 },
         { key: "absent", header: "Tidak Hadir", type: "integer", width: 14 },
-        { key: "incomplete", header: "Belum Pulang (Produksi)", type: "integer", width: 22 },
+        { key: "incomplete", header: "Belum Pulang", type: "integer", width: 16 },
       ],
       rows: Array.from(divisionSummary.values()),
       totalsRow: buildTotalsRow(

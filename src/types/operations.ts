@@ -57,7 +57,11 @@ export const employeePositionOptions = [
   "Teknisi",
   "Operator Mesin",
   "Petugas Gudang",
+  "Helper Gudang",
   "Petugas Kebersihan",
+  "Tukang Kebun",
+  "Press Plastik",
+  "Lipat Kardus",
 ] as const;
 
 export type EmployeePosition = (typeof employeePositionOptions)[number];

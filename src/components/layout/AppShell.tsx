@@ -29,8 +29,8 @@ import {
   attendanceTerminals,
   divisionName,
   divisions,
-  GENERAL_ATTENDANCE_TERMINAL_ID,
   isGeneralAttendanceTerminal,
+  isOperationalWorkUnitTerminal,
   productionTypes,
 } from "@/data/mockOperations";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
@@ -53,8 +53,8 @@ const navigationGroups: { title: string; items: NavItem[] }[] = [
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
       {
-        label: "Absensi Awal",
-        href: `/terminals/${GENERAL_ATTENDANCE_TERMINAL_ID}`,
+        label: "Absensi Center",
+        href: "/attendance",
         icon: UserCheck,
       },
       { label: "Produksi", href: "/divisions/production", icon: Factory },
@@ -215,6 +215,25 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     if (pathname === "/dashboard") {
       return { title: "Dashboard Operasional", breadcrumbs: [{ label: "Dashboard" }] };
     }
+    if (pathname === "/attendance") {
+      return {
+        title: "Absensi Center",
+        breadcrumbs: [
+          { label: "Dashboard", href: "/dashboard" },
+          { label: "Absensi Center" },
+        ],
+      };
+    }
+    if (pathname === "/attendance/production") {
+      return {
+        title: "Absen Produksi",
+        breadcrumbs: [
+          { label: "Dashboard", href: "/dashboard" },
+          { label: "Absensi Center", href: "/attendance" },
+          { label: "Absen Produksi" },
+        ],
+      };
+    }
     if (pathname === "/reports") {
       return {
         title: "Semua Laporan",
@@ -263,25 +282,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       )?.name;
       const terminalTitle = isGeneralAttendanceTerminal(terminal)
         ? "Absensi Awal — Seluruh Pegawai"
-        : (productionName ??
-          (terminal ? `Absensi ${divisionName[terminal.divisionId]}` : "Terminal Absensi"));
+        : isOperationalWorkUnitTerminal(terminal)
+          ? `Absensi ${terminal?.location ?? "Unit Kerja"}`
+          : (productionName ??
+            (terminal ? `Absensi ${divisionName[terminal.divisionId]}` : "Terminal Absensi"));
       return {
         title: terminalTitle,
         breadcrumbs: [
           { label: "Dashboard", href: "/dashboard" },
-          ...(isGeneralAttendanceTerminal(terminal)
-            ? [{ label: "Absensi Awal" }]
-            : terminal?.divisionId === "production"
-              ? [{ label: "Produksi", href: "/divisions/production" }]
-              : terminal
-              ? [
-                  {
-                    label: divisionName[terminal.divisionId],
-                    href: `/divisions/${terminal.divisionId}`,
-                  },
-                ]
-              : []),
-          { label: terminal?.id ?? "Terminal" },
+          { label: "Absensi Center", href: "/attendance" },
+          { label: terminalTitle },
         ],
       };
     }

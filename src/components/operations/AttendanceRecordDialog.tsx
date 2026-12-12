@@ -12,7 +12,7 @@ import {
   type Employee,
 } from "@/types/operations";
 import {
-  calculateWorkDurationMinutes,
+  calculateEffectiveWorkDurationMinutes,
   formatWorkDuration,
   getAttendanceCheckInAt,
 } from "@/lib/attendance";
@@ -85,9 +85,10 @@ export default function AttendanceRecordDialog({
 
   const previewDuration =
     isProductionAttendance && scannedAt && checkOutAt
-      ? calculateWorkDurationMinutes(
+      ? calculateEffectiveWorkDurationMinutes(
           new Date(scannedAt).toISOString(),
           new Date(checkOutAt).toISOString(),
+          { terminalId: record.terminalId, workDate },
         )
       : null;
 
@@ -112,7 +113,12 @@ export default function AttendanceRecordDialog({
     if (isProductionAttendance) {
       if (checkOutAt) {
         checkOutAtIso = new Date(checkOutAt).toISOString();
-        if (calculateWorkDurationMinutes(scannedAtIso, checkOutAtIso) === null) {
+        if (
+          calculateEffectiveWorkDurationMinutes(scannedAtIso, checkOutAtIso, {
+            terminalId: record.terminalId,
+            workDate,
+          }) === null
+        ) {
           setError("Waktu pulang tidak boleh lebih awal dari waktu masuk.");
           return;
         }

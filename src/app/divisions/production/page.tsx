@@ -4,9 +4,8 @@ import Link from "next/link";
 import { ArrowRight, ClipboardList, Clock3, FilePlus2, Scale, UserCheck, Users } from "lucide-react";
 import ProductionTypeCard from "@/components/operations/ProductionTypeCard";
 import { useOperations } from "@/components/operations/OperationsProvider";
-import { PageHeader, StatCard } from "@/components/ui";
+import { buttonClasses, PageHeader, StatCard } from "@/components/ui";
 import {
-  GENERAL_ATTENDANCE_TERMINAL_ID,
   getLocalDateString,
   isTapiocaProductionTypeId,
   productionCardTypes,
@@ -15,24 +14,8 @@ import {
 export default function ProductionWorkspacePage() {
   const { data, ready } = useOperations();
   const today = getLocalDateString();
-  const todayGeneralAttendance = data.attendance.filter(
-    (record) => record.divisionId === "operations" && record.workDate === today,
-  );
   const todayAttendance = data.attendance.filter(
     (record) => record.divisionId === "production" && record.workDate === today,
-  );
-  const generalEmployeeIds = new Set(
-    todayGeneralAttendance.map((record) => record.employeeId),
-  );
-  const assignedProductionIds = new Set(
-    todayAttendance.map((record) => record.employeeId),
-  );
-  const generalAssignedCount = Array.from(generalEmployeeIds).filter((id) =>
-    assignedProductionIds.has(id),
-  ).length;
-  const generalWaitingCount = Math.max(
-    0,
-    generalEmployeeIds.size - generalAssignedCount,
   );
   const submittedReports = data.reports.filter(
     (report) => report.divisionId === "production" && report.status !== "draft",
@@ -46,9 +29,17 @@ export default function ProductionWorkspacePage() {
       <PageHeader
         eyebrow="Workspace Divisi"
         title="Produksi"
-        description="Pilih lini produksi untuk membuka terminal absensi, ringkasan harian, dan pencatatan laporan produksi."
+        description="Pilih lini produksi untuk membuat dan meninjau laporan harian produksi. Seluruh absensi pegawai kini terpusat di Absensi Center."
         backHref="/dashboard"
         backLabel="Kembali ke dashboard"
+        actions={
+          <Link
+            href="/attendance"
+            className={buttonClasses({ variant: "secondary", size: "md" })}
+          >
+            <UserCheck size={16} /> Buka Absensi Center
+          </Link>
+        }
       />
 
       <div className="grid gap-3.5 sm:grid-cols-3">
@@ -57,6 +48,8 @@ export default function ProductionWorkspacePage() {
           value={ready ? todayAttendance.length : "—"}
           icon={<Users size={18} />}
           tone="success"
+          href="/attendance"
+          note="Kelola di Absensi Center"
         />
         <StatCard
           label="Laporan dikirim"
@@ -73,51 +66,6 @@ export default function ProductionWorkspacePage() {
           note="Lihat antrean review"
         />
       </div>
-
-      {/* Tahap 1: Absensi Awal Seluruh Pegawai sebelum pembagian lini produksi */}
-      <Link
-        href={`/terminals/${GENERAL_ATTENDANCE_TERMINAL_ID}`}
-        className="group flex flex-col gap-4 rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50/90 via-white to-brand-50/50 p-5 shadow-xs transition-colors hover:border-emerald-400 sm:flex-row sm:items-center sm:justify-between"
-      >
-        <div className="flex items-start gap-3.5">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-emerald-200 bg-white text-emerald-700 shadow-2xs">
-            <UserCheck size={22} />
-          </span>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                Tahap 1 · Sebelum 08:00 WIB
-              </span>
-              <span className="font-mono text-[11px] font-semibold text-slate-500">
-                Kode: AWAL
-              </span>
-            </div>
-            <h3 className="mt-1.5 text-base font-semibold text-slate-900 group-hover:text-emerald-800">
-              Absensi Awal — Seluruh Pegawai (Apel Pagi)
-            </h3>
-            <p className="mt-0.5 text-sm text-slate-600">
-              SPV mencatat kehadiran datang seluruh pegawai sebelum jam 08:00,
-              kemudian pegawai dibagi dan scan masuk di masing-masing lini
-              produksi.
-            </p>
-            {ready && (
-              <p className="tabular mt-2 text-xs font-medium text-emerald-900">
-                Hadir Absensi Awal:{" "}
-                <strong>{generalEmployeeIds.size} pegawai</strong> · Sudah masuk
-                lini: <strong>{generalAssignedCount}</strong> · Menunggu
-                pembagian: <strong>{generalWaitingCount}</strong>
-              </p>
-            )}
-          </div>
-        </div>
-        <span className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors group-hover:bg-emerald-800">
-          Buka Absensi Awal
-          <ArrowRight
-            size={16}
-            className="transition-transform group-hover:translate-x-0.5"
-          />
-        </span>
-      </Link>
 
       <section className="space-y-3">
         <div>

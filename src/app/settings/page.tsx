@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckCircle2, Database, ShieldCheck, XCircle } from "lucide-react";
+import LoginAuditLogCard from "@/components/operations/LoginAuditLogCard";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { Badge, Card, CardContent, CardHeader, PageHeader } from "@/components/ui";
 
@@ -8,7 +9,7 @@ export default function SettingsPage() {
   const { data, ready, persistenceError } = useOperations();
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-6">
       <PageHeader
         eyebrow="Preferensi Sistem"
         title="Pengaturan"
@@ -67,6 +68,8 @@ export default function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+
+      <LoginAuditLogCard />
 
       <Card>
         <CardContent className="flex items-start gap-3">

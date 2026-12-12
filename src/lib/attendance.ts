@@ -43,6 +43,38 @@ export const divisionShortCodes: Record<DivisionId, string> = {
   cleaning: "KBR",
 };
 
+export const operationalTerminalShortCodes: Record<string, string> = {
+  "TERM-GENERAL-01": "AWAL",
+  "TERM-HELPER-GUDANG-01": "HLP-GDG",
+  "TERM-GARDENER-01": "KBN",
+  "TERM-PLASTIC-PRESS-01": "PRS",
+  "TERM-CLEANING-OPS-01": "KBR",
+  "TERM-BOX-FOLDING-01": "LPT-KDS",
+};
+
+export const operationalTerminalLabels: Record<string, string> = {
+  "TERM-GENERAL-01": "Absensi Awal",
+  "TERM-HELPER-GUDANG-01": "Helper Gudang",
+  "TERM-GARDENER-01": "Tukang Kebun",
+  "TERM-PLASTIC-PRESS-01": "Press Plastik",
+  "TERM-CLEANING-OPS-01": "Kebersihan",
+  "TERM-BOX-FOLDING-01": "Lipat Kardus",
+};
+
+export function getOperationalTerminalShortCode(
+  terminalId: string | null | undefined,
+): string | null {
+  if (!terminalId) return null;
+  return operationalTerminalShortCodes[terminalId] ?? null;
+}
+
+export function getOperationalTerminalLabel(
+  terminalId: string | null | undefined,
+): string | null {
+  if (!terminalId) return null;
+  return operationalTerminalLabels[terminalId] ?? null;
+}
+
 export function getProductionLineShortCode(
   productionTypeId: ProductionTypeId | string | null | undefined,
 ): string | null {
@@ -54,10 +86,11 @@ export function getProductionLineShortCode(
 }
 
 export function getAttendanceUnitShortCode(
-  record: Pick<AttendanceRecord, "divisionId" | "productionTypeId">,
+  record: Pick<AttendanceRecord, "divisionId" | "productionTypeId" | "terminalId">,
 ): string {
   return (
     getProductionLineShortCode(record.productionTypeId) ??
+    getOperationalTerminalShortCode(record.terminalId) ??
     divisionShortCodes[record.divisionId] ??
     "OPS"
   );
@@ -202,13 +235,26 @@ export interface DailyEmployeeAttendanceSummary {
   checkOutTiming: CheckOutTiming | null;
 }
 
+export function isContinuationAttendanceNote(
+  notes: string | null | undefined,
+): boolean {
+  if (!notes) return false;
+  return /(?:^|·\s*)(?:Dari Absensi Awal|Pindah dari\s+)/i.test(notes.trim());
+}
+
 /**
  * Groups attendance records into one chronological daily summary per employee,
- * preserving line transfer routes (e.g. `SG (08:05–10:30) → TP-1K (10:30–17:00)`),
- * total duration across lines, and 08:00–17:00 (+15m tolerance) punctuality.
+ * preserving line transfer routes (e.g. `AWAL (07:50–09:00) → SG (09:00–17:00)`),
+ * total duration across lines (counting from Absensi Awal), and 08:00–17:00 (+15m tolerance)
+ * punctuality based on the employee's true earliest attendance of the day.
+ *
+ * Pass `allContextRecords` when `records` is a filtered subset (e.g. filtered to Production
+ * only) so employees who already completed Absensi Awal before 08:00 are NEVER falsely marked
+ * late when entering a production line later (e.g. 09:00).
  */
 export function buildDailyEmployeeAttendanceSummaries(
   records: readonly AttendanceRecord[],
+  allContextRecords?: readonly AttendanceRecord[],
 ): DailyEmployeeAttendanceSummary[] {
   const grouped = new Map<string, AttendanceRecord[]>();
   for (const record of records) {
@@ -216,6 +262,24 @@ export function buildDailyEmployeeAttendanceSummaries(
     const list = grouped.get(key);
     if (list) list.push(record);
     else grouped.set(key, [record]);
+  }
+
+  // Build earliest true check-in index per (employeeId::workDate) from unfiltered context when provided
+  const earliestContextByKey = new Map<string, AttendanceRecord>();
+  if (allContextRecords) {
+    for (const record of allContextRecords) {
+      if (!isAttendancePresent(record)) continue;
+      const key = `${record.employeeId}::${record.workDate}`;
+      const existing = earliestContextByKey.get(key);
+      if (
+        !existing ||
+        getAttendanceCheckInAt(record).localeCompare(
+          getAttendanceCheckInAt(existing),
+        ) < 0
+      ) {
+        earliestContextByKey.set(key, record);
+      }
+    }
   }
 
   const summaries: DailyEmployeeAttendanceSummary[] = [];
@@ -255,8 +319,12 @@ export function buildDailyEmployeeAttendanceSummaries(
       })
       .join(" → ");
 
-    const productionSegments = segments.filter(
-      (seg) => seg.record.divisionId === "production" && isAttendancePresent(seg.record),
+    const assignedWorkSegments = segments.filter(
+      (seg) =>
+        (seg.record.divisionId === "production" ||
+          (seg.record.divisionId === "operations" &&
+            seg.record.terminalId !== "TERM-GENERAL-01")) &&
+        isAttendancePresent(seg.record),
     );
     const timedShiftSegments = segments.filter(
       (seg) =>
@@ -269,7 +337,19 @@ export function buildDailyEmployeeAttendanceSummaries(
     );
 
     const firstPresent = presentRecords[0] ?? first;
-    const firstCheckInAt = getAttendanceCheckInAt(firstPresent);
+    const contextEarliest = earliestContextByKey.get(key);
+    const localFirstCheckInAt = getAttendanceCheckInAt(firstPresent);
+    const contextFirstCheckInAt = contextEarliest
+      ? getAttendanceCheckInAt(contextEarliest)
+      : null;
+    const effectiveFirstRecord =
+      contextEarliest &&
+      contextFirstCheckInAt &&
+      contextFirstCheckInAt < localFirstCheckInAt
+        ? contextEarliest
+        : firstPresent;
+    const firstCheckInAt = getAttendanceCheckInAt(effectiveFirstRecord);
+
     const closedCheckOuts = timedShiftSegments
       .map((seg) => seg.checkOutAt)
       .filter((val): val is string => Boolean(val))
@@ -288,9 +368,15 @@ export function buildDailyEmployeeAttendanceSummaries(
       }
     }
 
-    const punctuality = present
-      ? evaluateCheckInPunctuality(firstCheckInAt)
-      : null;
+    // Never falsely mark a continuation line scan (e.g. 09:00 SG after 07:50 AWAL) as late
+    const isContinuationWithoutMorningRecord =
+      effectiveFirstRecord.id === firstPresent.id &&
+      isContinuationAttendanceNote(firstPresent.notes);
+
+    const punctuality =
+      present && !isContinuationWithoutMorningRecord
+        ? evaluateCheckInPunctuality(firstCheckInAt)
+        : null;
     const checkOutTiming =
       present && lastCheckOutAt ? evaluateCheckOutTiming(lastCheckOutAt) : null;
 
@@ -302,7 +388,7 @@ export function buildDailyEmployeeAttendanceSummaries(
       segments,
       routeShort,
       routeDetailed,
-      transferCount: Math.max(0, productionSegments.length - 1),
+      transferCount: Math.max(0, assignedWorkSegments.length - 1),
       firstCheckInAt,
       lastCheckOutAt,
       hasOpenProductionSession,
@@ -352,6 +438,14 @@ export function isProductionStaffRole(role: string): boolean {
 }
 
 /**
+ * Returns the ISO timestamp (WIB / +07:00) for scheduled work start (08:00 WIB)
+ * on the given YYYY-MM-DD workDate.
+ */
+export function getScheduledWorkStartIso(workDate: string): string {
+  return `${workDate.slice(0, 10)}T08:00:00+07:00`;
+}
+
+/**
  * Computes raw elapsed work duration in whole minutes from check-in to check-out.
  * Does NOT deduct break time automatically because break policy is not yet defined.
  * Returns null if either timestamp is invalid or check-out precedes check-in.
@@ -367,6 +461,35 @@ export function calculateWorkDurationMinutes(
   }
 
   return Math.floor((endMs - startMs) / 60_000);
+}
+
+/**
+ * Computes effective work duration in minutes:
+ * - For Absensi Awal (TERM-GENERAL-01), work duration starts counting at 08:00 WIB
+ *   even if the employee scanned earlier (e.g. scan 07:40 -> assigned to line at 09:00 = 60 min).
+ * - For production lines & work-unit terminals, duration uses the exact barcode scan time.
+ */
+export function calculateEffectiveWorkDurationMinutes(
+  checkInAt: string,
+  checkOutAt: string,
+  options?: { terminalId?: string | null; workDate?: string | null },
+): number | null {
+  const startMs = Date.parse(checkInAt);
+  const endMs = Date.parse(checkOutAt);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
+    return null;
+  }
+
+  let effectiveStartMs = startMs;
+  if (options?.terminalId === "TERM-GENERAL-01" && options.workDate) {
+    const scheduledMs = Date.parse(getScheduledWorkStartIso(options.workDate));
+    if (Number.isFinite(scheduledMs) && scheduledMs > effectiveStartMs) {
+      effectiveStartMs = scheduledMs;
+    }
+  }
+
+  if (endMs <= effectiveStartMs) return 0;
+  return Math.floor((endMs - effectiveStartMs) / 60_000);
 }
 
 /**
@@ -404,7 +527,8 @@ export function getAttendanceDurationMinutes(
   record: Pick<
     AttendanceRecord,
     "checkInAt" | "scannedAt" | "checkOutAt" | "workDurationMinutes"
-  >,
+  > &
+    Partial<Pick<AttendanceRecord, "terminalId" | "workDate">>,
 ): number | null {
   if (
     typeof record.workDurationMinutes === "number" &&
@@ -414,9 +538,10 @@ export function getAttendanceDurationMinutes(
     return record.workDurationMinutes;
   }
   if (!record.checkOutAt) return null;
-  return calculateWorkDurationMinutes(
+  return calculateEffectiveWorkDurationMinutes(
     getAttendanceCheckInAt(record),
     record.checkOutAt,
+    { terminalId: record.terminalId, workDate: record.workDate },
   );
 }
 
@@ -473,7 +598,7 @@ export interface AttendanceRemarkInfo {
 export function getAttendanceRemarkInfo(
   record: Pick<
     AttendanceRecord,
-    "divisionId" | "attendanceStatus" | "checkOutAt" | "method" | "notes"
+    "divisionId" | "attendanceStatus" | "checkOutAt" | "method" | "notes" | "terminalId"
   >,
 ): AttendanceRemarkInfo {
   const trimmedNotes = record.notes?.trim() || undefined;
@@ -537,10 +662,19 @@ export function getAttendanceRemarkInfo(
   }
 
   if (record.divisionId === "operations") {
+    const isMorningRollCall =
+      !record.terminalId || record.terminalId === "TERM-GENERAL-01";
     if (record.checkOutAt) {
-      if (trimmedNotes && /(?:^|·\s*)(?:Masuk lini|Pindah ke)\s+/i.test(trimmedNotes)) {
+      if (isTransferClosedNote(trimmedNotes)) {
         return {
-          label: "Masuk Lini",
+          label: "Pindah Unit",
+          tone: "info",
+          detail: trimmedNotes,
+        };
+      }
+      if (trimmedNotes && /(?:^|·\s*)(?:Masuk lini|Masuk unit)\s+/i.test(trimmedNotes)) {
+        return {
+          label: "Masuk Unit",
           tone: "info",
           detail: trimmedNotes,
         };
@@ -552,9 +686,13 @@ export function getAttendanceRemarkInfo(
       };
     }
     return {
-      label: "Absensi Awal",
-      tone: "info",
-      detail: trimmedNotes ?? "Menunggu pembagian lini / pulang",
+      label: isMorningRollCall ? "Absensi Awal" : "Belum Lengkap",
+      tone: isMorningRollCall ? "info" : "warning",
+      detail:
+        trimmedNotes ??
+        (isMorningRollCall
+          ? "Menunggu pembagian kerja / pulang"
+          : "Belum absen pulang"),
     };
   }
 

@@ -2,39 +2,48 @@ export type AuthRole =
   | "developer"
   | "manager"
   | "admin_staff"
-  | "production_spv";
+  | "production_spv"
+  | "it";
 
 export const AUTH_ROLES: readonly AuthRole[] = [
   "developer",
   "manager",
   "admin_staff",
   "production_spv",
+  "it",
 ] as const;
 
 export const ALL_STAFF_ROLES: readonly AuthRole[] = AUTH_ROLES;
-export const FULL_ACCESS_ROLES: readonly AuthRole[] = ["developer", "manager"];
+export const FULL_ACCESS_ROLES: readonly AuthRole[] = [
+  "developer",
+  "manager",
+  "it",
+];
 export const OPERATIONAL_ROLES: readonly AuthRole[] = [
   "developer",
   "manager",
+  "it",
   "production_spv",
 ];
 export const REVIEW_ARCHIVE_ROLES: readonly AuthRole[] = [
   "developer",
   "manager",
+  "it",
   "admin_staff",
 ];
 export const MASTER_DATA_ROLES: readonly AuthRole[] = [
   "developer",
   "manager",
+  "it",
   "admin_staff",
 ];
 
 export interface AuthRoleMeta {
   id: AuthRole;
-  level: 1 | 2 | 3 | 4;
+  level: 1 | 2 | 3 | 4 | 5;
   label: string;
   shortLabel: string;
-  badgeTone: "violet" | "brand" | "info" | "success";
+  badgeTone: "violet" | "brand" | "info" | "success" | "warning";
   description: string;
 }
 
@@ -70,6 +79,15 @@ export const authRoleMeta: Record<AuthRole, AuthRoleMeta> = {
     shortLabel: "SPV Produksi",
     badgeTone: "success",
     description: "Akses Dashboard dan seluruh modul Operasional (Absensi & Laporan).",
+  },
+  it: {
+    id: "it",
+    level: 5,
+    label: "IT",
+    shortLabel: "IT",
+    badgeTone: "warning",
+    description:
+      "Akses penuh seluruh modul operasional, review, arsip, dan sistem untuk pemantauan & dukungan trial.",
   },
 };
 
@@ -113,7 +131,7 @@ export function canRoleAccessPath(
 ): boolean {
   if (isPublicPagePath(pathname)) return true;
   if (!role) return false;
-  if (role === "developer" || role === "manager") return true;
+  if (role === "developer" || role === "manager" || role === "it") return true;
 
   // Review & Arsip (check /reports/history before /reports)
   if (
@@ -134,8 +152,9 @@ export function canRoleAccessPath(
     return FULL_ACCESS_ROLES.includes(role);
   }
 
-  // Operasional (Produksi, Divisi, Terminal Absensi, Input Laporan)
+  // Operasional (Absensi Center, Produksi, Divisi, Terminal Absensi, Input Laporan)
   if (
+    matchesRoutePrefix(pathname, "/attendance") ||
     matchesRoutePrefix(pathname, "/divisions") ||
     matchesRoutePrefix(pathname, "/terminals") ||
     matchesRoutePrefix(pathname, "/reports")

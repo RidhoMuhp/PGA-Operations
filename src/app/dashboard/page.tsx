@@ -85,6 +85,7 @@ export default function DashboardPage() {
   const { authenticated, role } = useAuthSession();
   const activeRole = authenticated ? role : null;
   const canAccessApprovals = canRoleAccessPath(activeRole, "/approvals");
+  const canAccessAttendance = canRoleAccessPath(activeRole, "/attendance");
   const canAccessProduction = canRoleAccessPath(
     activeRole,
     "/divisions/production",
@@ -219,7 +220,9 @@ export default function DashboardPage() {
         title: `${employee?.name ?? "Pegawai"} tercatat hadir`,
         detail: type
           ? `${type.name}${terminal ? ` · ${terminal.id}` : ""}`
-          : divisions.find((division) => division.id === record.divisionId)?.name ?? "Divisi",
+          : terminal?.location ??
+            divisions.find((division) => division.id === record.divisionId)?.name ??
+            "Divisi",
         timestamp: record.scannedAt,
         icon: Users,
         color: "bg-emerald-50 text-emerald-700 border-emerald-100",
@@ -302,6 +305,7 @@ export default function DashboardPage() {
             note="Catatan kehadiran seluruh divisi"
             icon={<Users size={18} />}
             tone="success"
+            href={canAccessAttendance ? "/attendance" : undefined}
           />
           <StatCard
             label="Total laporan dikirim"

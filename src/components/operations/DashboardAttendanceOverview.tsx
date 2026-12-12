@@ -22,7 +22,9 @@ import {
   getAttendanceDurationMinutes,
   getAttendanceRemarkInfo,
   getAttendanceUnitShortCode,
+  getOperationalTerminalLabel,
   isAttendancePresent,
+  isContinuationAttendanceNote,
   WORK_SCHEDULE_RULE,
 } from "@/lib/attendance";
 import {
@@ -122,7 +124,7 @@ export default function DashboardAttendanceOverview({
         const divisionName = divisionLabelMap.get(record.divisionId) ?? "";
         const lineName = record.productionTypeId
           ? (productionTypeLabelMap.get(record.productionTypeId) ?? "")
-          : "";
+          : (getOperationalTerminalLabel(record.terminalId) ?? "");
         const roleLabel = record.attendanceRole
           ? (attendanceRoleLabelMap.get(record.attendanceRole) ?? "")
           : "";
@@ -164,8 +166,8 @@ export default function DashboardAttendanceOverview({
   ]);
 
   const dailySummaries = useMemo(
-    () => buildDailyEmployeeAttendanceSummaries(filteredRecords),
-    [filteredRecords],
+    () => buildDailyEmployeeAttendanceSummaries(filteredRecords, attendance),
+    [attendance, filteredRecords],
   );
 
   const dailySummaryByKey = useMemo(
@@ -307,7 +309,7 @@ export default function DashboardAttendanceOverview({
             </strong>
             {" · "}Kode alur:{" "}
             <span className="font-mono text-[11px] font-semibold text-slate-700">
-              AWAL, SG, TP-1K, TP-500, TP-200, TP-2K, MZ, MZ-RK
+              AWAL, SG, TP-1K, TP-500, TP-200, TP-2K, MZ, MZ-RK, HLP-GDG, KBN, PRS, KBR, LPT-KDS
             </span>
           </span>
         </p>
@@ -534,7 +536,8 @@ export default function DashboardAttendanceOverview({
                                 <span className="tabular text-[11px] text-slate-500">
                                   {!isAttendancePresent(seg.record)
                                     ? getAttendanceRemarkInfo(seg.record).label
-                                    : seg.record.divisionId === "production"
+                                    : seg.record.divisionId === "production" ||
+                                        seg.record.divisionId === "operations"
                                       ? `${formatWorkClock(seg.checkInAt)}–${
                                           seg.checkOutAt
                                             ? formatWorkClock(seg.checkOutAt)
@@ -677,7 +680,7 @@ export default function DashboardAttendanceOverview({
                 const lineCode = getAttendanceUnitShortCode(record);
                 const lineName = record.productionTypeId
                   ? productionTypeLabelMap.get(record.productionTypeId)
-                  : undefined;
+                  : (getOperationalTerminalLabel(record.terminalId) ?? undefined);
                 const roleLabel = record.attendanceRole
                   ? attendanceRoleLabelMap.get(record.attendanceRole)
                   : undefined;
@@ -688,7 +691,9 @@ export default function DashboardAttendanceOverview({
                 const daily = dailySummaryByKey.get(
                   `${record.employeeId}::${record.workDate}`,
                 );
-                const isFirstSession = daily?.segments[0]?.record.id === record.id;
+                const isFirstSession =
+                  !isContinuationAttendanceNote(record.notes) &&
+                  daily?.segments[0]?.record.id === record.id;
 
                 return (
                   <tr
@@ -740,7 +745,8 @@ export default function DashboardAttendanceOverview({
                       )}
                       {!present ? (
                         <span className="text-slate-400">—</span>
-                      ) : record.divisionId === "production" ? (
+                      ) : record.divisionId === "production" ||
+                        record.divisionId === "operations" ? (
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-2">
                             <span className="text-slate-500">Masuk:</span>

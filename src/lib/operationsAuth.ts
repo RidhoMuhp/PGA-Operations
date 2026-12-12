@@ -49,6 +49,7 @@ export function getOperationsAuthConfigStatus(): AuthConfigStatus {
     manager: process.env.OPERATIONS_PASSWORD_MANAGER,
     admin_staff: process.env.OPERATIONS_PASSWORD_ADMIN,
     production_spv: process.env.OPERATIONS_PASSWORD_SPV,
+    it: process.env.OPERATIONS_PASSWORD_IT,
   };
 
   let configuredCount = 0;
@@ -83,6 +84,7 @@ function getAuthConfiguration(): AuthConfiguration | null {
     manager: process.env.OPERATIONS_PASSWORD_MANAGER,
     admin_staff: process.env.OPERATIONS_PASSWORD_ADMIN,
     production_spv: process.env.OPERATIONS_PASSWORD_SPV,
+    it: process.env.OPERATIONS_PASSWORD_IT,
   };
 
   const passwords: RolePasswordEntry[] = [];

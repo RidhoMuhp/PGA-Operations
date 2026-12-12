@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Clock3, Pencil, Trash2, Users } from "lucide-react";
+import { ArrowLeft, Clock3, Pencil, Trash2, Users } from "lucide-react";
 import AttendanceBarcodeScanner from "@/components/operations/AttendanceBarcodeScanner";
 import AttendanceRecordDialog from "@/components/operations/AttendanceRecordDialog";
 import ExportActionBar from "@/components/operations/ExportActionBar";
@@ -12,6 +13,7 @@ import {
   getAttendanceCheckInAt,
   getAttendanceDurationMinutes,
   getAttendancePresenceLabel,
+  getOperationalTerminalShortCode,
   getProductionAttendanceCompletionStatus,
   getProductionLineShortCode,
 } from "@/lib/attendance";
@@ -28,8 +30,10 @@ import {
 } from "@/components/ui";
 import {
   divisionName,
+  GENERAL_ATTENDANCE_TERMINAL_ID,
   getLocalDateString,
   isGeneralAttendanceTerminal,
+  isOperationalWorkUnitTerminal,
   productionTypes,
 } from "@/data/mockOperations";
 import {
@@ -90,7 +94,9 @@ export default function TerminalAttendanceScreen({
 
   const isProductionTerminal = terminal.divisionId === "production";
   const isGeneralTerminal = isGeneralAttendanceTerminal(terminal);
-  const supportsCheckInOut = isProductionTerminal || isGeneralTerminal;
+  const isOperationalWorkUnit = isOperationalWorkUnitTerminal(terminal);
+  const isWorkUnitTerminal = isProductionTerminal || isOperationalWorkUnit;
+  const supportsCheckInOut = isWorkUnitTerminal || isGeneralTerminal;
   const categorizedAttendance = usesAttendanceRole(terminal.productionTypeId);
 
   const productionType = productionTypes.find(
@@ -98,7 +104,9 @@ export default function TerminalAttendanceScreen({
   );
   const terminalTitle = isGeneralTerminal
     ? "Absensi Awal — Seluruh Pegawai"
-    : (productionType?.name ?? `Absensi ${divisionName[terminal.divisionId]}`);
+    : isOperationalWorkUnit
+      ? `Absensi ${terminal.location}`
+      : (productionType?.name ?? `Absensi ${divisionName[terminal.divisionId]}`);
   const today = now ? getLocalDateString(now) : summaryDate;
 
   const todayRecords = useMemo(
@@ -152,23 +160,27 @@ export default function TerminalAttendanceScreen({
     todayScans.map((record) => record.employeeId),
   ).size;
 
-  // For Absensi Awal (TERM-GENERAL-01), map each employee's assigned production lines on the selected date
+  // For Absensi Awal (TERM-GENERAL-01), map each employee's assigned work units (production + operational work units)
   const assignedLinesByEmployee = useMemo(() => {
     const map = new Map<string, string[]>();
     if (!isGeneralTerminal) return map;
     for (const record of data.attendance) {
-      if (
-        record.divisionId === "production" &&
-        record.workDate === summaryDate &&
-        record.productionTypeId
-      ) {
-        const code =
-          getProductionLineShortCode(record.productionTypeId) ??
-          record.productionTypeId;
-        const list = map.get(record.employeeId) ?? [];
-        if (!list.includes(code)) list.push(code);
-        map.set(record.employeeId, list);
-      }
+      if (record.workDate !== summaryDate) continue;
+      const isAssignedWorkUnit =
+        record.divisionId === "production" ||
+        (record.divisionId === "operations" &&
+          record.terminalId !== GENERAL_ATTENDANCE_TERMINAL_ID);
+      if (!isAssignedWorkUnit) continue;
+
+      const code =
+        getProductionLineShortCode(record.productionTypeId) ??
+        getOperationalTerminalShortCode(record.terminalId) ??
+        record.productionTypeId ??
+        record.terminalId;
+      if (!code) continue;
+      const list = map.get(record.employeeId) ?? [];
+      if (!list.includes(code)) list.push(code);
+      map.set(record.employeeId, list);
     }
     return map;
   }, [data.attendance, isGeneralTerminal, summaryDate]);
@@ -179,7 +191,10 @@ export default function TerminalAttendanceScreen({
       data.attendance
         .filter(
           (record) =>
-            record.divisionId === "production" && record.workDate === today,
+            record.workDate === today &&
+            (record.divisionId === "production" ||
+              (record.divisionId === "operations" &&
+                record.terminalId !== GENERAL_ATTENDANCE_TERMINAL_ID)),
         )
         .map((record) => record.employeeId),
     );
@@ -248,7 +263,7 @@ export default function TerminalAttendanceScreen({
     safePage * PAGE_SIZE,
   );
 
-  const tableColSpan = isProductionTerminal
+  const tableColSpan = isWorkUnitTerminal
     ? categorizedAttendance
       ? 8
       : 7
@@ -258,8 +273,22 @@ export default function TerminalAttendanceScreen({
         ? 7
         : 6;
 
+  const terminalShortCode =
+    getProductionLineShortCode(terminal.productionTypeId) ??
+    getOperationalTerminalShortCode(terminal.id);
+
   return (
     <div className="space-y-6">
+      <div>
+        <Link
+          href="/attendance"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 hover:text-brand-800 hover:underline"
+        >
+          <ArrowLeft size={14} aria-hidden="true" />
+          Kembali ke Absensi Center
+        </Link>
+      </div>
+
       <header className="rounded-xl bg-navy-900 p-5 text-white shadow-xs sm:p-6">
         <div className="flex flex-wrap items-center gap-2">
           <p className="font-mono text-xs font-medium uppercase tracking-wider text-brand-300">
@@ -270,10 +299,10 @@ export default function TerminalAttendanceScreen({
               Kode: AWAL · Apel Pagi
             </span>
           ) : (
-            isProductionTerminal &&
-            getProductionLineShortCode(terminal.productionTypeId) && (
+            isWorkUnitTerminal &&
+            terminalShortCode && (
               <span className="rounded-md border border-brand-400/40 bg-brand-500/20 px-2 py-0.5 font-mono text-[11px] font-bold tracking-wider text-brand-200">
-                Kode: {getProductionLineShortCode(terminal.productionTypeId)}
+                Kode: {terminalShortCode}
               </span>
             )
           )}
@@ -285,10 +314,10 @@ export default function TerminalAttendanceScreen({
             </h2>
             <p className="mt-1 text-sm text-slate-300">
               {isGeneralTerminal
-                ? "Absensi datang seluruh pegawai sebelum jam 08:00 WIB (toleransi 15 menit s/d 08:15) sebelum pembagian lini produksi · 1× scan pulang menutup semua sesi aktif."
+                ? "Absensi datang seluruh pegawai sebelum jam 08:00 WIB (toleransi 15 menit s/d 08:15) sebelum pembagian kerja · 1× scan pulang menutup semua sesi aktif."
                 : `${terminal.location}${
-                    isProductionTerminal
-                      ? " · Jam kerja 08:00–17:00 WIB (toleransi s/d 08:15 · pindah lini otomatis Check-Out sesi lama · 1× scan pulang menutup semua sesi produksi)"
+                    isWorkUnitTerminal
+                      ? " · Jam kerja 08:00–17:00 WIB (toleransi s/d 08:15 · pindah unit otomatis Check-Out sesi lama · 1× scan pulang menutup semua sesi aktif)"
                       : ""
                   }`}
             </p>
@@ -331,17 +360,17 @@ export default function TerminalAttendanceScreen({
               </p>
               {isGeneralTerminal && ready && (
                 <p className="tabular mt-2 text-xs text-emerald-800">
-                  Sudah masuk lini:{" "}
+                  Sudah masuk unit:{" "}
                   <strong>{todayAssignedEmployeeCount}</strong> · Belum dibagi:{" "}
                   <strong>
                     {Math.max(0, scannedEmployeeCount - todayAssignedEmployeeCount)}
                   </strong>
                 </p>
               )}
-              {isProductionTerminal && ready && (
+              {isWorkUnitTerminal && ready && (
                 <p className="tabular mt-2 text-xs text-emerald-800">
-                  Sudah pulang: <strong>{todayCheckedOutCount}</strong> · Belum
-                  lengkap:{" "}
+                  Sudah pulang / pindah: <strong>{todayCheckedOutCount}</strong> ·
+                  Sedang aktif:{" "}
                   <strong>
                     {Math.max(0, todayScans.length - todayCheckedOutCount)}
                   </strong>
@@ -480,7 +509,7 @@ export default function TerminalAttendanceScreen({
         <div className="overflow-x-auto">
           <table
             className={`w-full ${
-              isProductionTerminal
+              isWorkUnitTerminal
                 ? categorizedAttendance
                   ? "min-w-[920px]"
                   : "min-w-[820px]"
@@ -495,7 +524,7 @@ export default function TerminalAttendanceScreen({
                 {categorizedAttendance && (
                   <th className="px-4 py-3">Kategori</th>
                 )}
-                {isProductionTerminal ? (
+                {isWorkUnitTerminal ? (
                   <>
                     <th className="px-4 py-3">Jam Masuk</th>
                     <th className="px-4 py-3">Jam Pulang</th>
@@ -556,7 +585,7 @@ export default function TerminalAttendanceScreen({
                           {getAttendanceRoleLabel(record.attendanceRole)}
                         </td>
                       )}
-                      {isProductionTerminal ? (
+                      {isWorkUnitTerminal ? (
                         <>
                           <td className="tabular px-4 py-3 font-medium text-slate-800">
                             {formatTime(checkInAt)}

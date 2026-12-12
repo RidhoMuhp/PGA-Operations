@@ -1,7 +1,7 @@
 import { OPERATIONAL_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import {
-  calculateWorkDurationMinutes,
+  calculateEffectiveWorkDurationMinutes,
   getStaffAttendanceDivision,
 } from "@/lib/attendance";
 import { mapAttendanceRow } from "@/lib/operationsMappers";
@@ -168,9 +168,10 @@ export async function PATCH(
       }
 
       if (nextCheckOutAt) {
-        const computed = calculateWorkDurationMinutes(
+        const computed = calculateEffectiveWorkDurationMinutes(
           nextCheckInAt ?? nextScannedAtIso,
           nextCheckOutAt,
+          { terminalId: current.terminal_id, workDate: body.workDate },
         );
         if (computed === null) {
           return Response.json(
