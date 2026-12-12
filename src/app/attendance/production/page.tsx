@@ -287,10 +287,9 @@ export default function ProductionAttendanceCenterPage() {
   }, [data.terminals]);
 
   const activePosition =
-    positionOptions.find(
-      (opt) => opt.terminal.id === selectedTerminalId && !opt.disabled,
-    ) ??
+    positionOptions.find((opt) => opt.terminal.id === selectedTerminalId) ??
     positionOptions.find((opt) => !opt.disabled) ??
+    positionOptions[0] ??
     null;
 
   const today = now ? getLocalDateString(now) : summaryDate;

@@ -121,13 +121,40 @@ export default function AttendanceBarcodeScanner({
   const controlsDisabled =
     !ready || Boolean(persistenceError) || scanning || cameraActive;
 
-  const isPositionOptionDisabled = (option: ScannerPositionOption) =>
-    Boolean(option.disabled) ||
-    (!attendanceRole && usesAttendanceRole(option.terminal.productionTypeId));
-
+  const productionLineOptions = (positionOptions ?? []).filter((option) =>
+    usesAttendanceRole(option.terminal.productionTypeId),
+  );
+  const otherJobOptions = (positionOptions ?? []).filter(
+    (option) => !usesAttendanceRole(option.terminal.productionTypeId),
+  );
+  const selectedProductionLineId =
+    hasPositionSelector && categorizedAttendance ? terminal.id : "";
   const activePositionOption = positionOptions?.find(
     (option) => option.terminal.id === terminal.id,
   );
+  const productionJobOrder: AttendanceRole[] = [
+    "production_staff",
+    "machine_operator",
+    "technician",
+  ];
+  const orderedProductionRoles = productionJobOrder
+    .map((roleValue) =>
+      attendanceRoleOptions.find((option) => option.value === roleValue),
+    )
+    .filter(
+      (
+        option,
+      ): option is (typeof attendanceRoleOptions)[number] => Boolean(option),
+    );
+  const selectedJobValue = hasPositionSelector
+    ? selectedProductionLineId
+      ? attendanceRole
+        ? `role:${attendanceRole}`
+        : ""
+      : activePositionOption && !activePositionOption.disabled
+        ? `term:${activePositionOption.terminal.id}`
+        : ""
+    : "";
 
   useEffect(() => {
     if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus();
@@ -146,7 +173,9 @@ export default function AttendanceBarcodeScanner({
       if (categorizedAttendance && !isCheckOutMode && !attendanceRole) {
         setFeedback({
           success: false,
-          message: "Pilih kategori absensi sebelum memindai barcode.",
+          message: hasPositionSelector
+            ? "Pilih pekerjaan (Staf produksi / Operator mesin / Teknisi) sebelum memindai barcode."
+            : "Pilih kategori absensi sebelum memindai barcode.",
         });
         return;
       }
@@ -193,6 +222,7 @@ export default function AttendanceBarcodeScanner({
       attendanceRole,
       attendanceType,
       categorizedAttendance,
+      hasPositionSelector,
       isCheckOutMode,
       supportsCheckInOut,
       onSaved,
@@ -267,7 +297,9 @@ export default function AttendanceBarcodeScanner({
     if (categorizedAttendance && !isCheckOutMode && !attendanceRole) {
       setFeedback({
         success: false,
-        message: "Pilih kategori absensi sebelum membuka kamera.",
+        message: hasPositionSelector
+          ? "Pilih pekerjaan (Staf produksi / Operator mesin / Teknisi) sebelum membuka kamera."
+          : "Pilih kategori absensi sebelum membuka kamera.",
       });
       return;
     }
@@ -417,84 +449,27 @@ export default function AttendanceBarcodeScanner({
             </fieldset>
           )}
 
-          {/* 2. Kategori Pekerjaan (hanya wajib saat Absen Masuk lini produksi; jika kosong hanya Pekerjaan Lainnya yang aktif) */}
-          {(categorizedAttendance || hasPositionSelector) && !isCheckOutMode && (
-            <FieldLabel
-              label="Kategori absensi"
-              required={!hasPositionSelector && categorizedAttendance}
-            >
-              <select
-                value={attendanceRole}
-                onChange={(event) => {
-                  const selectedRole = attendanceRoleOptions.find(
-                    (option) => option.value === event.target.value,
-                  );
-                  const nextRole = selectedRole?.value ?? "";
-                  setAttendanceRole(nextRole);
-                  setFeedback(null);
-
-                  if (hasPositionSelector && positionOptions && onSelectTerminal) {
-                    if (!nextRole && usesAttendanceRole(terminal.productionTypeId)) {
-                      const firstOther = positionOptions.find(
-                        (opt) =>
-                          !opt.disabled &&
-                          !usesAttendanceRole(opt.terminal.productionTypeId),
-                      );
-                      if (firstOther) onSelectTerminal(firstOther.terminal.id);
-                    } else if (
-                      nextRole &&
-                      !usesAttendanceRole(terminal.productionTypeId)
-                    ) {
-                      const firstProduction = positionOptions.find(
-                        (opt) =>
-                          !opt.disabled &&
-                          usesAttendanceRole(opt.terminal.productionTypeId),
-                      );
-                      if (firstProduction) {
-                        onSelectTerminal(firstProduction.terminal.id);
-                      }
-                    }
-                  }
-                }}
-                disabled={controlsDisabled}
-                className={`${controlBaseClass} min-h-11`}
-              >
-                <option value="">
-                  {hasPositionSelector
-                    ? "Tanpa kategori (Pekerjaan Lainnya)"
-                    : "Pilih kategori untuk scan ini"}
-                </option>
-                {attendanceRoleOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </FieldLabel>
-          )}
-
-          {/* 3. Dropdown Posisi / Pekerjaan (setelah dropdown Kategori, khusus layar Absen Produksi terpadu) */}
-          {positionOptions &&
-            positionOptions.length > 0 &&
-            onSelectTerminal &&
-            !isCheckOutMode && (
-              <FieldLabel label="Posisi / Pekerjaan" required>
+          {/* 2 & 3. Mode Absen Produksi Terpadu: Dropdown 1 = Lini Produksi, Dropdown 2 = Pekerjaan */}
+          {hasPositionSelector && onSelectTerminal && !isCheckOutMode ? (
+            <>
+              <FieldLabel label="Lini Produksi">
                 <select
-                  value={terminal.id}
+                  value={selectedProductionLineId}
                   onChange={(event) => {
-                    const nextId = event.target.value;
-                    const nextOption = positionOptions.find(
-                      (opt) => opt.terminal.id === nextId,
-                    );
-                    if (
-                      nextOption &&
-                      !usesAttendanceRole(nextOption.terminal.productionTypeId) &&
-                      attendanceRole
-                    ) {
-                      setAttendanceRole("");
-                    }
-                    onSelectTerminal(nextId);
+                    const nextLineId = event.target.value;
                     setFeedback(null);
+                    if (!nextLineId) {
+                      setAttendanceRole("");
+                      const firstOther =
+                        otherJobOptions.find((opt) => !opt.disabled) ??
+                        otherJobOptions[0];
+                      if (firstOther) onSelectTerminal(firstOther.terminal.id);
+                    } else {
+                      if (!selectedProductionLineId) {
+                        setAttendanceRole("");
+                      }
+                      onSelectTerminal(nextLineId);
+                    }
                     if (window.matchMedia("(pointer: fine)").matches) {
                       inputRef.current?.focus();
                     }
@@ -502,45 +477,112 @@ export default function AttendanceBarcodeScanner({
                   disabled={controlsDisabled}
                   className={`${controlBaseClass} min-h-11`}
                 >
-                  {(() => {
-                    const renderOption = (option: ScannerPositionOption) => {
-                      const optionDisabled = isPositionOptionDisabled(option);
-                      const disabledSuffix = option.disabled
-                        ? " — perlu migrasi DB"
-                        : !attendanceRole &&
-                            usesAttendanceRole(option.terminal.productionTypeId)
-                          ? " — pilih kategori dulu"
-                          : "";
-                      return (
-                        <option
-                          key={option.terminal.id}
-                          value={option.terminal.id}
-                          disabled={optionDisabled}
-                        >
-                          {option.label} ({option.code})
-                          {disabledSuffix}
-                        </option>
-                      );
-                    };
-
-                    const hasGroups = positionOptions.some((opt) => Boolean(opt.group));
-                    if (!hasGroups) {
-                      return positionOptions.map(renderOption);
-                    }
-                    const groups = Array.from(
-                      new Set(positionOptions.map((opt) => opt.group ?? "Lainnya")),
-                    );
-                    return groups.map((groupLabel) => (
-                      <optgroup key={groupLabel} label={groupLabel}>
-                        {positionOptions
-                          .filter((opt) => (opt.group ?? "Lainnya") === groupLabel)
-                          .map(renderOption)}
-                      </optgroup>
-                    ));
-                  })()}
+                  <option value="">
+                    Tanpa lini produksi (Pekerjaan Lainnya)
+                  </option>
+                  {productionLineOptions.map((option) => (
+                    <option
+                      key={option.terminal.id}
+                      value={option.terminal.id}
+                      disabled={option.disabled}
+                    >
+                      {option.label} ({option.code})
+                      {option.disabled ? " — perlu migrasi DB" : ""}
+                    </option>
+                  ))}
                 </select>
               </FieldLabel>
-            )}
+
+              <FieldLabel label="Pekerjaan" required>
+                <select
+                  value={selectedJobValue}
+                  onChange={(event) => {
+                    const nextVal = event.target.value;
+                    setFeedback(null);
+                    if (nextVal.startsWith("role:")) {
+                      const nextRole = nextVal.slice(5) as AttendanceRole;
+                      setAttendanceRole(nextRole);
+                    } else if (nextVal.startsWith("term:")) {
+                      setAttendanceRole("");
+                      onSelectTerminal(nextVal.slice(5));
+                    } else {
+                      setAttendanceRole("");
+                    }
+                    if (window.matchMedia("(pointer: fine)").matches) {
+                      inputRef.current?.focus();
+                    }
+                  }}
+                  disabled={controlsDisabled}
+                  className={`${controlBaseClass} min-h-11`}
+                >
+                  <option
+                    value=""
+                    disabled={
+                      !selectedProductionLineId &&
+                      Boolean(activePositionOption && !activePositionOption.disabled)
+                    }
+                  >
+                    {selectedProductionLineId
+                      ? "Pilih pekerjaan produksi"
+                      : "Pilih pekerjaan"}
+                  </option>
+                  <optgroup label="Pekerjaan Produksi">
+                    {orderedProductionRoles.map((roleOption) => (
+                      <option
+                        key={roleOption.value}
+                        value={`role:${roleOption.value}`}
+                        disabled={!selectedProductionLineId}
+                      >
+                        {roleOption.label}
+                        {!selectedProductionLineId
+                          ? " — pilih lini produksi dulu"
+                          : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Pekerjaan Lainnya">
+                    {otherJobOptions.map((option) => (
+                      <option
+                        key={option.terminal.id}
+                        value={`term:${option.terminal.id}`}
+                        disabled={
+                          Boolean(option.disabled) ||
+                          Boolean(selectedProductionLineId)
+                        }
+                      >
+                        {option.label} ({option.code})
+                        {option.disabled ? " — perlu migrasi DB" : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </FieldLabel>
+            </>
+          ) : (
+            categorizedAttendance &&
+            !isCheckOutMode && (
+              <FieldLabel label="Kategori absensi" required>
+                <select
+                  value={attendanceRole}
+                  onChange={(event) => {
+                    const selectedRole = attendanceRoleOptions.find(
+                      (option) => option.value === event.target.value,
+                    );
+                    setAttendanceRole(selectedRole?.value ?? "");
+                  }}
+                  disabled={controlsDisabled}
+                  className={`${controlBaseClass} min-h-11`}
+                >
+                  <option value="">Pilih kategori untuk scan ini</option>
+                  {attendanceRoleOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </FieldLabel>
+            )
+          )}
 
           {isGeneralTerminal && !isCheckOutMode && (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900">
