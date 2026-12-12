@@ -283,7 +283,7 @@ export default function SiftingReportForm({
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="mx-auto max-w-7xl space-y-5">
       {error && <Alert tone="danger">{error}</Alert>}
 
       <Card>
@@ -418,17 +418,18 @@ export default function SiftingReportForm({
         </datalist>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] border-collapse text-sm">
+          <table className="w-full min-w-[1040px] border-collapse text-sm">
             <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="w-12 px-3 py-3 text-center">No</th>
-                <th className="min-w-40 px-3 py-3 text-left">Merek</th>
-                <th className="min-w-28 px-3 py-3 text-left">Kanji / Zak</th>
-                <th className="min-w-48 px-3 py-3 text-left">
+                <th className="min-w-44 px-3 py-3 text-left">Merek</th>
+                <th className="min-w-32 px-3 py-3 text-left">Kanji / Zak</th>
+                <th className="min-w-52 px-3 py-3 text-left">
                   Jenis Merek Hasil Ayakan
                 </th>
-                <th className="min-w-44 px-3 py-3 text-left">Hasil Ayakan</th>
-                <th className="min-w-44 px-3 py-3 text-left">Keterangan</th>
+                <th className="min-w-36 px-3 py-3 text-left">Hasil Ayakan</th>
+                <th className="w-28 min-w-28 px-3 py-3 text-left">Satuan</th>
+                <th className="min-w-48 px-3 py-3 text-left">Keterangan</th>
                 <th className="w-16 px-3 py-3 text-right">Aksi</th>
               </tr>
             </thead>
@@ -449,7 +450,7 @@ export default function SiftingReportForm({
                         updateItem(index, { brand: event.target.value })
                       }
                       aria-label={`Merek baris ${index + 1}`}
-                      className={`${controlCompactClass} min-h-9`}
+                      className={`${controlCompactClass} min-h-10`}
                       placeholder="Contoh: SPM / CAM"
                     />
                   </td>
@@ -465,7 +466,7 @@ export default function SiftingReportForm({
                         updateItem(index, { kanjiSacks: event.target.value })
                       }
                       aria-label={`Kanji per zak baris ${index + 1}`}
-                      className={`${controlCompactClass} tabular min-h-9`}
+                      className={`${controlCompactClass} tabular min-h-10 min-w-24`}
                       placeholder="0"
                     />
                   </td>
@@ -483,7 +484,7 @@ export default function SiftingReportForm({
                           })
                         }
                         aria-label={`Jenis merek hasil ayakan baris ${index + 1}`}
-                        className={`${controlCompactClass} min-h-9`}
+                        className={`${controlCompactClass} min-h-10`}
                       >
                         {siftingOutputBrandOptions.map((brandOption) => (
                           <option key={brandOption} value={brandOption}>
@@ -513,41 +514,41 @@ export default function SiftingReportForm({
                     </div>
                   </td>
                   <td className="px-2 py-2">
-                    <div className="flex gap-1.5">
-                      <input
-                        required
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        disabled={saving}
-                        value={item.siftedOutput}
-                        onChange={(event) =>
-                          updateItem(index, {
-                            siftedOutput: event.target.value,
-                          })
-                        }
-                        aria-label={`Hasil ayakan baris ${index + 1}`}
-                        className={`${controlCompactClass} tabular min-h-9 flex-1`}
-                        placeholder="0"
-                      />
-                      <select
-                        disabled={saving}
-                        value={item.outputUnit}
-                        onChange={(event) =>
-                          updateItem(index, {
-                            outputUnit: event.target.value as SiftingOutputUnit,
-                          })
-                        }
-                        aria-label={`Satuan hasil ayakan baris ${index + 1}`}
-                        className={`${controlCompactClass} min-h-9 w-20`}
-                      >
-                        {siftingOutputUnitOptions.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    <input
+                      required
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      disabled={saving}
+                      value={item.siftedOutput}
+                      onChange={(event) =>
+                        updateItem(index, {
+                          siftedOutput: event.target.value,
+                        })
+                      }
+                      aria-label={`Hasil ayakan baris ${index + 1}`}
+                      className={`${controlCompactClass} tabular min-h-10 min-w-28`}
+                      placeholder="0"
+                    />
+                  </td>
+                  <td className="px-2 py-2">
+                    <select
+                      disabled={saving}
+                      value={item.outputUnit}
+                      onChange={(event) =>
+                        updateItem(index, {
+                          outputUnit: event.target.value as SiftingOutputUnit,
+                        })
+                      }
+                      aria-label={`Satuan hasil ayakan baris ${index + 1}`}
+                      className={`${controlCompactClass} min-h-10`}
+                    >
+                      {siftingOutputUnitOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
                   </td>
                   <td className="px-2 py-2">
                     <input
@@ -558,7 +559,7 @@ export default function SiftingReportForm({
                         updateItem(index, { notes: event.target.value })
                       }
                       aria-label={`Keterangan baris ${index + 1}`}
-                      className={`${controlCompactClass} min-h-9`}
+                      className={`${controlCompactClass} min-h-10`}
                       placeholder="Opsional"
                     />
                   </td>
