@@ -1271,7 +1271,7 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     expect(summary.transferCount).toBe(1);
   });
 
-  it("maps Kebersihan (TERM-CLEANING-OPS-01) and Lipat Kardus (TERM-BOX-FOLDING-01) codes and routes accurately", () => {
+  it("maps Kebersihan (TERM-CLEANING-OPS-01) and Lipat Karung (TERM-SACK-FOLDING-01) codes and routes accurately", () => {
     const kebersihanRec = mapAttendanceRow({
       id: "dddd4444-dddd-4ddd-8ddd-dddddddd4444",
       employee_id: "EMP-002",
@@ -1280,7 +1280,7 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       terminal_id: "TERM-CLEANING-OPS-01",
       attendance_role: null,
       attendance_status: "present",
-      notes: "Pindah ke LPT-KDS",
+      notes: "Pindah ke LPT-KRG",
       session_id: "TERM-CLEANING-OPS-01:2026-12-12",
       work_date: "2026-12-12",
       scanned_at: "2026-12-12T01:00:00.000Z", // 08:00 WIB
@@ -1290,16 +1290,16 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       method: "barcode",
       reviewed_at: null,
     });
-    const lipatKardusRec = mapAttendanceRow({
+    const lipatKarungRec = mapAttendanceRow({
       id: "eeee5555-eeee-4eee-8eee-eeeeeeee5555",
       employee_id: "EMP-002",
       division_id: "operations",
       production_type_id: null,
-      terminal_id: "TERM-BOX-FOLDING-01",
+      terminal_id: "TERM-SACK-FOLDING-01",
       attendance_role: null,
       attendance_status: "present",
       notes: "Pindah dari KBR",
-      session_id: "TERM-BOX-FOLDING-01:2026-12-12",
+      session_id: "TERM-SACK-FOLDING-01:2026-12-12",
       work_date: "2026-12-12",
       scanned_at: "2026-12-12T05:00:00.000Z", // 12:00 WIB
       check_in_at: "2026-12-12T05:00:00.000Z",
@@ -1311,9 +1311,9 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
 
     const [summary] = buildDailyEmployeeAttendanceSummaries([
       kebersihanRec,
-      lipatKardusRec,
+      lipatKarungRec,
     ]);
-    expect(summary.routeShort).toBe("KBR → LPT-KDS");
+    expect(summary.routeShort).toBe("KBR → LPT-KRG");
     expect(summary.transferCount).toBe(1);
     expect(summary.totalDurationMinutes).toBe(540);
   });

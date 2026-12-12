@@ -207,7 +207,7 @@ insert into public.operations_attendance_terminals (
   ('TERM-GARDENER-01', 'operations', null, 'Tukang Kebun'),
   ('TERM-PLASTIC-PRESS-01', 'operations', null, 'Press Plastik'),
   ('TERM-CLEANING-OPS-01', 'operations', null, 'Kebersihan'),
-  ('TERM-BOX-FOLDING-01', 'operations', null, 'Lipat Kardus'),
+  ('TERM-SACK-FOLDING-01', 'operations', null, 'Lipat Karung'),
   ('TERM-SAGU-01', 'production', 'sagu', 'Area Produksi Sagu'),
   ('TERM-TAPIOKA-1KG-01', 'production', 'tapioka-1kg', 'Area Produksi Tapioka 1 kg'),
   ('TERM-TAPIOKA-200G-01', 'production', 'tapioka-200gr', 'Area Produksi Tapioka 200 gr'),

@@ -309,7 +309,7 @@ export default function DashboardAttendanceOverview({
             </strong>
             {" · "}Kode alur:{" "}
             <span className="font-mono text-[11px] font-semibold text-slate-700">
-              AWAL, SG, TP-1K, TP-500, TP-200, TP-2K, MZ, MZ-RK, HLP-GDG, KBN, PRS, KBR, LPT-KDS
+              AWAL, SG, TP-1K, TP-500, TP-200, TP-2K, MZ, MZ-RK, HLP-GDG, KBN, PRS, KBR, LPT-KRG
             </span>
           </span>
         </p>

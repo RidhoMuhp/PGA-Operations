@@ -49,7 +49,7 @@ export const operationalTerminalShortCodes: Record<string, string> = {
   "TERM-GARDENER-01": "KBN",
   "TERM-PLASTIC-PRESS-01": "PRS",
   "TERM-CLEANING-OPS-01": "KBR",
-  "TERM-BOX-FOLDING-01": "LPT-KDS",
+  "TERM-SACK-FOLDING-01": "LPT-KRG",
 };
 
 export const operationalTerminalLabels: Record<string, string> = {
@@ -58,7 +58,7 @@ export const operationalTerminalLabels: Record<string, string> = {
   "TERM-GARDENER-01": "Tukang Kebun",
   "TERM-PLASTIC-PRESS-01": "Press Plastik",
   "TERM-CLEANING-OPS-01": "Kebersihan",
-  "TERM-BOX-FOLDING-01": "Lipat Kardus",
+  "TERM-SACK-FOLDING-01": "Lipat Karung",
 };
 
 export function getOperationalTerminalShortCode(

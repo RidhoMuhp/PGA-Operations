@@ -31,13 +31,13 @@ import {
   TableLoadingRow,
 } from "@/components/ui";
 import {
-  BOX_FOLDING_TERMINAL_ID,
   CLEANING_WORK_UNIT_TERMINAL_ID,
   GARDENER_TERMINAL_ID,
   GENERAL_ATTENDANCE_TERMINAL_ID,
   getLocalDateString,
   HELPER_GUDANG_TERMINAL_ID,
   PLASTIC_PRESS_TERMINAL_ID,
+  SACK_FOLDING_TERMINAL_ID,
 } from "@/data/mockOperations";
 import {
   attendanceRoleOptions,
@@ -177,15 +177,15 @@ const WORK_POSITION_ORDER: WorkPositionDefinition[] = [
     },
   },
   {
-    terminalId: BOX_FOLDING_TERMINAL_ID,
+    terminalId: SACK_FOLDING_TERMINAL_ID,
     productionTypeId: null,
-    label: "Lipat Kardus",
+    label: "Lipat Karung",
     group: "Pekerjaan Lainnya",
     fallbackTerminal: {
-      id: BOX_FOLDING_TERMINAL_ID,
+      id: SACK_FOLDING_TERMINAL_ID,
       divisionId: "operations",
       productionTypeId: null,
-      location: "Lipat Kardus",
+      location: "Lipat Karung",
     },
   },
 ];

@@ -61,7 +61,7 @@ export const employeePositionOptions = [
   "Petugas Kebersihan",
   "Tukang Kebun",
   "Press Plastik",
-  "Lipat Kardus",
+  "Lipat Karung",
 ] as const;
 
 export type EmployeePosition = (typeof employeePositionOptions)[number];

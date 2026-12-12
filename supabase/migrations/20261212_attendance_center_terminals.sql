@@ -10,7 +10,7 @@
 --     - TERM-GARDENER-01      : Tukang Kebun [KBN]
 --     - TERM-PLASTIC-PRESS-01 : Press Plastik [PRS]
 --     - TERM-CLEANING-OPS-01  : Kebersihan [KBR]
---     - TERM-BOX-FOLDING-01   : Lipat Kardus [LPT-KDS]
+--     - TERM-SACK-FOLDING-01  : Lipat Karung [LPT-KRG]
 --
 -- Safe & Additive:
 --   Does NOT modify or delete any existing attendance data, employees, or reports.
@@ -95,7 +95,7 @@ values
   ('TERM-GARDENER-01', 'operations', null, 'Tukang Kebun'),
   ('TERM-PLASTIC-PRESS-01', 'operations', null, 'Press Plastik'),
   ('TERM-CLEANING-OPS-01', 'operations', null, 'Kebersihan'),
-  ('TERM-BOX-FOLDING-01', 'operations', null, 'Lipat Kardus')
+  ('TERM-SACK-FOLDING-01', 'operations', null, 'Lipat Karung')
 on conflict (id) do nothing;
 
 commit;
