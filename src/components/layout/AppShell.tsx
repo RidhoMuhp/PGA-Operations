@@ -88,6 +88,7 @@ const reportSlugLabels: Record<string, string> = {
   "pemakaian-karung": "Pemakaian Karung",
   "pemakaian-bahan-baku-produksi": "Pemakaian Bahan Baku Produksi",
   "timbangan-hasil-produksi": "Timbangan Hasil Produksi",
+  "laporan-ayakan": "Laporan Ayakan",
   "serah-terima-hasil-produksi": "Serah Terima Hasil Produksi",
   "perbaikan-kanji": "Serah Terima Kanji Perbaikan",
   "laporan-plastik-kardus-bekas": "Plastik / Kardus Bekas",

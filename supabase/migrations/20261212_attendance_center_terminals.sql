@@ -9,8 +9,12 @@
 --     - TERM-HELPER-GUDANG-01 : Helper Gudang [HLP-GDG]
 --     - TERM-GARDENER-01      : Tukang Kebun [KBN]
 --     - TERM-PLASTIC-PRESS-01 : Press Plastik [PRS]
---     - TERM-CLEANING-OPS-01  : Kebersihan [KBR]
---     - TERM-SACK-FOLDING-01  : Lipat Karung [LPT-KRG]
+--     - TERM-CLEANING-OPS-01    : Kebersihan [KBR]
+--     - TERM-SACK-FOLDING-01    : Lipat Karung [LPT-KRG]
+--     - TERM-PALLET-MATERIAL-01 : Pallet Bahan Baku [PLT-BB]
+--     - TERM-HELPER-TECH-01     : Helper Teknisi [HLP-TEK]
+--     - TERM-TRUCK-SWEEP-01     : Sapu Mobil [SPU-MBL]
+--     - TERM-SIFTING-01         : Ayak [AYK]
 --
 -- Safe & Additive:
 --   Does NOT modify or delete any existing attendance data, employees, or reports.
@@ -95,7 +99,11 @@ values
   ('TERM-GARDENER-01', 'operations', null, 'Tukang Kebun'),
   ('TERM-PLASTIC-PRESS-01', 'operations', null, 'Press Plastik'),
   ('TERM-CLEANING-OPS-01', 'operations', null, 'Kebersihan'),
-  ('TERM-SACK-FOLDING-01', 'operations', null, 'Lipat Karung')
+  ('TERM-SACK-FOLDING-01', 'operations', null, 'Lipat Karung'),
+  ('TERM-PALLET-MATERIAL-01', 'operations', null, 'Pallet Bahan Baku'),
+  ('TERM-HELPER-TECH-01', 'operations', null, 'Helper Teknisi'),
+  ('TERM-TRUCK-SWEEP-01', 'operations', null, 'Sapu Mobil'),
+  ('TERM-SIFTING-01', 'operations', null, 'Ayak')
 on conflict (id) do nothing;
 
 commit;

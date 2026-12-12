@@ -6,54 +6,12 @@ import {
   ArrowRight,
   ClipboardList,
   Clock3,
+  Factory,
   Users,
 } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { buttonClasses, Card, PageHeader, StatCard } from "@/components/ui";
 import { divisions, getLocalDateString } from "@/data/mockOperations";
-import { DivisionId } from "@/types/operations";
-
-const reportLinks: Record<
-  Exclude<DivisionId, "production">,
-  { label: string; slug: string; description: string }[]
-> = {
-  warehouse: [
-    {
-      label: "Pemakaian Benang",
-      slug: "pemakaian-benang",
-      description: "Catatan pemakaian benang per mesin.",
-    },
-    {
-      label: "Pemakaian Karung",
-      slug: "pemakaian-karung",
-      description: "Riwayat pemakaian karung gudang.",
-    },
-    {
-      label: "Serah Terima Hasil Produksi",
-      slug: "serah-terima-hasil-produksi",
-      description: "Laporan serah terima hasil produksi.",
-    },
-    {
-      label: "Serah Terima Kanji Perbaikan",
-      slug: "perbaikan-kanji",
-      description: "Serah terima kanji perbaikan dari produksi ke gudang barang jadi.",
-    },
-  ],
-  operations: [
-    {
-      label: "Plastik/Kardus Bekas",
-      slug: "laporan-plastik-kardus-bekas",
-      description: "Laporan material bekas operasional.",
-    },
-  ],
-  cleaning: [
-    {
-      label: "Laporan Petugas Kebersihan",
-      slug: "laporan-petugas-kebersihan",
-      description: "Riwayat laporan petugas kebersihan.",
-    },
-  ],
-};
 
 export default function DivisionWorkspacePage() {
   const { division: divisionId } = useParams<{ division: string }>();
@@ -149,46 +107,28 @@ export default function DivisionWorkspacePage() {
         </Link>
       )}
 
-      <section className="space-y-3">
-        <div>
-          <h3 className="text-base font-semibold text-slate-900">Laporan Divisi</h3>
-          <p className="text-xs text-slate-500">
-            Pilih jenis laporan yang tersedia untuk {division.name}.
-          </p>
+      <Link
+        href="/divisions/production"
+        className="group flex items-center justify-between gap-4 rounded-xl border border-brand-200 bg-brand-50/40 p-5 shadow-xs transition-colors hover:border-brand-300 hover:bg-brand-50/70"
+      >
+        <div className="flex items-center gap-4">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-brand-200 bg-white text-brand-700">
+            <Factory size={20} />
+          </span>
+          <div>
+            <h3 className="text-[15px] font-semibold text-slate-900 group-hover:text-brand-700">
+              Laporan {division.name} kini terpusat di Produksi
+            </h3>
+            <p className="mt-0.5 text-sm text-slate-600">
+              Buka Workspace Produksi untuk mengakses seluruh card laporan Produksi, Gudang, Operasional, dan Kebersihan.
+            </p>
+          </div>
         </div>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {reportLinks[division.id].map((item) => {
-            const count = divisionReports.filter(
-              (report) => report.reportTypeSlug === item.slug,
-            ).length;
-            return (
-              <Link
-                key={item.slug}
-                href={`/reports/${item.slug}`}
-                className="group flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-colors hover:border-brand-300 hover:bg-brand-50/15"
-              >
-                <span className="grid h-10 w-10 place-items-center rounded-lg border border-blue-100 bg-blue-50 text-blue-700">
-                  <ClipboardList size={18} />
-                </span>
-                <h4 className="mt-4 text-[15px] font-semibold text-slate-900 group-hover:text-brand-700">
-                  {item.label}
-                </h4>
-                <p className="mt-1 flex-1 text-sm text-slate-500">
-                  {item.description}
-                </p>
-                <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-                  <span className="tabular text-xs text-slate-500">
-                    {ready ? count : "—"} laporan
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700">
-                    Buka laporan <ArrowRight size={14} />
-                  </span>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
+        <ArrowRight
+          size={18}
+          className="shrink-0 text-brand-600 transition-transform group-hover:translate-x-0.5"
+        />
+      </Link>
     </div>
   );
 }

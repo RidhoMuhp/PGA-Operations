@@ -28,6 +28,7 @@ const formReportSlugs = [
   "pemakaian-karung",
   "pemakaian-bahan-baku-produksi",
   "timbangan-hasil-produksi",
+  "laporan-ayakan",
   "serah-terima-hasil-produksi",
   "perbaikan-kanji",
   "laporan-plastik-kardus-bekas",

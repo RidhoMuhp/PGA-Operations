@@ -254,6 +254,14 @@ const quickFormShortcuts: SearchShortcut[] = [
     group: "Halaman & Form",
   },
   {
+    id: "form-ayakan",
+    label: "Laporan Ayakan",
+    subtitle: "Form merek, kanji/zak, staff ayakan, dan hasil ayakan",
+    href: "/reports/laporan-ayakan",
+    keywords: ["ayak", "ayakan", "kanji", "merek", "zak", "hasil ayakan"],
+    group: "Halaman & Form",
+  },
+  {
     id: "form-benang",
     label: "Pemakaian Benang",
     subtitle: "Form stok benang 11 mesin & warna",
@@ -324,6 +332,7 @@ const editableReportSlugs = [
   "pemakaian-karung",
   "pemakaian-bahan-baku-produksi",
   "timbangan-hasil-produksi",
+  "laporan-ayakan",
   "serah-terima-hasil-produksi",
   "perbaikan-kanji",
   "laporan-plastik-kardus-bekas",

@@ -10,6 +10,8 @@ import AttendanceRecordDialog from "@/components/operations/AttendanceRecordDial
 import ExportActionBar from "@/components/operations/ExportActionBar";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import {
+  buildEmployeeAttendanceChecklist,
+  formatWorkClock,
   formatWorkDuration,
   getAttendanceCheckInAt,
   getAttendanceDurationMinutes,
@@ -36,8 +38,12 @@ import {
   GENERAL_ATTENDANCE_TERMINAL_ID,
   getLocalDateString,
   HELPER_GUDANG_TERMINAL_ID,
+  HELPER_TECHNICIAN_TERMINAL_ID,
+  PALLET_MATERIAL_TERMINAL_ID,
   PLASTIC_PRESS_TERMINAL_ID,
   SACK_FOLDING_TERMINAL_ID,
+  SIFTING_TERMINAL_ID,
+  TRUCK_SWEEPING_TERMINAL_ID,
 } from "@/data/mockOperations";
 import {
   attendanceRoleOptions,
@@ -176,6 +182,54 @@ const WORK_POSITION_ORDER: WorkPositionDefinition[] = [
       location: "Lipat Karung",
     },
   },
+  {
+    terminalId: PALLET_MATERIAL_TERMINAL_ID,
+    productionTypeId: null,
+    label: "Pallet Bahan Baku",
+    group: "Pekerjaan Lainnya",
+    fallbackTerminal: {
+      id: PALLET_MATERIAL_TERMINAL_ID,
+      divisionId: "operations",
+      productionTypeId: null,
+      location: "Pallet Bahan Baku",
+    },
+  },
+  {
+    terminalId: HELPER_TECHNICIAN_TERMINAL_ID,
+    productionTypeId: null,
+    label: "Helper Teknisi",
+    group: "Pekerjaan Lainnya",
+    fallbackTerminal: {
+      id: HELPER_TECHNICIAN_TERMINAL_ID,
+      divisionId: "operations",
+      productionTypeId: null,
+      location: "Helper Teknisi",
+    },
+  },
+  {
+    terminalId: TRUCK_SWEEPING_TERMINAL_ID,
+    productionTypeId: null,
+    label: "Sapu Mobil",
+    group: "Pekerjaan Lainnya",
+    fallbackTerminal: {
+      id: TRUCK_SWEEPING_TERMINAL_ID,
+      divisionId: "operations",
+      productionTypeId: null,
+      location: "Sapu Mobil",
+    },
+  },
+  {
+    terminalId: SIFTING_TERMINAL_ID,
+    productionTypeId: null,
+    label: "Ayak",
+    group: "Pekerjaan Lainnya",
+    fallbackTerminal: {
+      id: SIFTING_TERMINAL_ID,
+      divisionId: "operations",
+      productionTypeId: null,
+      location: "Ayak",
+    },
+  },
 ];
 
 const PAGE_SIZE = 15;
@@ -237,6 +291,9 @@ export default function ProductionAttendanceCenterPage() {
   const [filterTerminalId, setFilterTerminalId] = useState<string>("all");
   const [now, setNow] = useState<Date | null>(null);
   const [summaryDate, setSummaryDate] = useState(() => getLocalDateString());
+  const [summaryTab, setSummaryTab] = useState<"recorded" | "pending">(
+    "recorded",
+  );
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [editingRecord, setEditingRecord] = useState<AttendanceRecord | null>(
@@ -367,9 +424,39 @@ export default function ProductionAttendanceCenterPage() {
     summaryDate,
   ]);
 
-  const totalPages = Math.max(1, Math.ceil(summaryRecords.length / PAGE_SIZE));
+  const pendingEmployees = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    return buildEmployeeAttendanceChecklist(
+      data.employees,
+      data.attendance,
+      summaryDate,
+    )
+      .filter((item) => !item.hasWorkUnitAssignment && item.status !== "tidak_hadir")
+      .filter(({ employee }) => {
+        if (!query) return true;
+        return [employee.name, employee.id, employee.barcode, employee.role]
+          .join(" ")
+          .toLocaleLowerCase()
+          .includes(query);
+      })
+      .sort((a, b) => {
+        // Show employees who already did Absensi Awal ("Belum Dibagi") first, then "Belum Absen"
+        if (a.hasMorningCheckIn !== b.hasMorningCheckIn) {
+          return a.hasMorningCheckIn ? -1 : 1;
+        }
+        return a.employee.name.localeCompare(b.employee.name, "id-ID");
+      });
+  }, [data.attendance, data.employees, search, summaryDate]);
+
+  const activeTotalItems =
+    summaryTab === "pending" ? pendingEmployees.length : summaryRecords.length;
+  const totalPages = Math.max(1, Math.ceil(activeTotalItems / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const paginatedRecords = summaryRecords.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE,
+  );
+  const paginatedPending = pendingEmployees.slice(
     (safePage - 1) * PAGE_SIZE,
     safePage * PAGE_SIZE,
   );
@@ -450,6 +537,14 @@ export default function ProductionAttendanceCenterPage() {
           <span className="rounded-md border border-brand-400/40 bg-brand-500/20 px-2 py-0.5 font-mono text-[11px] font-bold tracking-wider text-brand-200">
             {activePosition.label} ({activePosition.code})
           </span>
+          {activePosition.terminal.id === SIFTING_TERMINAL_ID && (
+            <Link
+              href="/reports/laporan-ayakan"
+              className="rounded-md border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-100 transition-colors hover:bg-emerald-500/30"
+            >
+              Buka Laporan Ayakan →
+            </Link>
+          )}
         </div>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -594,16 +689,61 @@ export default function ProductionAttendanceCenterPage() {
 
       <Card>
         <div className="flex flex-col gap-3 border-b border-slate-100 p-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <h3 className="text-[15px] font-semibold text-slate-900">
-              Ringkasan Absen Produksi
-            </h3>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {summaryRecords.length} catatan ·{" "}
-              {filterTerminalId === "all"
-                ? "Semua posisi"
-                : (selectedFilterItem?.label ?? filterTerminalId)}
-            </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <div>
+              <h3 className="text-[15px] font-semibold text-slate-900">
+                Ringkasan Absen Produksi
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {summaryTab === "pending"
+                  ? `${pendingEmployees.length} pegawai belum masuk lini / belum absen · ${summaryDate}`
+                  : `${summaryRecords.length} catatan · ${
+                      filterTerminalId === "all"
+                        ? "Semua posisi"
+                        : (selectedFilterItem?.label ?? filterTerminalId)
+                    }`}
+              </p>
+            </div>
+            <div
+              className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs"
+              role="tablist"
+              aria-label="Filter status absen produksi"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={summaryTab === "recorded"}
+                onClick={() => {
+                  setSummaryTab("recorded");
+                  setPage(1);
+                }}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  summaryTab === "recorded"
+                    ? "bg-navy-900 text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Sudah Tercatat ({summaryRecords.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={summaryTab === "pending"}
+                onClick={() => {
+                  setSummaryTab("pending");
+                  setPage(1);
+                }}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  summaryTab === "pending"
+                    ? "bg-amber-600 text-white"
+                    : pendingEmployees.length > 0
+                      ? "text-amber-700 hover:bg-amber-50"
+                      : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Belum Masuk / Absen ({pendingEmployees.length})
+              </button>
+            </div>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             <select
@@ -671,6 +811,75 @@ export default function ProductionAttendanceCenterPage() {
         </div>
 
         <div className="overflow-x-auto">
+          {summaryTab === "pending" ? (
+            <table className="w-full min-w-[680px] text-left text-sm">
+              <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-5 py-3">Pegawai</th>
+                  <th className="px-4 py-3">Barcode</th>
+                  <th className="px-4 py-3">Jabatan</th>
+                  <th className="px-4 py-3">Absensi Awal</th>
+                  <th className="px-4 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {!ready ? (
+                  <TableLoadingRow
+                    colSpan={5}
+                    label="Memuat daftar pegawai..."
+                  />
+                ) : paginatedPending.length > 0 ? (
+                  paginatedPending.map((item) => (
+                    <tr
+                      key={item.employee.id}
+                      className="transition-colors hover:bg-slate-50/70"
+                    >
+                      <td className="px-5 py-3">
+                        <p className="font-medium text-slate-900">
+                          {item.employee.name}
+                        </p>
+                        <p className="font-mono text-[11px] text-slate-500">
+                          {item.employee.id}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-slate-700">
+                        {item.employee.barcode}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">
+                        {item.employee.role}
+                      </td>
+                      <td className="tabular px-4 py-3 text-xs text-slate-700">
+                        {item.morningCheckInAt ? (
+                          <span className="font-semibold text-emerald-700">
+                            {formatWorkClock(item.morningCheckInAt)} WIB
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">Belum scan</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {item.hasMorningCheckIn ? (
+                          <Badge tone="info" dot>
+                            Belum Dibagi
+                          </Badge>
+                        ) : (
+                          <Badge tone="warning" dot>
+                            Belum Absen
+                          </Badge>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <TableEmptyRow
+                    colSpan={5}
+                    title="Semua pegawai sudah masuk unit kerja"
+                    description="Tidak ada pegawai aktif yang belum tercatat pada tanggal ini."
+                  />
+                )}
+              </tbody>
+            </table>
+          ) : (
           <table className="w-full min-w-[960px] text-left text-sm">
             <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
@@ -796,12 +1005,13 @@ export default function ProductionAttendanceCenterPage() {
               )}
             </tbody>
           </table>
+          )}
         </div>
 
         <Pagination
           page={safePage}
           pageSize={PAGE_SIZE}
-          totalItems={summaryRecords.length}
+          totalItems={activeTotalItems}
           onPageChange={setPage}
         />
       </Card>

@@ -8,6 +8,7 @@ import {
   parseProductionWeighing,
   parseReportSubmission,
   parseSaguProduction,
+  parseSiftingReport,
   parseWasteMaterialSubmission,
 } from "@/lib/operationsValidation";
 import { handoverProductTypes } from "@/types/productionHandover";
@@ -292,5 +293,100 @@ describe("operationsValidation", () => {
       rawMaterials: [{ materialType: "Mekar Mas", kilograms: 120, sacks: 5 }],
     });
     expect(unknownProductMaizena).toBeNull();
+  });
+
+  it("validates sifting report (laporan-ayakan) payloads and rejects invalid entries", () => {
+    const validSifting = parseSiftingReport({
+      staffNames: ["Andi", "Budi", "andi"],
+      items: [
+        {
+          brand: "SPM",
+          kanjiSacks: 25,
+          outputBrand: "Kanji 1 kg",
+          siftedOutput: 24.5,
+          outputUnit: "zak",
+          notes: "Halus",
+        },
+        {
+          brand: "Mekar Mas",
+          kanjiSacks: 10,
+          outputBrand: "Maizena RK",
+          siftedOutput: 8,
+          outputUnit: "dus",
+          notes: "",
+        },
+      ],
+      notes: "Selesai sesuai target",
+    });
+    expect(validSifting).not.toBeNull();
+    expect(validSifting?.staffNames).toEqual(["Andi", "Budi"]);
+    expect(validSifting?.items[1].outputBrand).toBe("Maizena RK");
+    expect(validSifting?.items[1].outputUnit).toBe("dus");
+
+    const submittedReport = parseReportSubmission({
+      reportName: "Laporan Ayakan",
+      department: "Produksi",
+      divisionId: "production",
+      reportTypeSlug: "laporan-ayakan",
+      reportDate: "2026-12-12",
+      submittedBy: "SPV Produksi",
+      status: "submitted",
+      siftingReport: validSifting,
+    });
+    expect(submittedReport).not.toBeNull();
+    expect(submittedReport?.siftingReport?.items[0].brand).toBe("SPM");
+    expect(submittedReport?.siftingReport?.items[0].outputBrand).toBe(
+      "Kanji 1 kg",
+    );
+
+    // Empty staff list, missing outputBrand, or non-positive kanjiSacks must fail
+    expect(
+      parseSiftingReport({
+        staffNames: [],
+        items: [
+          {
+            brand: "SPM",
+            kanjiSacks: 10,
+            outputBrand: "Kanji 200 gr",
+            siftedOutput: 9,
+            outputUnit: "zak",
+            notes: "",
+          },
+        ],
+        notes: "",
+      }),
+    ).toBeNull();
+    expect(
+      parseSiftingReport({
+        staffNames: ["Andi"],
+        items: [
+          {
+            brand: "SPM",
+            kanjiSacks: 10,
+            outputBrand: "",
+            siftedOutput: 9,
+            outputUnit: "dus",
+            notes: "",
+          },
+        ],
+        notes: "",
+      }),
+    ).toBeNull();
+    expect(
+      parseSiftingReport({
+        staffNames: ["Andi"],
+        items: [
+          {
+            brand: "SPM",
+            kanjiSacks: 0,
+            outputBrand: "Sagu Merpati",
+            siftedOutput: 9,
+            outputUnit: "zak",
+            notes: "",
+          },
+        ],
+        notes: "",
+      }),
+    ).toBeNull();
   });
 });

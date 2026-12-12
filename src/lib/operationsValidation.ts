@@ -43,6 +43,12 @@ import {
   type ProductionWeighing,
   type ProductionWeighingProductType,
 } from "@/types/productionWeighing";
+import {
+  siftingOutputUnitOptions,
+  type SiftingOutputUnit,
+  type SiftingReport,
+  type SiftingReportItem,
+} from "@/types/siftingReport";
 
 const divisionIds: DivisionId[] = ["production", "warehouse", "operations", "cleaning"];
 const productionTypeIds: ProductionTypeId[] = [
@@ -1336,6 +1342,93 @@ export function parseWasteMaterialSubmission(
   };
 }
 
+export function parseSiftingReport(value: unknown): SiftingReport | null {
+  if (!isRecord(value)) return null;
+  const { staffNames, items, notes } = value;
+  if (
+    !Array.isArray(staffNames) ||
+    staffNames.length === 0 ||
+    staffNames.length > 50 ||
+    !Array.isArray(items) ||
+    items.length === 0 ||
+    items.length > 50 ||
+    (notes !== undefined && typeof notes !== "string")
+  ) {
+    return null;
+  }
+
+  const parsedStaffNames: string[] = [];
+  const seenStaff = new Set<string>();
+  for (const staff of staffNames) {
+    if (typeof staff !== "string") return null;
+    const trimmed = staff.trim();
+    if (!trimmed || trimmed.length > 120) return null;
+    const normalized = trimmed.toLocaleLowerCase();
+    if (seenStaff.has(normalized)) continue;
+    seenStaff.add(normalized);
+    parsedStaffNames.push(trimmed);
+  }
+  if (parsedStaffNames.length === 0) return null;
+
+  const validUnits = new Set<string>(
+    siftingOutputUnitOptions.map((option) => option.value),
+  );
+  const parsedItems: SiftingReportItem[] = [];
+  for (const item of items) {
+    if (!isRecord(item)) return null;
+    const {
+      brand,
+      kanjiSacks,
+      outputBrand,
+      siftedOutput,
+      outputUnit,
+      notes: itemNotes,
+    } = item;
+    if (
+      typeof brand !== "string" ||
+      !brand.trim() ||
+      brand.trim().length > 100 ||
+      typeof kanjiSacks !== "number" ||
+      !Number.isFinite(kanjiSacks) ||
+      kanjiSacks <= 0 ||
+      kanjiSacks > 9_999_999_999.99 ||
+      Number(kanjiSacks.toFixed(2)) !== kanjiSacks ||
+      typeof outputBrand !== "string" ||
+      !outputBrand.trim() ||
+      outputBrand.trim().length > 100 ||
+      typeof siftedOutput !== "number" ||
+      !Number.isFinite(siftedOutput) ||
+      siftedOutput < 0 ||
+      siftedOutput > 9_999_999_999.99 ||
+      Number(siftedOutput.toFixed(2)) !== siftedOutput ||
+      typeof outputUnit !== "string" ||
+      !validUnits.has(outputUnit) ||
+      (itemNotes !== undefined &&
+        (typeof itemNotes !== "string" || itemNotes.trim().length > 500))
+    ) {
+      return null;
+    }
+
+    parsedItems.push({
+      brand: brand.trim(),
+      kanjiSacks,
+      outputBrand: outputBrand.trim(),
+      siftedOutput,
+      outputUnit: outputUnit as SiftingOutputUnit,
+      notes: typeof itemNotes === "string" ? itemNotes.trim() : "",
+    });
+  }
+
+  const trimmedNotes = typeof notes === "string" ? notes.trim() : "";
+  if (trimmedNotes.length > 2000) return null;
+
+  return {
+    staffNames: parsedStaffNames,
+    items: parsedItems,
+    notes: trimmedNotes,
+  };
+}
+
 /**
  * Validates the report envelope and its type-specific payload.
  * Submitted production reports must include all required production data.
@@ -1363,6 +1456,7 @@ export function parseReportSubmission(
     tapiocaProduction,
     productionMaterialUsage,
     productionWeighing,
+    siftingReport,
     materials,
   } = value;
   const parsedProductionHandover =
@@ -1393,6 +1487,8 @@ export function parseReportSubmission(
     productionWeighing === undefined
       ? undefined
       : parseProductionWeighing(productionWeighing);
+  const parsedSiftingReport =
+    siftingReport === undefined ? undefined : parseSiftingReport(siftingReport);
 
   if (
     typeof reportName !== "string" ||
@@ -1423,6 +1519,10 @@ export function parseReportSubmission(
           !parsedProductionWeighing.products.some(
             (product) => product.palletRecords.length > 0,
           )))) ||
+    (reportTypeSlug === "laporan-ayakan" &&
+      (divisionId !== "production" ||
+        department !== "Produksi" ||
+        !parsedSiftingReport)) ||
     (reportTypeSlug === "serah-terima-hasil-produksi" &&
       !parsedProductionHandover) ||
     (reportTypeSlug === "perbaikan-kanji" &&
@@ -1454,6 +1554,8 @@ export function parseReportSubmission(
     (productionWeighing !== undefined &&
       (!parsedProductionWeighing ||
         reportTypeSlug !== "timbangan-hasil-produksi")) ||
+    (siftingReport !== undefined &&
+      (!parsedSiftingReport || reportTypeSlug !== "laporan-ayakan")) ||
     (notes !== undefined && typeof notes !== "string") ||
     (machineUsage !== undefined && !isMachineUsage(machineUsage)) ||
     (bagUsage !== undefined && !isMachineStockUsage(bagUsage)) ||
@@ -1495,6 +1597,7 @@ export function parseReportSubmission(
     ...(parsedProductionWeighing
       ? { productionWeighing: parsedProductionWeighing }
       : {}),
+    ...(parsedSiftingReport ? { siftingReport: parsedSiftingReport } : {}),
     ...(Array.isArray(materials) ? { materials } : {}),
   };
 }

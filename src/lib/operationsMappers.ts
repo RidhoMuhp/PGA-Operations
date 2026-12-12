@@ -19,6 +19,7 @@ import {
   parseProductionMaterialUsage,
   parseProductionWeighing,
   parseSaguProduction,
+  parseSiftingReport,
   parseTapiocaProduction,
 } from "@/lib/operationsValidation";
 import {
@@ -178,6 +179,7 @@ export function mapOperationsReportRow(row: OperationsReportRow): OperationsRepo
   const productionWeighing = parseProductionWeighing(
     payload.productionWeighing,
   );
+  const siftingReport = parseSiftingReport(payload.siftingReport);
   if (payload.productionHandover !== undefined && !productionHandover) {
     throw new Error("Payload productionHandover laporan tidak valid.");
   }
@@ -201,6 +203,9 @@ export function mapOperationsReportRow(row: OperationsReportRow): OperationsRepo
   }
   if (payload.productionWeighing !== undefined && !productionWeighing) {
     throw new Error("Payload productionWeighing laporan tidak valid.");
+  }
+  if (payload.siftingReport !== undefined && !siftingReport) {
+    throw new Error("Payload siftingReport laporan tidak valid.");
   }
   const materials = parseMaterials(payload.materials);
 
@@ -228,6 +233,7 @@ export function mapOperationsReportRow(row: OperationsReportRow): OperationsRepo
     ...(tapiocaProduction ? { tapiocaProduction } : {}),
     ...(productionMaterialUsage ? { productionMaterialUsage } : {}),
     ...(productionWeighing ? { productionWeighing } : {}),
+    ...(siftingReport ? { siftingReport } : {}),
     ...(materials ? { materials } : {}),
   };
 }
@@ -432,6 +438,20 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
         notes: item.notes,
       })),
       notes: report.kanjiReworkHandover.notes,
+    };
+  }
+  if (report.siftingReport) {
+    payload.siftingReport = {
+      staffNames: report.siftingReport.staffNames,
+      items: report.siftingReport.items.map((item) => ({
+        brand: item.brand,
+        kanjiSacks: item.kanjiSacks,
+        outputBrand: item.outputBrand,
+        siftedOutput: item.siftedOutput,
+        outputUnit: item.outputUnit,
+        notes: item.notes,
+      })),
+      notes: report.siftingReport.notes,
     };
   }
   if (report.materials) {

@@ -31,6 +31,7 @@ import {
   parseProductionMaterialUsage,
   parseProductionWeighing,
   parseSaguProduction,
+  parseSiftingReport,
   parseTapiocaProduction,
 } from "@/lib/operationsValidation";
 
@@ -237,6 +238,9 @@ function isOperationsReport(value: unknown): value is OperationsReport {
   const productionWeighingValid =
     value.productionWeighing === undefined ||
     parseProductionWeighing(value.productionWeighing) !== null;
+  const siftingReportValid =
+    value.siftingReport === undefined ||
+    parseSiftingReport(value.siftingReport) !== null;
   return (
     typeof value.id === "string" &&
     typeof value.reportNumber === "string" &&
@@ -257,7 +261,8 @@ function isOperationsReport(value: unknown): value is OperationsReport {
     saguProductionValid &&
     tapiocaProductionValid &&
     productionMaterialUsageValid &&
-    productionWeighingValid
+    productionWeighingValid &&
+    siftingReportValid
   );
 }
 

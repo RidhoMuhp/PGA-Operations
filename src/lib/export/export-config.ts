@@ -19,6 +19,7 @@ export type ExportModuleId =
   | "production-tapioka"
   | "raw-material-usage"
   | "production-weighing"
+  | "sifting-report"
   | "thread-usage"
   | "sack-usage"
   | "production-handover"
@@ -82,6 +83,13 @@ export const exportModuleRegistry: Record<ExportModuleId, ExportModuleConfig> = 
     title: "Laporan Timbangan Hasil Produksi",
     moduleName: "Timbangan Hasil Produksi",
     filePrefix: "pga-timbangan-hasil-produksi",
+    allowedRoles: OPERATIONAL_ROLES,
+  },
+  "sifting-report": {
+    id: "sifting-report",
+    title: "Laporan Ayakan Harian",
+    moduleName: "Produksi — Laporan Ayakan",
+    filePrefix: "pga-laporan-ayakan",
     allowedRoles: OPERATIONAL_ROLES,
   },
   "thread-usage": {
@@ -160,6 +168,8 @@ export function resolveExportModuleFromSlug(slug: string): ExportModuleId {
       return "raw-material-usage";
     case "timbangan-hasil-produksi":
       return "production-weighing";
+    case "laporan-ayakan":
+      return "sifting-report";
     case "pemakaian-benang":
       return "thread-usage";
     case "pemakaian-karung":

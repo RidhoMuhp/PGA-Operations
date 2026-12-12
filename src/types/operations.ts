@@ -8,6 +8,7 @@ import { SaguProduction } from "@/types/saguProduction";
 import { TapiocaProduction } from "@/types/tapiocaProduction";
 import { ProductionMaterialUsage } from "@/types/productionMaterialUsage";
 import { ProductionWeighing } from "@/types/productionWeighing";
+import { SiftingReport } from "@/types/siftingReport";
 
 export type DivisionId = "production" | "warehouse" | "operations" | "cleaning";
 export type StaffAttendanceDivision = Extract<DivisionId, "warehouse" | "cleaning">;
@@ -62,6 +63,10 @@ export const employeePositionOptions = [
   "Tukang Kebun",
   "Press Plastik",
   "Lipat Karung",
+  "Pallet Bahan Baku",
+  "Helper Teknisi",
+  "Sapu Mobil",
+  "Ayak",
 ] as const;
 
 export type EmployeePosition = (typeof employeePositionOptions)[number];
@@ -129,6 +134,7 @@ export interface OperationsReport extends Report {
   tapiocaProduction?: TapiocaProduction;
   productionMaterialUsage?: ProductionMaterialUsage;
   productionWeighing?: ProductionWeighing;
+  siftingReport?: SiftingReport;
   materials?: WasteMaterialItem[];
 }
 

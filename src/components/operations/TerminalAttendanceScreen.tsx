@@ -8,6 +8,7 @@ import AttendanceRecordDialog from "@/components/operations/AttendanceRecordDial
 import ExportActionBar from "@/components/operations/ExportActionBar";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import {
+  buildEmployeeAttendanceChecklist,
   evaluateCheckInPunctuality,
   formatWorkDuration,
   getAttendanceCheckInAt,
@@ -81,6 +82,9 @@ export default function TerminalAttendanceScreen({
     useOperations();
   const [now, setNow] = useState<Date | null>(null);
   const [summaryDate, setSummaryDate] = useState(() => getLocalDateString());
+  const [summaryTab, setSummaryTab] = useState<"recorded" | "unrecorded">(
+    "recorded",
+  );
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [editingRecord, setEditingRecord] = useState<AttendanceRecord | null>(
@@ -159,6 +163,36 @@ export default function TerminalAttendanceScreen({
   const scannedEmployeeCount = new Set(
     todayScans.map((record) => record.employeeId),
   ).size;
+
+  const todayChecklist = useMemo(
+    () =>
+      isGeneralTerminal
+        ? buildEmployeeAttendanceChecklist(data.employees, data.attendance, today)
+        : [],
+    [data.attendance, data.employees, isGeneralTerminal, today],
+  );
+  const activeEmployeeCount = todayChecklist.length;
+  const todayUnrecordedCount = todayChecklist.filter(
+    (item) => !item.hasMorningCheckIn,
+  ).length;
+
+  const summaryUnrecordedEmployees = useMemo(() => {
+    if (!isGeneralTerminal) return [];
+    const query = search.trim().toLocaleLowerCase();
+    return buildEmployeeAttendanceChecklist(
+      data.employees,
+      data.attendance,
+      summaryDate,
+    )
+      .filter((item) => !item.hasMorningCheckIn)
+      .filter(({ employee }) => {
+        if (!query) return true;
+        return [employee.name, employee.id, employee.barcode, employee.role]
+          .join(" ")
+          .toLocaleLowerCase()
+          .includes(query);
+      });
+  }, [data.attendance, data.employees, isGeneralTerminal, search, summaryDate]);
 
   // For Absensi Awal (TERM-GENERAL-01), map each employee's assigned work units (production + operational work units)
   const assignedLinesByEmployee = useMemo(() => {
@@ -256,9 +290,17 @@ export default function TerminalAttendanceScreen({
     : null;
   const testEmployee = data.employees.find((employee) => employee.isTestRecord);
 
-  const totalPages = Math.max(1, Math.ceil(summaryRecords.length / PAGE_SIZE));
+  const showUnrecordedTab = isGeneralTerminal && summaryTab === "unrecorded";
+  const activeTotalItems = showUnrecordedTab
+    ? summaryUnrecordedEmployees.length
+    : summaryRecords.length;
+  const totalPages = Math.max(1, Math.ceil(activeTotalItems / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const paginatedRecords = summaryRecords.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE,
+  );
+  const paginatedUnrecorded = summaryUnrecordedEmployees.slice(
     (safePage - 1) * PAGE_SIZE,
     safePage * PAGE_SIZE,
   );
@@ -357,15 +399,26 @@ export default function TerminalAttendanceScreen({
               </div>
               <p className="tabular mt-4 text-4xl font-semibold tracking-tight text-emerald-950">
                 {ready ? scannedEmployeeCount : "—"}
+                {isGeneralTerminal && ready && activeEmployeeCount > 0 && (
+                  <span className="ml-1.5 text-base font-medium text-emerald-700">
+                    / {activeEmployeeCount}
+                  </span>
+                )}
               </p>
               {isGeneralTerminal && ready && (
-                <p className="tabular mt-2 text-xs text-emerald-800">
-                  Sudah masuk unit:{" "}
-                  <strong>{todayAssignedEmployeeCount}</strong> · Belum dibagi:{" "}
-                  <strong>
-                    {Math.max(0, scannedEmployeeCount - todayAssignedEmployeeCount)}
-                  </strong>
-                </p>
+                <div className="tabular mt-2 space-y-1 text-xs text-emerald-800">
+                  <p>
+                    Sudah masuk unit:{" "}
+                    <strong>{todayAssignedEmployeeCount}</strong> · Belum dibagi:{" "}
+                    <strong>
+                      {Math.max(0, scannedEmployeeCount - todayAssignedEmployeeCount)}
+                    </strong>
+                  </p>
+                  <p className="text-amber-800">
+                    Belum absen awal:{" "}
+                    <strong>{todayUnrecordedCount}</strong> pegawai
+                  </p>
+                </div>
               )}
               {isWorkUnitTerminal && ready && (
                 <p className="tabular mt-2 text-xs text-emerald-800">
@@ -462,15 +515,61 @@ export default function TerminalAttendanceScreen({
 
       <Card>
         <div className="flex flex-col gap-3 border-b border-slate-100 p-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <h3 className="text-[15px] font-semibold text-slate-900">
-              Ringkasan Kehadiran Terminal
-            </h3>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {ready
-                ? `${summaryRecords.length} catatan · terminal ${terminal.id}`
-                : "Memuat data..."}
-            </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <div>
+              <h3 className="text-[15px] font-semibold text-slate-900">
+                Ringkasan Kehadiran Terminal
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {ready
+                  ? showUnrecordedTab
+                    ? `${summaryUnrecordedEmployees.length} pegawai belum absen awal · ${summaryDate}`
+                    : `${summaryRecords.length} catatan · terminal ${terminal.id}`
+                  : "Memuat data..."}
+              </p>
+            </div>
+            {isGeneralTerminal && (
+              <div
+                className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs"
+                role="tablist"
+                aria-label="Status absensi pegawai"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!showUnrecordedTab}
+                  onClick={() => {
+                    setSummaryTab("recorded");
+                    setPage(1);
+                  }}
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                    !showUnrecordedTab
+                      ? "bg-navy-900 text-white"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Sudah Absen ({summaryRecords.length})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={showUnrecordedTab}
+                  onClick={() => {
+                    setSummaryTab("unrecorded");
+                    setPage(1);
+                  }}
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                    showUnrecordedTab
+                      ? "bg-amber-600 text-white"
+                      : summaryUnrecordedEmployees.length > 0
+                        ? "text-amber-700 hover:bg-amber-50"
+                        : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Belum Absen ({summaryUnrecordedEmployees.length})
+                </button>
+              </div>
+            )}
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
             <input
@@ -507,6 +606,65 @@ export default function TerminalAttendanceScreen({
         </div>
 
         <div className="overflow-x-auto">
+          {showUnrecordedTab ? (
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-5 py-3">Pegawai</th>
+                  <th className="px-4 py-3">Barcode</th>
+                  <th className="px-4 py-3">Jabatan</th>
+                  <th className="px-4 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {!ready ? (
+                  <TableLoadingRow
+                    colSpan={4}
+                    label="Memuat daftar pegawai..."
+                  />
+                ) : paginatedUnrecorded.length > 0 ? (
+                  paginatedUnrecorded.map(({ employee, hasAttended, statusLabel }) => (
+                    <tr
+                      key={employee.id}
+                      className="transition-colors hover:bg-slate-50/70"
+                    >
+                      <td className="px-5 py-3">
+                        <p className="font-medium text-slate-900">
+                          {employee.name}
+                        </p>
+                        <p className="font-mono text-[11px] text-slate-500">
+                          {employee.id}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-slate-700">
+                        {employee.barcode}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">
+                        {employee.role}
+                      </td>
+                      <td className="px-4 py-3">
+                        {hasAttended ? (
+                          <Badge tone="info" dot>
+                            Sudah absen di unit ({statusLabel})
+                          </Badge>
+                        ) : (
+                          <Badge tone="warning" dot>
+                            Belum Absen
+                          </Badge>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <TableEmptyRow
+                    colSpan={4}
+                    title="Semua pegawai sudah melakukan Absensi Awal"
+                    description="Tidak ada pegawai aktif yang belum scan pada tanggal ini."
+                  />
+                )}
+              </tbody>
+            </table>
+          ) : (
           <table
             className={`w-full ${
               isWorkUnitTerminal
@@ -749,12 +907,13 @@ export default function TerminalAttendanceScreen({
               )}
             </tbody>
           </table>
+          )}
         </div>
 
         <Pagination
           page={safePage}
           pageSize={PAGE_SIZE}
-          totalItems={summaryRecords.length}
+          totalItems={activeTotalItems}
           onPageChange={setPage}
         />
       </Card>

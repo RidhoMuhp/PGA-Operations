@@ -9,6 +9,7 @@ import {
   Factory,
   Sprout,
   UserCheck,
+  UserX,
   Users,
   Warehouse,
 } from "lucide-react";
@@ -22,16 +23,27 @@ import {
   GENERAL_ATTENDANCE_TERMINAL_ID,
   getLocalDateString,
   HELPER_GUDANG_TERMINAL_ID,
+  HELPER_TECHNICIAN_TERMINAL_ID,
+  PALLET_MATERIAL_TERMINAL_ID,
   PLASTIC_PRESS_TERMINAL_ID,
   SACK_FOLDING_TERMINAL_ID,
+  SIFTING_TERMINAL_ID,
+  TRUCK_SWEEPING_TERMINAL_ID,
 } from "@/data/mockOperations";
-import { buildDailyEmployeeAttendanceSummaries } from "@/lib/attendance";
+import {
+  buildDailyEmployeeAttendanceSummaries,
+  buildEmployeeAttendanceChecklist,
+} from "@/lib/attendance";
 
 const PRODUCTION_EXTRA_TERMINAL_IDS = [
   HELPER_GUDANG_TERMINAL_ID,
   PLASTIC_PRESS_TERMINAL_ID,
   CLEANING_WORK_UNIT_TERMINAL_ID,
   SACK_FOLDING_TERMINAL_ID,
+  PALLET_MATERIAL_TERMINAL_ID,
+  HELPER_TECHNICIAN_TERMINAL_ID,
+  TRUCK_SWEEPING_TERMINAL_ID,
+  SIFTING_TERMINAL_ID,
 ] as const;
 
 interface AttendanceCardItem {
@@ -73,6 +85,15 @@ export default function AttendanceCenterPage() {
     () => buildDailyEmployeeAttendanceSummaries(todayAttendance),
     [todayAttendance],
   );
+
+  const todayChecklist = useMemo(
+    () => buildEmployeeAttendanceChecklist(data.employees, todayAttendance, today),
+    [data.employees, todayAttendance, today],
+  );
+  const activeEmployeeCount = todayChecklist.length;
+  const unrecordedEmployeeCount = todayChecklist.filter(
+    (item) => item.status === "belum_absen",
+  ).length;
 
   const morningEmployeeIds = useMemo(
     () =>
@@ -213,10 +234,11 @@ export default function AttendanceCenterPage() {
         actions={<ExportActionBar module="attendance" filters={{ date: today }} />}
       />
 
-      <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
         <StatCard
           label="Absensi Awal"
           value={ready ? morningEmployeeIds.size : "—"}
+          note={ready ? `dari ${activeEmployeeCount} pegawai` : undefined}
           icon={<UserCheck size={18} />}
           tone="success"
         />
@@ -237,6 +259,19 @@ export default function AttendanceCenterPage() {
           value={ready ? completedCheckOutCount : "—"}
           icon={<CheckCircle2 size={18} />}
           tone="brand"
+        />
+        <StatCard
+          label="Belum Absen"
+          value={ready ? unrecordedEmployeeCount : "—"}
+          note={
+            ready
+              ? unrecordedEmployeeCount === 0
+                ? "Semua sudah absen"
+                : `dari ${activeEmployeeCount} pegawai`
+              : undefined
+          }
+          icon={<UserX size={18} />}
+          tone={unrecordedEmployeeCount > 0 ? "warning" : "success"}
         />
       </div>
 

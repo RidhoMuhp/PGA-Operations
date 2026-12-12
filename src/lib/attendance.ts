@@ -2,6 +2,7 @@ import {
   attendanceStatusOptions,
   type AttendanceRecord,
   type DivisionId,
+  type Employee,
   type ProductionTypeId,
   type StaffAttendanceDivision,
 } from "@/types/operations";
@@ -50,6 +51,10 @@ export const operationalTerminalShortCodes: Record<string, string> = {
   "TERM-PLASTIC-PRESS-01": "PRS",
   "TERM-CLEANING-OPS-01": "KBR",
   "TERM-SACK-FOLDING-01": "LPT-KRG",
+  "TERM-PALLET-MATERIAL-01": "PLT-BB",
+  "TERM-HELPER-TECH-01": "HLP-TEK",
+  "TERM-TRUCK-SWEEP-01": "SPU-MBL",
+  "TERM-SIFTING-01": "AYK",
 };
 
 export const operationalTerminalLabels: Record<string, string> = {
@@ -59,6 +64,10 @@ export const operationalTerminalLabels: Record<string, string> = {
   "TERM-PLASTIC-PRESS-01": "Press Plastik",
   "TERM-CLEANING-OPS-01": "Kebersihan",
   "TERM-SACK-FOLDING-01": "Lipat Karung",
+  "TERM-PALLET-MATERIAL-01": "Pallet Bahan Baku",
+  "TERM-HELPER-TECH-01": "Helper Teknisi",
+  "TERM-TRUCK-SWEEP-01": "Sapu Mobil",
+  "TERM-SIFTING-01": "Ayak",
 };
 
 export function getOperationalTerminalShortCode(
@@ -701,4 +710,110 @@ export function getAttendanceRemarkInfo(
     tone: "neutral",
     detail: trimmedNotes,
   };
+}
+
+export type EmployeeDailyAttendanceStatus =
+  | "hadir"
+  | "tidak_hadir"
+  | "belum_absen";
+
+export interface EmployeeDailyAttendanceCheck {
+  employee: Employee;
+  status: EmployeeDailyAttendanceStatus;
+  statusLabel: string;
+  hasAttended: boolean;
+  hasMorningCheckIn: boolean;
+  morningCheckInAt?: string;
+  hasWorkUnitAssignment: boolean;
+  summary?: DailyEmployeeAttendanceSummary;
+}
+
+/**
+ * Compares the active employee master roster (excluding test records) against
+ * attendance records on a specific workDate so supervisors and managers can
+ * instantly detect who has checked in, who is marked absent (Izin/Sakit/Alpa),
+ * who already did Absensi Awal but hasn't entered a work unit, and who has not
+ * recorded any attendance yet ("Belum Absen").
+ */
+export function buildEmployeeAttendanceChecklist(
+  employees: readonly Employee[],
+  attendance: readonly AttendanceRecord[],
+  workDate: string,
+): EmployeeDailyAttendanceCheck[] {
+  const dayRecords = attendance.filter((record) => record.workDate === workDate);
+  const dailySummaries = buildDailyEmployeeAttendanceSummaries(dayRecords);
+  const summaryByEmployee = new Map(
+    dailySummaries.map((item) => [item.employeeId, item]),
+  );
+
+  const morningByEmployee = new Map<string, string>();
+  const assignedWorkUnitEmployees = new Set<string>();
+
+  for (const record of dayRecords) {
+    if (record.terminalId === "TERM-GENERAL-01") {
+      const ts = getAttendanceCheckInAt(record);
+      const existing = morningByEmployee.get(record.employeeId);
+      if (!existing || ts.localeCompare(existing) < 0) {
+        morningByEmployee.set(record.employeeId, ts);
+      }
+    }
+    if (
+      isAttendancePresent(record) &&
+      (record.divisionId === "production" ||
+        (record.divisionId === "operations" &&
+          record.terminalId !== "TERM-GENERAL-01"))
+    ) {
+      assignedWorkUnitEmployees.add(record.employeeId);
+    }
+  }
+
+  return employees
+    .filter((employee) => !employee.isTestRecord)
+    .map<EmployeeDailyAttendanceCheck>((employee) => {
+      const summary = summaryByEmployee.get(employee.id);
+      const morningCheckInAt = morningByEmployee.get(employee.id);
+      const hasMorningCheckIn = Boolean(morningCheckInAt);
+      const hasWorkUnitAssignment = assignedWorkUnitEmployees.has(employee.id);
+
+      if (!summary) {
+        return {
+          employee,
+          status: "belum_absen",
+          statusLabel: "Belum Absen",
+          hasAttended: false,
+          hasMorningCheckIn: false,
+          hasWorkUnitAssignment: false,
+        };
+      }
+
+      if (summary.present) {
+        return {
+          employee,
+          status: "hadir",
+          statusLabel: "Hadir",
+          hasAttended: true,
+          hasMorningCheckIn,
+          morningCheckInAt,
+          hasWorkUnitAssignment,
+          summary,
+        };
+      }
+
+      const firstRecord = summary.segments[0]?.record;
+      const statusLabel = firstRecord
+        ? getAttendanceRemarkInfo(firstRecord).label
+        : "Tidak Hadir";
+
+      return {
+        employee,
+        status: "tidak_hadir",
+        statusLabel,
+        hasAttended: true,
+        hasMorningCheckIn,
+        morningCheckInAt,
+        hasWorkUnitAssignment,
+        summary,
+      };
+    })
+    .sort((a, b) => a.employee.name.localeCompare(b.employee.name, "id-ID"));
 }

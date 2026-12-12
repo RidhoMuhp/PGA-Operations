@@ -1004,6 +1004,73 @@ export function renderDetailLaporanSheet(
       }
     }
 
+    // 2b. Laporan Ayakan
+    if (report.siftingReport) {
+      const sr = report.siftingReport;
+      addKeyValueRows([
+        {
+          label: `Nama Staff Bagian Ayakan (${sr.staffNames.length})`,
+          value: sr.staffNames.join(", "),
+          fullWidth: true,
+        },
+      ]);
+
+      addSectionTitle("Rincian Hasil Ayakan");
+      const totalKanji = sr.items.reduce((sum, item) => sum + item.kanjiSacks, 0);
+      const totalZak = sr.items
+        .filter((i) => i.outputUnit === "zak")
+        .reduce((sum, i) => sum + i.siftedOutput, 0);
+      const totalDus = sr.items
+        .filter((i) => i.outputUnit === "dus")
+        .reduce((sum, i) => sum + i.siftedOutput, 0);
+      const outputSummaryParts: string[] = [];
+      if (totalZak > 0 || totalDus === 0) outputSummaryParts.push(`${totalZak} zak`);
+      if (totalDus > 0) outputSummaryParts.push(`${totalDus} dus`);
+
+      addSubTable(
+        [
+          { header: "Merek", align: "left" },
+          { header: "Kanji / Zak", align: "right", numFmt: "#,##0.##" },
+          { header: "Jenis Merek Hasil", align: "left" },
+          {
+            header: "Hasil Ayakan",
+            align: "right",
+            numFmt: "#,##0.##",
+            highlightEmerald: true,
+          },
+          { header: "Satuan", align: "left" },
+          { header: "Keterangan", align: "left" },
+        ],
+        [
+          ...sr.items.map((item) => ({
+            cells: [
+              item.brand,
+              item.kanjiSacks,
+              item.outputBrand,
+              item.siftedOutput,
+              item.outputUnit,
+              item.notes || "—",
+            ],
+          })),
+          {
+            cells: [
+              "TOTAL",
+              totalKanji,
+              `${sr.items.length} baris`,
+              outputSummaryParts.join(" · "),
+              "",
+              "",
+            ],
+            isTotal: true,
+          },
+        ],
+      );
+
+      if (sr.notes && sr.notes.trim()) {
+        addCalloutRow("Catatan ayakan", sr.notes, "info");
+      }
+    }
+
     // 3. Pemakaian Benang (machineUsage)
     if (report.machineUsage && report.machineUsage.length > 0) {
       addSectionTitle("Catatan Pemakaian Benang (roll/cone)");

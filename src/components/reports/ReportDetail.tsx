@@ -9,11 +9,13 @@ import type { MachineStockUsage } from "@/types/threadUsage";
 import { WasteMaterialReport } from "@/types/wasteMaterial";
 import type { ProductionHandover } from "@/types/productionHandover";
 import type { KanjiReworkHandover } from "@/types/kanjiReworkHandover";
+import type { SiftingReport } from "@/types/siftingReport";
 import type { OperationsReport } from "@/types/operations";
 import { tapiocaStaffTaskOptions } from "@/types/tapiocaProduction";
 import {
   parseKanjiReworkHandover,
   parseProductionHandover,
+  parseSiftingReport,
 } from "@/lib/operationsValidation";
 import { Alert, Button, Modal, type ModalSize } from "@/components/ui";
 import ReportStatusBadge from "./ReportStatusBadge";
@@ -24,6 +26,9 @@ type ProductionHandoverRecord = Report & {
 };
 type KanjiReworkHandoverRecord = Report & {
   kanjiReworkHandover: KanjiReworkHandover;
+};
+type SiftingReportRecord = Report & {
+  siftingReport: SiftingReport;
 };
 type ReportDetailData =
   | Report
@@ -50,6 +55,15 @@ function hasKanjiReworkHandover(
   return (
     "kanjiReworkHandover" in report &&
     parseKanjiReworkHandover(report.kanjiReworkHandover) !== null
+  );
+}
+
+function hasSiftingReport(
+  report: ReportDetailData,
+): report is SiftingReportRecord {
+  return (
+    "siftingReport" in report &&
+    parseSiftingReport(report.siftingReport) !== null
   );
 }
 
@@ -151,6 +165,9 @@ export default function ReportDetail({
   const kanjiReworkHandover = hasKanjiReworkHandover(report)
     ? report.kanjiReworkHandover
     : undefined;
+  const siftingReport = hasSiftingReport(report)
+    ? report.siftingReport
+    : undefined;
 
   const modalSize: ModalSize =
     productionMaterialUsage || productionHandover
@@ -161,7 +178,8 @@ export default function ReportDetail({
           saguProduction ||
           tapiocaProduction ||
           kanjiReworkHandover ||
-          productionWeighing
+          productionWeighing ||
+          siftingReport
         ? "xl"
         : "lg";
 
@@ -492,6 +510,118 @@ export default function ReportDetail({
             {kanjiReworkHandover.notes && (
               <Alert tone="info" title="Keterangan serah terima">
                 {kanjiReworkHandover.notes}
+              </Alert>
+            )}
+          </section>
+        )}
+
+        {/* Laporan Ayakan */}
+        {siftingReport && (
+          <section className="space-y-3">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+                Nama staff di bagian ayakan ({siftingReport.staffNames.length})
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {siftingReport.staffNames.map((name) => (
+                  <span
+                    key={name}
+                    className="inline-flex rounded-full border border-brand-200 bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-900"
+                  >
+                    {name}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full min-w-[680px] text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                  <tr>
+                    <th className="w-12 px-3 py-2.5 text-center font-semibold">
+                      No
+                    </th>
+                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                      Merek
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Kanji / Zak
+                    </th>
+                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                      Jenis Merek Hasil
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Hasil Ayakan
+                    </th>
+                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                      Keterangan
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {siftingReport.items.map((item, index) => (
+                    <tr
+                      key={`${item.brand}-${item.outputBrand}-${index}`}
+                      className="hover:bg-slate-50/70"
+                    >
+                      <td className="tabular px-3 py-2.5 text-center text-slate-500">
+                        {index + 1}
+                      </td>
+                      <td className="px-3.5 py-2.5 font-medium text-slate-800">
+                        {item.brand}
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right text-slate-700">
+                        {item.kanjiSacks.toLocaleString("id-ID")} zak
+                      </td>
+                      <td className="px-3.5 py-2.5 font-medium text-slate-800">
+                        {item.outputBrand}
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right font-semibold text-emerald-700">
+                        {item.siftedOutput.toLocaleString("id-ID")}{" "}
+                        {item.outputUnit}
+                      </td>
+                      <td className="px-3.5 py-2.5 text-slate-600">
+                        {item.notes || "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="border-t border-slate-200 bg-slate-50/80 font-semibold text-slate-800">
+                  <tr>
+                    <td className="px-3.5 py-2.5" colSpan={2}>
+                      Total
+                    </td>
+                    <td className="tabular px-3.5 py-2.5 text-right">
+                      {siftingReport.items
+                        .reduce((sum, item) => sum + item.kanjiSacks, 0)
+                        .toLocaleString("id-ID")}{" "}
+                      zak
+                    </td>
+                    <td className="px-3.5 py-2.5" />
+                    <td className="tabular px-3.5 py-2.5 text-right text-emerald-800">
+                      {(() => {
+                        const zak = siftingReport.items
+                          .filter((i) => i.outputUnit === "zak")
+                          .reduce((s, i) => s + i.siftedOutput, 0);
+                        const dus = siftingReport.items
+                          .filter((i) => i.outputUnit === "dus")
+                          .reduce((s, i) => s + i.siftedOutput, 0);
+                        const parts: string[] = [];
+                        if (zak > 0 || dus === 0)
+                          parts.push(`${zak.toLocaleString("id-ID")} zak`);
+                        if (dus > 0)
+                          parts.push(`${dus.toLocaleString("id-ID")} dus`);
+                        return parts.join(" · ");
+                      })()}
+                    </td>
+                    <td className="px-3.5 py-2.5" />
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            {siftingReport.notes && (
+              <Alert tone="info" title="Catatan ayakan">
+                {siftingReport.notes}
               </Alert>
             )}
           </section>

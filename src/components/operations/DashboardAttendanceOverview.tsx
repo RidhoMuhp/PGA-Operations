@@ -16,6 +16,7 @@ import {
 import { divisions, productionTypes } from "@/data/mockOperations";
 import {
   buildDailyEmployeeAttendanceSummaries,
+  buildEmployeeAttendanceChecklist,
   formatWorkClock,
   formatWorkDuration,
   getAttendanceCheckInAt,
@@ -85,7 +86,9 @@ export default function DashboardAttendanceOverview({
   const [selectedStatus, setSelectedStatus] = useState<
     "all" | "present" | "absent"
   >("all");
-  const [viewMode, setViewMode] = useState<"route" | "detail">("route");
+  const [viewMode, setViewMode] = useState<"route" | "detail" | "unrecorded">(
+    "route",
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [page, setPage] = useState(1);
 
@@ -209,8 +212,39 @@ export default function DashboardAttendanceOverview({
     };
   }, [dailySummaries]);
 
+  const employeeChecklist = useMemo(
+    () =>
+      selectedDate
+        ? buildEmployeeAttendanceChecklist(employees, attendance, selectedDate)
+        : [],
+    [attendance, employees, selectedDate],
+  );
+
+  const allUnrecordedEmployees = useMemo(
+    () => employeeChecklist.filter((item) => item.status === "belum_absen"),
+    [employeeChecklist],
+  );
+
+  const filteredUnrecordedEmployees = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase();
+    if (!query) return allUnrecordedEmployees;
+    return allUnrecordedEmployees.filter(({ employee }) =>
+      [employee.name, employee.id, employee.barcode, employee.role]
+        .join(" ")
+        .toLocaleLowerCase()
+        .includes(query),
+    );
+  }, [allUnrecordedEmployees, searchQuery]);
+
+  const effectiveViewMode =
+    viewMode === "unrecorded" && !selectedDate ? "route" : viewMode;
+
   const activeListLength =
-    viewMode === "route" ? dailySummaries.length : filteredRecords.length;
+    effectiveViewMode === "route"
+      ? dailySummaries.length
+      : effectiveViewMode === "unrecorded"
+        ? filteredUnrecordedEmployees.length
+        : filteredRecords.length;
   const totalPages = Math.max(1, Math.ceil(activeListLength / PAGE_SIZE));
   const safePage = Math.min(Math.max(1, page), totalPages);
   const paginatedRecords = filteredRecords.slice(
@@ -218,6 +252,10 @@ export default function DashboardAttendanceOverview({
     safePage * PAGE_SIZE,
   );
   const paginatedSummaries = dailySummaries.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE,
+  );
+  const paginatedUnrecorded = filteredUnrecordedEmployees.slice(
     (safePage - 1) * PAGE_SIZE,
     safePage * PAGE_SIZE,
   );
@@ -281,6 +319,37 @@ export default function DashboardAttendanceOverview({
                     </span>
                   </Badge>
                 )}
+                {selectedDate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewMode("unrecorded");
+                      setPage(1);
+                    }}
+                    className="cursor-pointer transition-opacity hover:opacity-80"
+                    title="Klik untuk melihat daftar pegawai yang belum absen"
+                  >
+                    <Badge
+                      tone={
+                        allUnrecordedEmployees.length > 0
+                          ? "warning"
+                          : "success"
+                      }
+                      dot
+                    >
+                      {allUnrecordedEmployees.length > 0 ? (
+                        <>
+                          Belum Absen:{" "}
+                          <span className="tabular font-semibold">
+                            {allUnrecordedEmployees.length}
+                          </span>
+                        </>
+                      ) : (
+                        "Semua Sudah Absen"
+                      )}
+                    </Badge>
+                  </button>
+                )}
               </div>
             )}
             <ExportActionBar
@@ -309,7 +378,7 @@ export default function DashboardAttendanceOverview({
             </strong>
             {" · "}Kode alur:{" "}
             <span className="font-mono text-[11px] font-semibold text-slate-700">
-              AWAL, SG, TP-1K, TP-500, TP-200, TP-2K, MZ, MZ-RK, HLP-GDG, KBN, PRS, KBR, LPT-KRG
+              AWAL, SG, TP-1K, TP-500, TP-200, TP-2K, MZ, MZ-RK, HLP-GDG, KBN, PRS, KBR, LPT-KRG, PLT-BB, HLP-TEK, SPU-MBL, AYK
             </span>
           </span>
         </p>
@@ -322,13 +391,13 @@ export default function DashboardAttendanceOverview({
           <button
             type="button"
             role="tab"
-            aria-selected={viewMode === "route"}
+            aria-selected={effectiveViewMode === "route"}
             onClick={() => {
               setViewMode("route");
               setPage(1);
             }}
             className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-              viewMode === "route"
+              effectiveViewMode === "route"
                 ? "bg-navy-900 text-white"
                 : "text-slate-600 hover:text-slate-900"
             }`}
@@ -338,19 +407,39 @@ export default function DashboardAttendanceOverview({
           <button
             type="button"
             role="tab"
-            aria-selected={viewMode === "detail"}
+            aria-selected={effectiveViewMode === "detail"}
             onClick={() => {
               setViewMode("detail");
               setPage(1);
             }}
             className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-              viewMode === "detail"
+              effectiveViewMode === "detail"
                 ? "bg-navy-900 text-white"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
             Detail Scan ({filteredRecords.length})
           </button>
+          {selectedDate && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveViewMode === "unrecorded"}
+              onClick={() => {
+                setViewMode("unrecorded");
+                setPage(1);
+              }}
+              className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                effectiveViewMode === "unrecorded"
+                  ? "bg-amber-600 text-white"
+                  : allUnrecordedEmployees.length > 0
+                    ? "text-amber-700 hover:bg-amber-50"
+                    : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Belum Absen ({filteredUnrecordedEmployees.length})
+            </button>
+          )}
         </div>
       </div>
 
@@ -473,9 +562,94 @@ export default function DashboardAttendanceOverview({
         </div>
       </div>
 
+      {/* Instant detection strip when searching an employee who hasn't checked in */}
+      {ready &&
+        selectedDate &&
+        effectiveViewMode !== "unrecorded" &&
+        searchQuery.trim().length > 0 &&
+        filteredUnrecordedEmployees.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/80 px-5 py-2.5 text-xs text-amber-900">
+            <span>
+              <strong>Belum absen</strong> pada {formatShortDate(selectedDate)}:{" "}
+              {filteredUnrecordedEmployees
+                .slice(0, 5)
+                .map(({ employee }) => `${employee.name} (${employee.id})`)
+                .join(", ")}
+              {filteredUnrecordedEmployees.length > 5
+                ? ` +${filteredUnrecordedEmployees.length - 5} lainnya`
+                : ""}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode("unrecorded");
+                setPage(1);
+              }}
+              className="font-semibold text-amber-950 underline hover:text-amber-800"
+            >
+              Lihat daftar Belum Absen ({filteredUnrecordedEmployees.length})
+            </button>
+          </div>
+        )}
+
       {/* Table */}
       <div className="overflow-x-auto">
-        {viewMode === "route" ? (
+        {effectiveViewMode === "unrecorded" ? (
+          <table className="w-full min-w-[680px] text-left text-sm">
+            <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-5 py-3">Pegawai</th>
+                <th className="px-4 py-3">Barcode</th>
+                <th className="px-4 py-3">Jabatan / Posisi</th>
+                <th className="px-4 py-3">Status ({formatShortDate(selectedDate)})</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {!ready ? (
+                <TableLoadingRow colSpan={4} />
+              ) : paginatedUnrecorded.length > 0 ? (
+                paginatedUnrecorded.map(({ employee }) => (
+                  <tr
+                    key={employee.id}
+                    className="transition-colors hover:bg-slate-50/80"
+                  >
+                    <td className="px-5 py-3">
+                      <p className="font-medium text-slate-900">
+                        {employee.name}
+                      </p>
+                      <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                        {employee.id}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-700">
+                      {employee.barcode}
+                    </td>
+                    <td className="px-4 py-3 text-slate-600">{employee.role}</td>
+                    <td className="px-4 py-3">
+                      <Badge tone="warning" dot>
+                        Belum Absen
+                      </Badge>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <TableEmptyRow
+                  colSpan={4}
+                  title={
+                    searchQuery.trim()
+                      ? "Tidak ada pegawai yang cocok di daftar Belum Absen"
+                      : "Semua pegawai sudah tercatat absen"
+                  }
+                  description={
+                    searchQuery.trim()
+                      ? "Pegawai yang dicari kemungkinan sudah melakukan absensi pada tanggal ini."
+                      : `Seluruh ${employeeChecklist.length} pegawai aktif sudah memiliki catatan kehadiran pada ${formatShortDate(selectedDate)}.`
+                  }
+                />
+              )}
+            </tbody>
+          </table>
+        ) : effectiveViewMode === "route" ? (
           <table className="w-full min-w-[820px] text-left text-sm">
             <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>

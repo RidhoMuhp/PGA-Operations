@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildDailyEmployeeAttendanceSummaries,
+  buildEmployeeAttendanceChecklist,
   calculateEffectiveWorkDurationMinutes,
   calculateWorkDurationMinutes,
   evaluateCheckInPunctuality,
@@ -1316,5 +1317,134 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     expect(summary.routeShort).toBe("KBR → LPT-KRG");
     expect(summary.transferCount).toBe(1);
     expect(summary.totalDurationMinutes).toBe(540);
+  });
+
+  it("detects hadir, tidak_hadir, belum_dibagi, and belum_absen employees while excluding test records", () => {
+    const employees = [
+      { id: "EMP-001", barcode: "PGA-0001", name: "Andi", role: "Staff Produksi" },
+      { id: "EMP-002", barcode: "PGA-0002", name: "Budi", role: "Operator Mesin" },
+      { id: "EMP-003", barcode: "PGA-0003", name: "Candra", role: "Petugas Gudang" },
+      { id: "EMP-004", barcode: "PGA-0004", name: "Dewi", role: "Staff Produksi" },
+      {
+        id: "EMP-999",
+        barcode: "PGA-0999",
+        name: "Pegawai Uji Coba",
+        role: "Staff Produksi",
+        isTestRecord: true,
+      },
+    ];
+
+    const records = [
+      // Andi: Absensi Awal + Sagu -> hadir + hasMorningCheckIn + hasWorkUnitAssignment
+      mapAttendanceRow({
+        id: "11110000-1111-4111-8111-111111110001",
+        employee_id: "EMP-001",
+        division_id: "operations",
+        production_type_id: null,
+        terminal_id: "TERM-GENERAL-01",
+        attendance_role: null,
+        attendance_status: "present",
+        notes: "Masuk lini SG",
+        session_id: "TERM-GENERAL-01:2026-12-12",
+        work_date: "2026-12-12",
+        scanned_at: "2026-12-12T00:50:00.000Z",
+        check_in_at: "2026-12-12T00:50:00.000Z",
+        check_out_at: "2026-12-12T02:00:00.000Z",
+        work_duration_minutes: 60,
+        method: "barcode",
+        reviewed_at: null,
+      }),
+      mapAttendanceRow({
+        id: "11110000-1111-4111-8111-111111110002",
+        employee_id: "EMP-001",
+        division_id: "production",
+        production_type_id: "sagu",
+        terminal_id: "TERM-SAGU-01",
+        attendance_role: "production_staff",
+        attendance_status: "present",
+        notes: "Dari Absensi Awal",
+        session_id: "TERM-SAGU-01:2026-12-12",
+        work_date: "2026-12-12",
+        scanned_at: "2026-12-12T02:00:00.000Z",
+        check_in_at: "2026-12-12T02:00:00.000Z",
+        check_out_at: null,
+        work_duration_minutes: null,
+        method: "barcode",
+        reviewed_at: null,
+      }),
+      // Budi: only Absensi Awal -> hadir + hasMorningCheckIn, NOT yet assigned to work unit
+      mapAttendanceRow({
+        id: "22220000-2222-4222-8222-222222220001",
+        employee_id: "EMP-002",
+        division_id: "operations",
+        production_type_id: null,
+        terminal_id: "TERM-GENERAL-01",
+        attendance_role: null,
+        attendance_status: "present",
+        notes: null,
+        session_id: "TERM-GENERAL-01:2026-12-12",
+        work_date: "2026-12-12",
+        scanned_at: "2026-12-12T00:55:00.000Z",
+        check_in_at: "2026-12-12T00:55:00.000Z",
+        check_out_at: null,
+        work_duration_minutes: null,
+        method: "barcode",
+        reviewed_at: null,
+      }),
+      // Candra: manual Sakit -> tidak_hadir
+      mapAttendanceRow({
+        id: "33330000-3333-4333-8333-333333330001",
+        employee_id: "EMP-003",
+        division_id: "warehouse",
+        production_type_id: null,
+        terminal_id: null,
+        attendance_role: null,
+        attendance_status: "sick",
+        notes: "Demam",
+        session_id: null,
+        work_date: "2026-12-12",
+        scanned_at: "2026-12-12T01:00:00.000Z",
+        check_in_at: null,
+        check_out_at: null,
+        work_duration_minutes: null,
+        method: "manual",
+        reviewed_at: null,
+      }),
+      // Dewi: no record at all -> belum_absen
+    ];
+
+    const checklist = buildEmployeeAttendanceChecklist(
+      employees,
+      records,
+      "2026-12-12",
+    );
+
+    expect(checklist).toHaveLength(4); // test employee excluded
+    const byId = new Map(checklist.map((item) => [item.employee.id, item]));
+
+    expect(byId.get("EMP-001")).toMatchObject({
+      status: "hadir",
+      hasAttended: true,
+      hasMorningCheckIn: true,
+      hasWorkUnitAssignment: true,
+    });
+    expect(byId.get("EMP-002")).toMatchObject({
+      status: "hadir",
+      hasAttended: true,
+      hasMorningCheckIn: true,
+      hasWorkUnitAssignment: false,
+    });
+    expect(byId.get("EMP-003")).toMatchObject({
+      status: "tidak_hadir",
+      statusLabel: "Sakit",
+      hasAttended: true,
+    });
+    expect(byId.get("EMP-004")).toMatchObject({
+      status: "belum_absen",
+      statusLabel: "Belum Absen",
+      hasAttended: false,
+      hasMorningCheckIn: false,
+      hasWorkUnitAssignment: false,
+    });
   });
 });

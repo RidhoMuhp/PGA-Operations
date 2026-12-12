@@ -20,6 +20,8 @@ import ProductionMaterialUsageForm from "@/components/forms/ProductionMaterialUs
 import type { ProductionMaterialUsageFormData } from "@/components/forms/ProductionMaterialUsageForm";
 import ProductionWeighingForm from "@/components/forms/ProductionWeighingForm";
 import type { ProductionWeighingFormData } from "@/components/forms/ProductionWeighingForm";
+import SiftingReportForm from "@/components/forms/SiftingReportForm";
+import type { SiftingReportFormData } from "@/components/forms/SiftingReportForm";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import {
   Alert,
@@ -81,6 +83,10 @@ const reportCategories: Record<
     title: "Pemakaian Bahan Baku Produksi",
     divisionId: "production",
   },
+  "laporan-ayakan": {
+    title: "Laporan Ayakan",
+    divisionId: "production",
+  },
   "pemakaian-benang": { title: "Pemakaian Benang", divisionId: "warehouse" },
   "pemakaian-karung": { title: "Pemakaian Karung", divisionId: "warehouse" },
   "serah-terima-hasil-produksi": {
@@ -114,6 +120,7 @@ const editableReportSlugs = [
   "pemakaian-karung",
   "pemakaian-bahan-baku-produksi",
   "timbangan-hasil-produksi",
+  "laporan-ayakan",
   "serah-terima-hasil-produksi",
   "perbaikan-kanji",
   "laporan-plastik-kardus-bekas",
@@ -425,6 +432,38 @@ export default function ReportCategoryPage() {
     setEditing(null);
   };
 
+  const saveSiftingReport = async (formData: SiftingReportFormData) => {
+    const reportData = {
+      reportName: category.title,
+      department: departmentName[category.divisionId],
+      divisionId: category.divisionId,
+      reportTypeSlug: slug,
+      reportDate: formData.reportDate,
+      submittedBy: accountReporter,
+      status: formData.status,
+      siftingReport: formData.siftingReport,
+    } satisfies Omit<OperationsReport, "id" | "reportNumber" | "createdAt">;
+
+    if (editing) {
+      await updateReport(editing.id, reportData);
+    } else {
+      await saveReport(reportData);
+    }
+
+    setNoticeIsError(false);
+    setNotice(
+      editing
+        ? formData.status === "draft"
+          ? "Laporan ayakan berhasil diperbarui."
+          : "Laporan ayakan berhasil dikirim ulang."
+        : formData.status === "draft"
+          ? "Draft laporan ayakan berhasil disimpan."
+          : "Laporan ayakan berhasil dikirim.",
+    );
+    setFormOpen(false);
+    setEditing(null);
+  };
+
   if (formOpen && !ready) {
     return (
       <Card className="p-6 text-sm text-slate-500">Memuat data form...</Card>
@@ -531,6 +570,21 @@ export default function ReportCategoryPage() {
       />
     );
   }
+  if (formOpen && slug === "laporan-ayakan") {
+    return (
+      <div>
+        {renderBackToListButton()}
+        <SiftingReportForm
+          initialReport={editing ?? undefined}
+          onSave={saveSiftingReport}
+          onCancel={() => {
+            setFormOpen(false);
+            setEditing(null);
+          }}
+        />
+      </div>
+    );
+  }
 
   const hasExistingForm = editableReportSlugs.includes(slug);
   const selectedIsEditable =
@@ -543,6 +597,7 @@ export default function ReportCategoryPage() {
         "pemakaian-karung",
         "pemakaian-bahan-baku-produksi",
         "timbangan-hasil-produksi",
+        "laporan-ayakan",
         "serah-terima-hasil-produksi",
         "perbaikan-kanji",
       ].includes(slug) &&
@@ -566,8 +621,8 @@ export default function ReportCategoryPage() {
         eyebrow={`${division?.name ?? "Divisi"} · Laporan`}
         title={category.title}
         description="Riwayat, pencarian, dan status persetujuan laporan untuk kategori ini."
-        backHref={division?.href}
-        backLabel={division ? `Kembali ke ${division.name}` : undefined}
+        backHref="/divisions/production"
+        backLabel="Kembali ke Produksi"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <ExportActionBar
