@@ -19,6 +19,7 @@ import { useOperations } from "@/components/operations/OperationsProvider";
 import { Badge, PageHeader, StatCard } from "@/components/ui";
 import {
   CLEANING_WORK_UNIT_TERMINAL_ID,
+  FORKLIFT_TERMINAL_ID,
   GARDENER_TERMINAL_ID,
   GENERAL_ATTENDANCE_TERMINAL_ID,
   getLocalDateString,
@@ -44,6 +45,7 @@ const PRODUCTION_EXTRA_TERMINAL_IDS = [
   HELPER_TECHNICIAN_TERMINAL_ID,
   TRUCK_SWEEPING_TERMINAL_ID,
   SIFTING_TERMINAL_ID,
+  FORKLIFT_TERMINAL_ID,
 ] as const;
 
 interface AttendanceCardItem {

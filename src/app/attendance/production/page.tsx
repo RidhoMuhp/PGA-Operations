@@ -34,6 +34,7 @@ import {
 } from "@/components/ui";
 import {
   CLEANING_WORK_UNIT_TERMINAL_ID,
+  FORKLIFT_TERMINAL_ID,
   GARDENER_TERMINAL_ID,
   GENERAL_ATTENDANCE_TERMINAL_ID,
   getLocalDateString,
@@ -228,6 +229,18 @@ const WORK_POSITION_ORDER: WorkPositionDefinition[] = [
       divisionId: "operations",
       productionTypeId: null,
       location: "Ayak",
+    },
+  },
+  {
+    terminalId: FORKLIFT_TERMINAL_ID,
+    productionTypeId: null,
+    label: "Forklift",
+    group: "Pekerjaan Lainnya",
+    fallbackTerminal: {
+      id: FORKLIFT_TERMINAL_ID,
+      divisionId: "operations",
+      productionTypeId: null,
+      location: "Forklift",
     },
   },
 ];

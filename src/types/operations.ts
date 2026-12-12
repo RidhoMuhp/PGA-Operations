@@ -67,6 +67,7 @@ export const employeePositionOptions = [
   "Helper Teknisi",
   "Sapu Mobil",
   "Ayak",
+  "Forklift",
 ] as const;
 
 export type EmployeePosition = (typeof employeePositionOptions)[number];

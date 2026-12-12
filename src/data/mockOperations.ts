@@ -146,6 +146,7 @@ export const PALLET_MATERIAL_TERMINAL_ID = "TERM-PALLET-MATERIAL-01";
 export const HELPER_TECHNICIAN_TERMINAL_ID = "TERM-HELPER-TECH-01";
 export const TRUCK_SWEEPING_TERMINAL_ID = "TERM-TRUCK-SWEEP-01";
 export const SIFTING_TERMINAL_ID = "TERM-SIFTING-01";
+export const FORKLIFT_TERMINAL_ID = "TERM-FORKLIFT-01";
 
 export const operationalWorkUnitTerminalIds = [
   HELPER_GUDANG_TERMINAL_ID,
@@ -157,6 +158,7 @@ export const operationalWorkUnitTerminalIds = [
   HELPER_TECHNICIAN_TERMINAL_ID,
   TRUCK_SWEEPING_TERMINAL_ID,
   SIFTING_TERMINAL_ID,
+  FORKLIFT_TERMINAL_ID,
 ] as const;
 
 export function isGeneralAttendanceTerminal(
@@ -237,6 +239,12 @@ export const attendanceTerminals: AttendanceTerminal[] = [
     divisionId: "operations",
     productionTypeId: null,
     location: "Ayak",
+  },
+  {
+    id: FORKLIFT_TERMINAL_ID,
+    divisionId: "operations",
+    productionTypeId: null,
+    location: "Forklift",
   },
   { id: "TERM-SAGU-01", divisionId: "production", productionTypeId: "sagu", location: "Area Produksi Sagu" },
   { id: "TERM-TAPIOKA-1KG-01", divisionId: "production", productionTypeId: "tapioka-1kg", location: "Area Produksi Tapioka 1 kg" },

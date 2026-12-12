@@ -212,6 +212,7 @@ insert into public.operations_attendance_terminals (
   ('TERM-HELPER-TECH-01', 'operations', null, 'Helper Teknisi'),
   ('TERM-TRUCK-SWEEP-01', 'operations', null, 'Sapu Mobil'),
   ('TERM-SIFTING-01', 'operations', null, 'Ayak'),
+  ('TERM-FORKLIFT-01', 'operations', null, 'Forklift'),
   ('TERM-SAGU-01', 'production', 'sagu', 'Area Produksi Sagu'),
   ('TERM-TAPIOKA-1KG-01', 'production', 'tapioka-1kg', 'Area Produksi Tapioka 1 kg'),
   ('TERM-TAPIOKA-200G-01', 'production', 'tapioka-200gr', 'Area Produksi Tapioka 200 gr'),

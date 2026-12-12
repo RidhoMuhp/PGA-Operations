@@ -15,6 +15,7 @@
 --     - TERM-HELPER-TECH-01     : Helper Teknisi [HLP-TEK]
 --     - TERM-TRUCK-SWEEP-01     : Sapu Mobil [SPU-MBL]
 --     - TERM-SIFTING-01         : Ayak [AYK]
+--     - TERM-FORKLIFT-01        : Forklift [FKL]
 --
 -- Safe & Additive:
 --   Does NOT modify or delete any existing attendance data, employees, or reports.
@@ -103,7 +104,8 @@ values
   ('TERM-PALLET-MATERIAL-01', 'operations', null, 'Pallet Bahan Baku'),
   ('TERM-HELPER-TECH-01', 'operations', null, 'Helper Teknisi'),
   ('TERM-TRUCK-SWEEP-01', 'operations', null, 'Sapu Mobil'),
-  ('TERM-SIFTING-01', 'operations', null, 'Ayak')
+  ('TERM-SIFTING-01', 'operations', null, 'Ayak'),
+  ('TERM-FORKLIFT-01', 'operations', null, 'Forklift')
 on conflict (id) do nothing;
 
 commit;
