@@ -132,6 +132,7 @@ export default function AttendanceBarcodeScanner({
   const activePositionOption = positionOptions?.find(
     (option) => option.terminal.id === terminal.id,
   );
+  const isActivePositionDisabled = Boolean(activePositionOption?.disabled);
   const productionJobOrder: AttendanceRole[] = [
     "production_staff",
     "machine_operator",
@@ -162,7 +163,7 @@ export default function AttendanceBarcodeScanner({
 
   const submitBarcode = useCallback(
     async (value: string, focusInput = true) => {
-      if (activePositionOption?.disabled && !isCheckOutMode) {
+      if (isActivePositionDisabled && !isCheckOutMode) {
         setFeedback({
           success: false,
           message:
@@ -192,9 +193,14 @@ export default function AttendanceBarcodeScanner({
       scanInProgressRef.current = true;
       setScanning(true);
       try {
+        const effectiveTerminalId =
+          isCheckOutMode && isActivePositionDisabled
+            ? (positionOptions?.find((opt) => !opt.disabled)?.terminal.id ??
+              terminal.id)
+            : terminal.id;
         const result = await recordAttendance(
           scannedBarcode,
-          terminal.id,
+          effectiveTerminalId,
           categorizedAttendance && !isCheckOutMode
             ? attendanceRole || undefined
             : undefined,
@@ -218,7 +224,7 @@ export default function AttendanceBarcodeScanner({
       }
     },
     [
-      activePositionOption?.disabled,
+      isActivePositionDisabled,
       attendanceRole,
       attendanceType,
       categorizedAttendance,
@@ -226,6 +232,7 @@ export default function AttendanceBarcodeScanner({
       isCheckOutMode,
       supportsCheckInOut,
       onSaved,
+      positionOptions,
       recordAttendance,
       terminal.id,
     ],
