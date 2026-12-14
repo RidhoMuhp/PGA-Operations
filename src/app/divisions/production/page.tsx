@@ -7,7 +7,9 @@ import {
   Clock3,
   FilePlus2,
   Filter,
+  History,
   Package,
+  Plus,
   Recycle,
   Scale,
   Sparkles,
@@ -15,26 +17,61 @@ import {
   Users,
   Warehouse,
 } from "lucide-react";
-import ProductionTypeCard from "@/components/operations/ProductionTypeCard";
+import ProductionTypeCard, {
+  type DailyReportBadgeState,
+} from "@/components/operations/ProductionTypeCard";
 import { useOperations } from "@/components/operations/OperationsProvider";
-import { buttonClasses, PageHeader, StatCard } from "@/components/ui";
+import { Badge, buttonClasses, PageHeader, StatCard } from "@/components/ui";
 import {
   getLocalDateString,
   isTapiocaProductionTypeId,
   productionCardTypes,
 } from "@/data/mockOperations";
+import type { OperationsReport } from "@/types/operations";
 
 interface ReportCardConfig {
   slug: string;
   label: string;
   badge: string;
   description: string;
-  accentClass: string;
+  hasForm: boolean;
   iconBgClass: string;
   titleHoverClass: string;
-  ctaClass: string;
   Icon: typeof ClipboardList;
 }
+
+const productionFormCards: ReportCardConfig[] = [
+  {
+    slug: "pemakaian-bahan-baku-produksi",
+    label: "Catatan Pemakaian Bahan Baku",
+    badge: "Form harian",
+    description: "Catat stok awal, Palet 1–20, terpakai, dan sisa untuk mesin M1–M12.",
+    hasForm: true,
+    iconBgClass: "border-blue-100 bg-blue-50 text-blue-700",
+    titleHoverClass: "hover:text-blue-700",
+    Icon: FilePlus2,
+  },
+  {
+    slug: "timbangan-hasil-produksi",
+    label: "Timbangan Hasil Produksi",
+    badge: "Form harian",
+    description: "Catat jumlah zak per palet untuk setiap varian produk produksi.",
+    hasForm: true,
+    iconBgClass: "border-violet-100 bg-violet-50 text-violet-700",
+    titleHoverClass: "hover:text-violet-700",
+    Icon: Scale,
+  },
+  {
+    slug: "laporan-ayakan",
+    label: "Laporan Ayakan",
+    badge: "Form harian",
+    description: "Catat merek, kanji/zak, nama staff bagian ayakan, dan hasil ayakan harian.",
+    hasForm: true,
+    iconBgClass: "border-emerald-100 bg-emerald-50 text-emerald-700",
+    titleHoverClass: "hover:text-emerald-700",
+    Icon: Filter,
+  },
+];
 
 const warehouseReportCards: ReportCardConfig[] = [
   {
@@ -42,10 +79,9 @@ const warehouseReportCards: ReportCardConfig[] = [
     label: "Pemakaian Benang",
     badge: "Gudang",
     description: "Catatan pemakaian benang per mesin.",
-    accentClass: "hover:border-blue-300 hover:bg-blue-50/15",
+    hasForm: true,
     iconBgClass: "border-blue-100 bg-blue-50 text-blue-700",
-    titleHoverClass: "group-hover:text-blue-700",
-    ctaClass: "text-blue-700",
+    titleHoverClass: "hover:text-blue-700",
     Icon: Warehouse,
   },
   {
@@ -53,10 +89,9 @@ const warehouseReportCards: ReportCardConfig[] = [
     label: "Pemakaian Karung",
     badge: "Gudang",
     description: "Riwayat pemakaian karung gudang.",
-    accentClass: "hover:border-indigo-300 hover:bg-indigo-50/15",
+    hasForm: true,
     iconBgClass: "border-indigo-100 bg-indigo-50 text-indigo-700",
-    titleHoverClass: "group-hover:text-indigo-700",
-    ctaClass: "text-indigo-700",
+    titleHoverClass: "hover:text-indigo-700",
     Icon: Package,
   },
   {
@@ -64,10 +99,9 @@ const warehouseReportCards: ReportCardConfig[] = [
     label: "Serah Terima Hasil Produksi",
     badge: "Gudang",
     description: "Laporan serah terima hasil produksi ke gudang.",
-    accentClass: "hover:border-brand-300 hover:bg-brand-50/15",
+    hasForm: true,
     iconBgClass: "border-brand-100 bg-brand-50 text-brand-700",
-    titleHoverClass: "group-hover:text-brand-700",
-    ctaClass: "text-brand-700",
+    titleHoverClass: "hover:text-brand-700",
     Icon: ClipboardList,
   },
   {
@@ -75,10 +109,9 @@ const warehouseReportCards: ReportCardConfig[] = [
     label: "Serah Terima Kanji Perbaikan",
     badge: "Gudang",
     description: "Serah terima kanji perbaikan dari produksi ke gudang barang jadi.",
-    accentClass: "hover:border-cyan-300 hover:bg-cyan-50/15",
+    hasForm: true,
     iconBgClass: "border-cyan-100 bg-cyan-50 text-cyan-700",
-    titleHoverClass: "group-hover:text-cyan-700",
-    ctaClass: "text-cyan-700",
+    titleHoverClass: "hover:text-cyan-700",
     Icon: Package,
   },
 ];
@@ -89,10 +122,9 @@ const operationalAndCleaningReportCards: ReportCardConfig[] = [
     label: "Plastik / Kardus Bekas",
     badge: "Operasional",
     description: "Laporan material bekas operasional (karung, kardus, plastik).",
-    accentClass: "hover:border-amber-300 hover:bg-amber-50/15",
+    hasForm: true,
     iconBgClass: "border-amber-100 bg-amber-50 text-amber-700",
-    titleHoverClass: "group-hover:text-amber-700",
-    ctaClass: "text-amber-700",
+    titleHoverClass: "hover:text-amber-700",
     Icon: Recycle,
   },
   {
@@ -100,13 +132,24 @@ const operationalAndCleaningReportCards: ReportCardConfig[] = [
     label: "Laporan Petugas Kebersihan",
     badge: "Kebersihan",
     description: "Riwayat laporan petugas kebersihan.",
-    accentClass: "hover:border-violet-300 hover:bg-violet-50/15",
+    hasForm: false,
     iconBgClass: "border-violet-100 bg-violet-50 text-violet-700",
-    titleHoverClass: "group-hover:text-violet-700",
-    ctaClass: "text-violet-700",
+    titleHoverClass: "hover:text-violet-700",
     Icon: Sparkles,
   },
 ];
+
+function resolveDailyBadgeState(
+  matchingTodayReports: OperationsReport[],
+  ready: boolean,
+): DailyReportBadgeState {
+  if (!ready) return "loading";
+  if (matchingTodayReports.length === 0) return "none";
+  if (matchingTodayReports.some((r) => r.status !== "draft")) {
+    return "submitted";
+  }
+  return "draft";
+}
 
 export default function ProductionWorkspacePage() {
   const { data, ready } = useOperations();
@@ -125,46 +168,91 @@ export default function ProductionWorkspacePage() {
   const countBySlug = (slug: string) =>
     data.reports.filter((report) => report.reportTypeSlug === slug).length;
 
+  const getSlugTodayStatus = (slug: string): DailyReportBadgeState =>
+    resolveDailyBadgeState(
+      data.reports.filter(
+        (report) =>
+          report.reportTypeSlug === slug && report.reportDate === today,
+      ),
+      ready,
+    );
+
   const renderReportCard = (item: ReportCardConfig) => {
     const Icon = item.Icon;
     const count = countBySlug(item.slug);
+    const todayStatus = getSlugTodayStatus(item.slug);
+
     return (
-      <Link
+      <div
         key={item.slug}
-        href={`/reports/${item.slug}`}
-        className={`group flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-colors ${item.accentClass}`}
+        className="flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-colors hover:border-brand-300"
       >
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start justify-between gap-2">
           <span
-            className={`grid h-10 w-10 place-items-center rounded-lg border ${item.iconBgClass}`}
+            className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg border ${item.iconBgClass}`}
           >
             <Icon size={19} />
           </span>
-          <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-            {item.badge}
-          </span>
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            {todayStatus === "submitted" && (
+              <Badge tone="success" dot>
+                Sudah diisi
+              </Badge>
+            )}
+            {todayStatus === "draft" && (
+              <Badge tone="warning" dot>
+                Draft hari ini
+              </Badge>
+            )}
+            {todayStatus === "none" && (
+              <Badge tone="neutral">Belum diisi</Badge>
+            )}
+          </div>
         </div>
-        <h3
-          className={`mt-4 text-[15px] font-semibold text-slate-900 ${item.titleHoverClass}`}
+
+        <Link
+          href={`/reports/${item.slug}`}
+          className={`mt-4 block text-[15px] font-semibold text-slate-900 transition-colors ${item.titleHoverClass}`}
         >
           {item.label}
-        </h3>
+        </Link>
         <p className="mt-1 flex-1 text-sm leading-5 text-slate-500">
           {item.description}
         </p>
-        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs">
+
+        <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3.5 text-xs">
           <span className="tabular text-slate-500">
             {ready ? count : "—"} laporan
           </span>
-          <span className={`inline-flex items-center gap-1 font-semibold ${item.ctaClass}`}>
-            Buka laporan{" "}
-            <ArrowRight
-              size={14}
-              className="transition-transform group-hover:translate-x-0.5"
-            />
-          </span>
+          <div className="flex items-center gap-1.5">
+            {item.hasForm ? (
+              <>
+                <Link
+                  href={`/reports/${item.slug}`}
+                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                >
+                  <History size={13} aria-hidden="true" />
+                  Riwayat
+                </Link>
+                <Link
+                  href={`/reports/${item.slug}?new=1`}
+                  className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-brand-600 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
+                >
+                  <Plus size={13} aria-hidden="true" />
+                  Buat
+                </Link>
+              </>
+            ) : (
+              <Link
+                href={`/reports/${item.slug}`}
+                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-50"
+              >
+                Buka riwayat <ArrowRight size={13} aria-hidden="true" />
+              </Link>
+            )}
+          </div>
         </div>
-      </Link>
+      </div>
     );
   };
 
@@ -173,7 +261,7 @@ export default function ProductionWorkspacePage() {
       <PageHeader
         eyebrow="Workspace Produksi & Laporan"
         title="Produksi"
-        description="Pusat seluruh laporan harian Produksi, Gudang, Operasional, dan Kebersihan."
+        description="Pusat seluruh laporan harian Produksi, Gudang, Operasional, dan Kebersihan. Klik + Buat untuk langsung mengisi form."
         backHref="/dashboard"
         backLabel="Kembali ke dashboard"
         actions={
@@ -220,7 +308,7 @@ export default function ProductionWorkspacePage() {
             Lini & Formulir Produksi
           </h3>
           <p className="text-xs text-slate-500">
-            Varian Tapioka dikelola melalui satu workspace dan satu form laporan gabungan.
+            Status hijau menandakan laporan hari ini sudah diisi. Klik tombol Buat untuk langsung masuk form.
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -231,10 +319,17 @@ export default function ProductionWorkspacePage() {
                 ? isTapiocaProductionTypeId(productionTypeId)
                 : productionTypeId === type.id;
 
+            const todayLineReports = data.reports.filter(
+              (report) =>
+                report.reportDate === today &&
+                matchesProductionType(report.productionTypeId),
+            );
+
             return (
               <ProductionTypeCard
                 key={type.id}
                 type={type}
+                todayStatus={resolveDailyBadgeState(todayLineReports, ready)}
                 attendanceCount={
                   ready
                     ? new Set(
@@ -257,101 +352,7 @@ export default function ProductionWorkspacePage() {
             );
           })}
 
-          <Link
-            href="/reports/pemakaian-bahan-baku-produksi"
-            className="group flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-colors hover:border-blue-300 hover:bg-blue-50/15"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <span className="grid h-10 w-10 place-items-center rounded-lg border border-blue-100 bg-blue-50 text-blue-700">
-                <FilePlus2 size={19} />
-              </span>
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-                Form harian
-              </span>
-            </div>
-            <h3 className="mt-4 text-[15px] font-semibold text-slate-900 group-hover:text-blue-700">
-              Catatan Pemakaian Bahan Baku
-            </h3>
-            <p className="mt-1 flex-1 text-sm leading-5 text-slate-500">
-              Catat stok awal, Palet 1–20, terpakai, dan sisa untuk mesin M1–M12.
-            </p>
-            <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs">
-              <span className="tabular text-slate-500">
-                {ready ? countBySlug("pemakaian-bahan-baku-produksi") : "—"} laporan
-              </span>
-              <span className="inline-flex items-center gap-1 font-semibold text-blue-700">
-                Buka form{" "}
-                <ArrowRight
-                  size={14}
-                  className="transition-transform group-hover:translate-x-0.5"
-                />
-              </span>
-            </div>
-          </Link>
-
-          <Link
-            href="/reports/timbangan-hasil-produksi"
-            className="group flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-colors hover:border-violet-300 hover:bg-violet-50/15"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <span className="grid h-10 w-10 place-items-center rounded-lg border border-violet-100 bg-violet-50 text-violet-700">
-                <Scale size={19} />
-              </span>
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-                Form harian
-              </span>
-            </div>
-            <h3 className="mt-4 text-[15px] font-semibold text-slate-900 group-hover:text-violet-700">
-              Timbangan Hasil Produksi
-            </h3>
-            <p className="mt-1 flex-1 text-sm leading-5 text-slate-500">
-              Catat jumlah zak per palet untuk setiap varian produk produksi.
-            </p>
-            <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs">
-              <span className="tabular text-slate-500">
-                {ready ? countBySlug("timbangan-hasil-produksi") : "—"} laporan
-              </span>
-              <span className="inline-flex items-center gap-1 font-semibold text-violet-700">
-                Buka form{" "}
-                <ArrowRight
-                  size={14}
-                  className="transition-transform group-hover:translate-x-0.5"
-                />
-              </span>
-            </div>
-          </Link>
-
-          <Link
-            href="/reports/laporan-ayakan"
-            className="group flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition-colors hover:border-emerald-300 hover:bg-emerald-50/15"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <span className="grid h-10 w-10 place-items-center rounded-lg border border-emerald-100 bg-emerald-50 text-emerald-700">
-                <Filter size={19} />
-              </span>
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-                Form harian
-              </span>
-            </div>
-            <h3 className="mt-4 text-[15px] font-semibold text-slate-900 group-hover:text-emerald-700">
-              Laporan Ayakan
-            </h3>
-            <p className="mt-1 flex-1 text-sm leading-5 text-slate-500">
-              Catat merek, kanji/zak, nama staff bagian ayakan, dan hasil ayakan harian.
-            </p>
-            <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs">
-              <span className="tabular text-slate-500">
-                {ready ? countBySlug("laporan-ayakan") : "—"} laporan
-              </span>
-              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                Buka form{" "}
-                <ArrowRight
-                  size={14}
-                  className="transition-transform group-hover:translate-x-0.5"
-                />
-              </span>
-            </div>
-          </Link>
+          {productionFormCards.map(renderReportCard)}
         </div>
       </section>
 

@@ -1,11 +1,15 @@
 "use client";
 
-import { useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import { useRef, useState, type KeyboardEvent } from "react";
+import { Plus, ShieldCheck } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
 import { getReporterNameForRole } from "@/lib/authRoles";
+import {
+  confirmDiscardUnsavedChanges,
+  useUnsavedChangesWarning,
+} from "@/lib/useUnsavedChangesWarning";
 import type { OperationsReport } from "@/types/operations";
 import {
   productionMaterialTypes,
@@ -151,8 +155,16 @@ export default function ProductionMaterialUsageForm({
   const [materials, setMaterials] = useState(() =>
     createFormValues(initialDate, data.reports, initialReport),
   );
+  const [activeMaterialIndex, setActiveMaterialIndex] = useState(0);
+  const [extraPalletsByMaterial, setExtraPalletsByMaterial] = useState<
+    Record<number, number>
+  >({});
+  const cellRefs = useRef(new Map<string, HTMLInputElement>());
+  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  useUnsavedChangesWarning(dirty && !saving);
 
   const dailyReport =
     initialReport?.reportDate === reportDate
@@ -173,6 +185,7 @@ export default function ProductionMaterialUsageForm({
     field: "openingStock" | "used",
     value: string,
   ) => {
+    setDirty(true);
     setMaterials((current) =>
       current.map((material, currentMaterialIndex) =>
         currentMaterialIndex !== materialIndex
@@ -195,6 +208,7 @@ export default function ProductionMaterialUsageForm({
     palletIndex: number,
     value: string,
   ) => {
+    setDirty(true);
     setMaterials((current) =>
       current.map((material, currentMaterialIndex) =>
         currentMaterialIndex !== materialIndex
@@ -220,6 +234,8 @@ export default function ProductionMaterialUsageForm({
   const changeReportDate = (nextDate: string) => {
     setReportDate(nextDate);
     setMaterials(createFormValues(nextDate, data.reports, initialReport));
+    setExtraPalletsByMaterial({});
+    setDirty(false);
     setError("");
   };
 
@@ -309,6 +325,7 @@ export default function ProductionMaterialUsageForm({
         },
         existingReport,
       );
+      setDirty(false);
     } catch (saveError) {
       setError(
         saveError instanceof Error
@@ -320,9 +337,37 @@ export default function ProductionMaterialUsageForm({
     }
   };
 
+  const activeMaterial = materials[activeMaterialIndex] ?? materials[0];
+
+  const getVisiblePalletCount = (
+    material: MaterialFormValues,
+    materialIdx: number,
+  ) => {
+    let highestUsedIndex = -1;
+    for (const machine of material.machines) {
+      for (let idx = machine.palletQuantities.length - 1; idx >= 0; idx -= 1) {
+        if ((Number(machine.palletQuantities[idx]) || 0) > 0) {
+          if (idx > highestUsedIndex) highestUsedIndex = idx;
+          break;
+        }
+      }
+    }
+    const baseCount = Math.min(
+      palletNumbers.length,
+      Math.max(5, highestUsedIndex + 2),
+    );
+    const manualCount = extraPalletsByMaterial[materialIdx] ?? baseCount;
+    return Math.min(palletNumbers.length, Math.max(baseCount, manualCount));
+  };
+
+  const visiblePalletCount = getVisiblePalletCount(
+    activeMaterial,
+    activeMaterialIndex,
+  );
+
   const tableRows: UsageTableRow[] = [
     { key: "openingStock", label: "Stok awal", kind: "openingStock" },
-    ...palletNumbers.map((palletNumber, palletIndex) => ({
+    ...palletNumbers.slice(0, visiblePalletCount).map((palletNumber, palletIndex) => ({
       key: `pallet-${palletNumber}` as const,
       label: `Palet ${palletNumber}`,
       kind: "pallet" as const,
@@ -331,6 +376,46 @@ export default function ProductionMaterialUsageForm({
     { key: "used", label: "Terpakai", kind: "used" },
     { key: "remaining", label: "Sisa", kind: "remaining" },
   ];
+
+  const editableRowKeys: string[] = tableRows
+    .filter((row) => row.kind !== "remaining")
+    .map((row) => row.key);
+
+  const handleCellKeyDown = (
+    event: KeyboardEvent<HTMLInputElement>,
+    rowKey: string,
+    machineIndex: number,
+  ) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    const currentPos = editableRowKeys.indexOf(rowKey);
+    if (currentPos === -1) return;
+    const nextKey = editableRowKeys[currentPos + 1];
+    if (!nextKey) return;
+    const nextInput = cellRefs.current.get(
+      `${activeMaterialIndex}:${nextKey}:${machineIndex}`,
+    );
+    nextInput?.focus();
+    nextInput?.select();
+  };
+
+  const getMaterialActivitySummary = (material: MaterialFormValues) => {
+    let totalUsed = 0;
+    let totalAdded = 0;
+    let hasNonZero = false;
+    for (const machine of material.machines) {
+      const opening = Number(machine.openingStock) || 0;
+      const used = Number(machine.used) || 0;
+      const added = machine.palletQuantities.reduce(
+        (sum, q) => sum + (Number(q) || 0),
+        0,
+      );
+      totalUsed += used;
+      totalAdded += added;
+      if (opening > 0 || used > 0 || added > 0) hasNonZero = true;
+    }
+    return { totalUsed, totalAdded, hasNonZero };
+  };
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
@@ -398,125 +483,215 @@ export default function ProductionMaterialUsageForm({
         </CardContent>
       </Card>
 
-      {materials.map((material, materialIndex) => (
-        <Card key={material.materialType}>
-          <CardHeader
-            title={material.materialType}
-            description="Quantity dalam zak · Sisa = stok awal + jumlah Palet 1–20 − terpakai."
-          />
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1280px] border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="sticky left-0 z-10 min-w-36 bg-slate-50 px-4 py-3 text-left">
-                    Keterangan
-                  </th>
-                  {machineNumbers.map((machineNumber) => (
-                    <th
-                      key={machineNumber}
-                      className="min-w-24 px-2.5 py-3 text-center"
-                    >
-                      M{machineNumber}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {tableRows.map((row) => (
-                  <tr
-                    key={row.key}
-                    className={
-                      row.kind === "remaining" ? "bg-emerald-50/70" : undefined
-                    }
-                  >
-                    <th
-                      className={`sticky left-0 z-10 px-4 py-2 text-left ${
-                        row.kind === "remaining"
-                          ? "bg-emerald-50 font-semibold text-emerald-900"
-                          : row.kind === "openingStock" || row.kind === "used"
-                            ? "bg-white font-semibold text-slate-800"
-                            : "bg-white font-normal text-slate-600"
-                      }`}
-                    >
-                      {row.label}
-                    </th>
-                    {material.machines.map((machine, machineIndex) => {
-                      const openingStock = Number(machine.openingStock) || 0;
-                      const used = Number(machine.used) || 0;
-                      const added = machine.palletQuantities.reduce(
-                        (total, quantity) => total + (Number(quantity) || 0),
-                        0,
-                      );
-                      const remaining = openingStock + added - used;
+      {/* Tab selector per merek bahan baku */}
+      <div
+        className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-xs"
+        role="tablist"
+        aria-label="Pilih merek bahan baku"
+      >
+        {materials.map((material, idx) => {
+          const isSelected = idx === activeMaterialIndex;
+          const summary = getMaterialActivitySummary(material);
+          return (
+            <button
+              key={material.materialType}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => setActiveMaterialIndex(idx)}
+              className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                isSelected
+                  ? "bg-navy-900 text-white shadow-xs"
+                  : "bg-slate-50 text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              <span>{material.materialType}</span>
+              {summary.hasNonZero && (
+                <span
+                  className={`tabular rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                    isSelected
+                      ? "bg-emerald-400/25 text-emerald-200"
+                      : "bg-emerald-100 text-emerald-800"
+                  }`}
+                >
+                  {summary.totalUsed > 0
+                    ? `${summary.totalUsed} terpakai`
+                    : summary.totalAdded > 0
+                      ? `+${summary.totalAdded} zak`
+                      : "Ada stok"}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
 
-                      return (
-                        <td
-                          key={machineIndex}
-                          className="px-2 py-1.5 text-center"
-                        >
-                          {row.kind === "remaining" ? (
-                            <span
-                              className={`tabular font-semibold ${
-                                remaining < 0
-                                  ? "text-red-700"
-                                  : "text-emerald-800"
-                              }`}
-                            >
-                              {remaining.toLocaleString("id-ID")}
-                            </span>
-                          ) : (
-                            <input
-                              type="number"
-                              min="0"
-                              step="1"
-                              value={
-                                row.kind === "openingStock"
-                                  ? machine.openingStock
-                                  : row.kind === "used"
-                                    ? machine.used
-                                    : machine.palletQuantities[row.palletIndex]
-                              }
-                              onChange={(event) => {
-                                if (
-                                  row.kind === "openingStock" ||
-                                  row.kind === "used"
-                                ) {
-                                  updateQuantity(
-                                    materialIndex,
-                                    machineIndex,
-                                    row.kind,
-                                    event.target.value,
-                                  );
-                                } else {
-                                  updatePalletQuantity(
-                                    materialIndex,
-                                    machineIndex,
-                                    row.palletIndex,
-                                    event.target.value,
-                                  );
-                                }
-                              }}
-                              disabled={!canEditDailyReport}
-                              aria-label={`${material.materialType} ${row.label} M${machineIndex + 1}`}
-                              className={`${controlCompactClass} tabular min-h-9 text-right`}
-                            />
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
+      <Card key={activeMaterial.materialType}>
+        <CardHeader
+          title={activeMaterial.materialType}
+          description={`Quantity dalam zak · Menampilkan Palet 1–${visiblePalletCount} dari 20 · Tekan Enter untuk pindah ke baris bawah.`}
+          action={
+            visiblePalletCount < palletNumbers.length ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={!canEditDailyReport}
+                  onClick={() =>
+                    setExtraPalletsByMaterial((current) => ({
+                      ...current,
+                      [activeMaterialIndex]: Math.min(
+                        palletNumbers.length,
+                        visiblePalletCount + 1,
+                      ),
+                    }))
+                  }
+                >
+                  <Plus size={14} /> Tambah Palet ({visiblePalletCount + 1})
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={!canEditDailyReport}
+                  onClick={() =>
+                    setExtraPalletsByMaterial((current) => ({
+                      ...current,
+                      [activeMaterialIndex]: palletNumbers.length,
+                    }))
+                  }
+                >
+                  Tampilkan 20 Palet
+                </Button>
+              </div>
+            ) : undefined
+          }
+        />
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1280px] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="sticky left-0 z-10 min-w-36 bg-slate-50 px-4 py-3 text-left">
+                  Keterangan
+                </th>
+                {machineNumbers.map((machineNumber) => (
+                  <th
+                    key={machineNumber}
+                    className="min-w-24 px-2.5 py-3 text-center"
+                  >
+                    M{machineNumber}
+                  </th>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {tableRows.map((row) => (
+                <tr
+                  key={row.key}
+                  className={
+                    row.kind === "remaining" ? "bg-emerald-50/70" : undefined
+                  }
+                >
+                  <th
+                    className={`sticky left-0 z-10 px-4 py-2 text-left ${
+                      row.kind === "remaining"
+                        ? "bg-emerald-50 font-semibold text-emerald-900"
+                        : row.kind === "openingStock" || row.kind === "used"
+                          ? "bg-white font-semibold text-slate-800"
+                          : "bg-white font-normal text-slate-600"
+                    }`}
+                  >
+                    {row.label}
+                  </th>
+                  {activeMaterial.machines.map((machine, machineIndex) => {
+                    const openingStock = Number(machine.openingStock) || 0;
+                    const used = Number(machine.used) || 0;
+                    const added = machine.palletQuantities.reduce(
+                      (total, quantity) => total + (Number(quantity) || 0),
+                      0,
+                    );
+                    const remaining = openingStock + added - used;
+
+                    return (
+                      <td
+                        key={machineIndex}
+                        className="px-2 py-1.5 text-center"
+                      >
+                        {row.kind === "remaining" ? (
+                          <span
+                            className={`tabular font-semibold ${
+                              remaining < 0
+                                ? "text-red-700"
+                                : "text-emerald-800"
+                            }`}
+                          >
+                            {remaining.toLocaleString("id-ID")}
+                          </span>
+                        ) : (
+                          <input
+                            ref={(el) => {
+                              const cellKey = `${activeMaterialIndex}:${row.key}:${machineIndex}`;
+                              if (el) cellRefs.current.set(cellKey, el);
+                              else cellRefs.current.delete(cellKey);
+                            }}
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={
+                              row.kind === "openingStock"
+                                ? machine.openingStock
+                                : row.kind === "used"
+                                  ? machine.used
+                                  : machine.palletQuantities[row.palletIndex]
+                            }
+                            onFocus={(event) => event.currentTarget.select()}
+                            onKeyDown={(event) =>
+                              handleCellKeyDown(event, row.key, machineIndex)
+                            }
+                            onChange={(event) => {
+                              if (
+                                row.kind === "openingStock" ||
+                                row.kind === "used"
+                              ) {
+                                updateQuantity(
+                                  activeMaterialIndex,
+                                  machineIndex,
+                                  row.kind,
+                                  event.target.value,
+                                );
+                              } else {
+                                updatePalletQuantity(
+                                  activeMaterialIndex,
+                                  machineIndex,
+                                  row.palletIndex,
+                                  event.target.value,
+                                );
+                              }
+                            }}
+                            disabled={!canEditDailyReport}
+                            aria-label={`${activeMaterial.materialType} ${row.label} M${machineIndex + 1}`}
+                            className={`${controlCompactClass} tabular min-h-9 text-right`}
+                          />
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
 
       <div className="sticky bottom-3 z-10 flex flex-wrap justify-end gap-2 rounded-xl border border-slate-200 bg-white/95 px-5 py-3.5 shadow-md backdrop-blur-xs">
         <Button
           variant="secondary"
           size="md"
-          onClick={onCancel}
+          onClick={() => {
+            if (!confirmDiscardUnsavedChanges(dirty)) return;
+            onCancel();
+          }}
           disabled={saving}
         >
           Kembali

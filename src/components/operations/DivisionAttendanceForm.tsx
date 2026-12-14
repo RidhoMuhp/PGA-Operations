@@ -1,22 +1,25 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { CheckCheck, CheckCircle2 } from "lucide-react";
 import {
   attendanceStatusOptions,
+  type AttendanceRecord,
   type AttendanceStatus,
   type StaffAttendanceDivision,
 } from "@/types/operations";
 import { getLocalDateString } from "@/data/mockOperations";
 import { getStaffAttendanceDivision } from "@/lib/attendance";
 import { useOperations } from "@/components/operations/OperationsProvider";
-import type { AttendanceRecord } from "@/types/operations";
 import {
   Alert,
+  Badge,
   Button,
   Card,
   CardContent,
   CardHeader,
   controlBaseClass,
+  controlCompactClass,
   FieldLabel,
 } from "@/components/ui";
 
@@ -25,7 +28,17 @@ const divisionLabels: Record<StaffAttendanceDivision, string> = {
   cleaning: "Petugas Kebersihan",
 };
 
-/** Form manual harian yang hanya menampilkan pegawai sesuai divisi absensinya. */
+const statusButtonStyles: Record<AttendanceStatus, string> = {
+  present:
+    "border-emerald-200 bg-emerald-50 text-emerald-800 hover:border-emerald-400 hover:bg-emerald-100",
+  permission:
+    "border-blue-200 bg-blue-50 text-blue-800 hover:border-blue-400 hover:bg-blue-100",
+  sick: "border-amber-200 bg-amber-50 text-amber-800 hover:border-amber-400 hover:bg-amber-100",
+  absent:
+    "border-red-200 bg-red-50 text-red-800 hover:border-red-400 hover:bg-red-100",
+};
+
+/** Form absensi cepat 1-klik untuk seluruh pegawai divisi yang belum tercatat pada tanggal terpilih. */
 export default function DivisionAttendanceForm({
   divisionId,
   onSaved,
@@ -34,12 +47,12 @@ export default function DivisionAttendanceForm({
   onSaved?: (record: AttendanceRecord) => void;
 }) {
   const { data, ready, createManualAttendance } = useOperations();
-  const [employeeId, setEmployeeId] = useState("");
   const [workDate, setWorkDate] = useState(getLocalDateString);
-  const [attendanceStatus, setAttendanceStatus] =
-    useState<AttendanceStatus>("present");
-  const [notes, setNotes] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [notesByEmployee, setNotesByEmployee] = useState<Record<string, string>>(
+    {},
+  );
+  const [savingEmployeeId, setSavingEmployeeId] = useState<string>("");
+  const [bulkSaving, setBulkSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -47,40 +60,63 @@ export default function DivisionAttendanceForm({
     () =>
       data.employees
         .filter(
-          (employee) => getStaffAttendanceDivision(employee.role) === divisionId,
+          (employee) =>
+            !employee.isTestRecord &&
+            getStaffAttendanceDivision(employee.role) === divisionId,
         )
-        .sort((a, b) => a.name.localeCompare(b.name)),
+        .sort((a, b) => a.name.localeCompare(b.name, "id-ID")),
     [data.employees, divisionId],
   );
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!employeeId || !workDate) {
-      setError("Pegawai dan tanggal kerja wajib dipilih.");
-      return;
-    }
+  const recordedEmployeeIds = useMemo(
+    () =>
+      new Set(
+        data.attendance
+          .filter(
+            (record) =>
+              record.divisionId === divisionId && record.workDate === workDate,
+          )
+          .map((record) => record.employeeId),
+      ),
+    [data.attendance, divisionId, workDate],
+  );
 
-    setSaving(true);
+  const unrecordedEmployees = useMemo(
+    () =>
+      eligibleEmployees.filter(
+        (employee) => !recordedEmployeeIds.has(employee.id),
+      ),
+    [eligibleEmployees, recordedEmployeeIds],
+  );
+
+  const recordSingle = async (
+    employeeId: string,
+    employeeName: string,
+    attendanceStatus: AttendanceStatus,
+  ) => {
+    if (!workDate || savingEmployeeId || bulkSaving) return;
+    setSavingEmployeeId(employeeId);
     setError("");
     setSuccess("");
     try {
+      const noteText = (notesByEmployee[employeeId] ?? "").trim();
       const record = await createManualAttendance({
         employeeId,
         divisionId,
         workDate,
         attendanceStatus,
-        ...(notes.trim() ? { notes: notes.trim() } : {}),
+        ...(noteText ? { notes: noteText } : {}),
       });
-      const employee = eligibleEmployees.find(
-        (item) => item.id === record.employeeId,
-      );
-      setSuccess(
-        `Absensi ${employee?.name ?? "pegawai"} berhasil dicatat untuk ${workDate}.`,
-      );
+      setNotesByEmployee((current) => {
+        const next = { ...current };
+        delete next[employeeId];
+        return next;
+      });
+      const label =
+        attendanceStatusOptions.find((o) => o.value === attendanceStatus)
+          ?.label ?? attendanceStatus;
+      setSuccess(`${employeeName} tercatat ${label} untuk ${workDate}.`);
       onSaved?.(record);
-      setEmployeeId("");
-      setAttendanceStatus("present");
-      setNotes("");
     } catch (submitError) {
       setError(
         submitError instanceof Error
@@ -88,95 +124,177 @@ export default function DivisionAttendanceForm({
           : "Absensi gagal disimpan. Silakan coba kembali.",
       );
     } finally {
-      setSaving(false);
+      setSavingEmployeeId("");
     }
   };
+
+  const markAllPresent = async () => {
+    if (!workDate || bulkSaving || savingEmployeeId || !unrecordedEmployees.length) {
+      return;
+    }
+    setBulkSaving(true);
+    setError("");
+    setSuccess("");
+    let savedCount = 0;
+    let lastRecord: AttendanceRecord | null = null;
+    try {
+      for (const employee of unrecordedEmployees) {
+        const noteText = (notesByEmployee[employee.id] ?? "").trim();
+        lastRecord = await createManualAttendance({
+          employeeId: employee.id,
+          divisionId,
+          workDate,
+          attendanceStatus: "present",
+          ...(noteText ? { notes: noteText } : {}),
+        });
+        savedCount += 1;
+      }
+      setNotesByEmployee({});
+      setSuccess(
+        `${savedCount} pegawai ${divisionLabels[divisionId]} berhasil dicatat Hadir untuk ${workDate}.`,
+      );
+      if (lastRecord) onSaved?.(lastRecord);
+    } catch (submitError) {
+      setError(
+        submitError instanceof Error
+          ? `${savedCount} pegawai tersimpan, lalu gagal: ${submitError.message}`
+          : "Sebagian absensi gagal disimpan. Silakan coba kembali.",
+      );
+    } finally {
+      setBulkSaving(false);
+    }
+  };
+
+  const recordedCount = eligibleEmployees.length - unrecordedEmployees.length;
 
   return (
     <Card>
       <CardHeader
-        title={`Form Absen ${divisionLabels[divisionId]}`}
-        description="Catat hadir, izin, sakit, atau alpa. Setiap pegawai hanya dapat dicatat satu kali per tanggal."
+        title={`Absensi Cepat ${divisionLabels[divisionId]}`}
+        description="Klik status langsung pada setiap pegawai yang belum absen, atau gunakan Tandai Semua Hadir."
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            {ready && (
+              <Badge
+                tone={unrecordedEmployees.length === 0 ? "success" : "warning"}
+                dot
+              >
+                {recordedCount} / {eligibleEmployees.length} tercatat
+              </Badge>
+            )}
+            {unrecordedEmployees.length > 0 && (
+              <Button
+                type="button"
+                variant="success"
+                size="sm"
+                disabled={!ready || bulkSaving || Boolean(savingEmployeeId)}
+                onClick={() => void markAllPresent()}
+              >
+                <CheckCheck size={15} />
+                {bulkSaving
+                  ? "Menyimpan semua..."
+                  : `Tandai Semua Hadir (${unrecordedEmployees.length})`}
+              </Button>
+            )}
+          </div>
+        }
       />
-      <CardContent className="space-y-4">
-        {error && <Alert tone="danger">{error}</Alert>}
-        {success && <Alert tone="success">{success}</Alert>}
-        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-3">
-          <FieldLabel label="Pegawai" required>
-            <select
-              required
-              value={employeeId}
-              onChange={(event) => setEmployeeId(event.target.value)}
-              disabled={!ready || saving || !eligibleEmployees.length}
-              className={`${controlBaseClass} min-h-10`}
-            >
-              <option value="">
-                {eligibleEmployees.length
-                  ? "Pilih pegawai"
-                  : "Tidak ada pegawai untuk divisi ini"}
-              </option>
-              {eligibleEmployees.map((employee) => (
-                <option key={employee.id} value={employee.id}>
-                  {employee.name} · {employee.id}
-                </option>
-              ))}
-            </select>
-          </FieldLabel>
 
+      <CardContent className="space-y-4">
+        <div className="max-w-xs">
           <FieldLabel label="Tanggal kerja" required>
             <input
               type="date"
               required
               value={workDate}
-              onChange={(event) => setWorkDate(event.target.value)}
-              disabled={saving}
-              className={`${controlBaseClass} min-h-10`}
-            />
-          </FieldLabel>
-
-          <FieldLabel label="Status kehadiran" required>
-            <select
-              value={attendanceStatus}
               onChange={(event) => {
-                const selectedStatus = attendanceStatusOptions.find(
-                  (option) => option.value === event.target.value,
-                );
-                if (selectedStatus) setAttendanceStatus(selectedStatus.value);
+                setWorkDate(event.target.value);
+                setError("");
+                setSuccess("");
               }}
-              disabled={saving}
+              disabled={bulkSaving || Boolean(savingEmployeeId)}
               className={`${controlBaseClass} min-h-10`}
-            >
-              {attendanceStatusOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </FieldLabel>
-
-          <FieldLabel label="Keterangan" className="sm:col-span-3">
-            <textarea
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-              maxLength={1000}
-              rows={2}
-              disabled={saving}
-              placeholder="Opsional"
-              className={controlBaseClass}
             />
           </FieldLabel>
+        </div>
 
-          <div className="flex justify-end sm:col-span-3">
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              disabled={!ready || saving || !eligibleEmployees.length}
-            >
-              {saving ? "Menyimpan..." : "Simpan Absensi"}
-            </Button>
+        {error && <Alert tone="danger">{error}</Alert>}
+        {success && <Alert tone="success">{success}</Alert>}
+
+        {!ready ? (
+          <p className="text-sm text-slate-500">Memuat daftar pegawai...</p>
+        ) : eligibleEmployees.length === 0 ? (
+          <Alert tone="info">
+            Belum ada pegawai terdaftar untuk divisi {divisionLabels[divisionId]}.
+          </Alert>
+        ) : unrecordedEmployees.length === 0 ? (
+          <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-sm text-emerald-900">
+            <CheckCircle2 size={18} className="shrink-0 text-emerald-700" />
+            <span>
+              Seluruh <strong>{eligibleEmployees.length}</strong> pegawai{" "}
+              {divisionLabels[divisionId]} sudah tercatat absensinya pada{" "}
+              <span className="tabular font-semibold">{workDate}</span>.
+            </span>
           </div>
-        </form>
+        ) : (
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+            {unrecordedEmployees.map((employee) => {
+              const rowBusy = bulkSaving || savingEmployeeId === employee.id;
+              return (
+                <div
+                  key={employee.id}
+                  className="flex flex-col gap-2.5 px-4 py-3 lg:flex-row lg:items-center lg:justify-between"
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium text-slate-900">
+                      {employee.name}
+                    </p>
+                    <p className="font-mono text-[11px] text-slate-500">
+                      {employee.id} · {employee.role}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <input
+                      type="text"
+                      maxLength={250}
+                      value={notesByEmployee[employee.id] ?? ""}
+                      onChange={(event) =>
+                        setNotesByEmployee((current) => ({
+                          ...current,
+                          [employee.id]: event.target.value,
+                        }))
+                      }
+                      disabled={rowBusy}
+                      placeholder="Keterangan (opsional)"
+                      aria-label={`Keterangan absensi ${employee.name}`}
+                      className={`${controlCompactClass} min-h-9 sm:w-52`}
+                    />
+                    <div className="flex flex-wrap gap-1.5">
+                      {attendanceStatusOptions.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          disabled={rowBusy || Boolean(savingEmployeeId)}
+                          onClick={() =>
+                            void recordSingle(
+                              employee.id,
+                              employee.name,
+                              option.value,
+                            )
+                          }
+                          className={`inline-flex min-h-9 cursor-pointer items-center rounded-lg border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${statusButtonStyles[option.value]}`}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </CardContent>
     </Card>
   );

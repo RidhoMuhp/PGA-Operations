@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
+import { useUnsavedChangesWarning } from "@/lib/useUnsavedChangesWarning";
 import type { OperationsReport } from "@/types/operations";
 import type {
   KanjiReworkHandover,
@@ -63,10 +64,43 @@ export default function KanjiReworkHandoverForm({
   const [notes, setNotes] = useState(
     () => initialReport?.kanjiReworkHandover?.notes ?? "",
   );
+  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const nameRefs = useRef(new Map<number, HTMLInputElement>());
+  const qtyRefs = useRef(new Map<number, HTMLInputElement>());
+
+  useUnsavedChangesWarning(dirty && !saving);
+
+  const handleRowEnter = (
+    event: KeyboardEvent<HTMLInputElement>,
+    rowIndex: number,
+    col: "name" | "qty" | "unit" | "notes",
+  ) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (col === "name") {
+      qtyRefs.current.get(rowIndex)?.focus();
+      qtyRefs.current.get(rowIndex)?.select();
+      return;
+    }
+    const nextRow = rowIndex + 1;
+    if (nextRow < items.length) {
+      nameRefs.current.get(nextRow)?.focus();
+    } else if (items.length < 50) {
+      setDirty(true);
+      setItems((current) => [
+        ...current,
+        { itemName: "", quantity: "", quantityUnit: "kg", notes: "" },
+      ]);
+      window.setTimeout(() => {
+        nameRefs.current.get(nextRow)?.focus();
+      }, 0);
+    }
+  };
 
   const updateItem = (index: number, patch: Partial<ItemValues>) => {
+    setDirty(true);
     setItems((current) =>
       current.map((item, itemIndex) =>
         itemIndex === index ? { ...item, ...patch } : item,
@@ -129,6 +163,7 @@ export default function KanjiReworkHandoverForm({
           notes: notes.trim(),
         },
       });
+      setDirty(false);
     } catch (saveError) {
       setError(
         saveError instanceof Error
@@ -237,10 +272,15 @@ export default function KanjiReworkHandoverForm({
                   </td>
                   <td className="px-2 py-2">
                     <input
+                      ref={(el) => {
+                        if (el) nameRefs.current.set(index, el);
+                        else nameRefs.current.delete(index);
+                      }}
                       required
                       maxLength={100}
                       disabled={saving}
                       value={item.itemName}
+                      onKeyDown={(event) => handleRowEnter(event, index, "name")}
                       onChange={(event) =>
                         updateItem(index, { itemName: event.target.value })
                       }
@@ -251,12 +291,18 @@ export default function KanjiReworkHandoverForm({
                   </td>
                   <td className="px-2 py-2">
                     <input
+                      ref={(el) => {
+                        if (el) qtyRefs.current.set(index, el);
+                        else qtyRefs.current.delete(index);
+                      }}
                       required
                       type="number"
                       min="0.01"
                       step="0.01"
                       disabled={saving}
                       value={item.quantity}
+                      onFocus={(event) => event.currentTarget.select()}
+                      onKeyDown={(event) => handleRowEnter(event, index, "qty")}
                       onChange={(event) =>
                         updateItem(index, { quantity: event.target.value })
                       }
@@ -270,6 +316,7 @@ export default function KanjiReworkHandoverForm({
                       maxLength={30}
                       disabled={saving}
                       value={item.quantityUnit}
+                      onKeyDown={(event) => handleRowEnter(event, index, "unit")}
                       onChange={(event) =>
                         updateItem(index, { quantityUnit: event.target.value })
                       }
@@ -283,6 +330,7 @@ export default function KanjiReworkHandoverForm({
                       maxLength={2000}
                       disabled={saving}
                       value={item.notes}
+                      onKeyDown={(event) => handleRowEnter(event, index, "notes")}
                       onChange={(event) =>
                         updateItem(index, { notes: event.target.value })
                       }

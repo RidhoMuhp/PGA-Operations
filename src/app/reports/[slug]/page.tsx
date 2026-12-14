@@ -159,13 +159,28 @@ export default function ReportCategoryPage() {
   useEffect(() => {
     if (!ready || editQueryHandled.current) return;
 
-    const reportId = new URLSearchParams(window.location.search).get("edit");
-    if (!reportId) {
+    const params = new URLSearchParams(window.location.search);
+    const reportId = params.get("edit");
+    const openNew = params.get("new") === "1";
+
+    if (!reportId && !openNew) {
       editQueryHandled.current = true;
       return;
     }
 
     editQueryHandled.current = true;
+
+    if (openNew && editableReportSlugs.includes(slug)) {
+      queueMicrotask(() => {
+        setEditing(null);
+        setFormOpen(true);
+      });
+      router.replace(window.location.pathname);
+      return;
+    }
+
+    if (!reportId) return;
+
     const report = data.reports.find(
       (item) =>
         item.id === reportId &&

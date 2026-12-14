@@ -1,12 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Plus, Trash2, UserCheck, X } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import {
   getLocalDateString,
   SIFTING_TERMINAL_ID,
 } from "@/data/mockOperations";
+import {
+  confirmDiscardUnsavedChanges,
+  useUnsavedChangesWarning,
+} from "@/lib/useUnsavedChangesWarning";
 import type { OperationsReport } from "@/types/operations";
 import {
   siftingOutputBrandOptions,
@@ -118,8 +122,53 @@ export default function SiftingReportForm({
   const [notes, setNotes] = useState(
     () => initialReport?.siftingReport?.notes ?? "",
   );
+  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const brandInputRefs = useRef(new Map<number, HTMLInputElement>());
+  const kanjiInputRefs = useRef(new Map<number, HTMLInputElement>());
+  const outputInputRefs = useRef(new Map<number, HTMLInputElement>());
+
+  useUnsavedChangesWarning(dirty && !saving);
+
+  const handleRowEnter = (
+    event: KeyboardEvent<HTMLInputElement>,
+    rowIndex: number,
+    column: "brand" | "kanji" | "output" | "notes",
+  ) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (column === "brand") {
+      kanjiInputRefs.current.get(rowIndex)?.focus();
+      kanjiInputRefs.current.get(rowIndex)?.select();
+      return;
+    }
+    if (column === "kanji") {
+      outputInputRefs.current.get(rowIndex)?.focus();
+      outputInputRefs.current.get(rowIndex)?.select();
+      return;
+    }
+    const nextRow = rowIndex + 1;
+    if (nextRow < items.length) {
+      brandInputRefs.current.get(nextRow)?.focus();
+    } else if (items.length < 50) {
+      setItems((current) => [
+        ...current,
+        {
+          brand: "",
+          kanjiSacks: "",
+          outputBrandSelect: siftingOutputBrandOptions[0],
+          customOutputBrand: "",
+          siftedOutput: "",
+          outputUnit: "zak",
+          notes: "",
+        },
+      ]);
+      window.setTimeout(() => {
+        brandInputRefs.current.get(nextRow)?.focus();
+      }, 0);
+    }
+  };
 
   const siftingAttendanceStaffNames = useMemo(() => {
     const employeeById = new Map(data.employees.map((emp) => [emp.id, emp]));
@@ -145,6 +194,7 @@ export default function SiftingReportForm({
   const addStaffName = (rawName: string) => {
     const trimmed = rawName.trim();
     if (!trimmed) return;
+    setDirty(true);
     setStaffNames((current) => {
       if (
         current.some(
@@ -181,6 +231,7 @@ export default function SiftingReportForm({
   };
 
   const updateItem = (index: number, patch: Partial<ItemValues>) => {
+    setDirty(true);
     setItems((current) =>
       current.map((item, itemIndex) =>
         itemIndex === index ? { ...item, ...patch } : item,
@@ -271,6 +322,7 @@ export default function SiftingReportForm({
           notes: notes.trim(),
         },
       });
+      setDirty(false);
     } catch (saveError) {
       setError(
         saveError instanceof Error
@@ -441,11 +493,18 @@ export default function SiftingReportForm({
                   </td>
                   <td className="px-2 py-2">
                     <input
+                      ref={(el) => {
+                        if (el) brandInputRefs.current.set(index, el);
+                        else brandInputRefs.current.delete(index);
+                      }}
                       list="sifting-raw-brands"
                       required
                       maxLength={100}
                       disabled={saving}
                       value={item.brand}
+                      onKeyDown={(event) =>
+                        handleRowEnter(event, index, "brand")
+                      }
                       onChange={(event) =>
                         updateItem(index, { brand: event.target.value })
                       }
@@ -456,12 +515,20 @@ export default function SiftingReportForm({
                   </td>
                   <td className="px-2 py-2">
                     <input
+                      ref={(el) => {
+                        if (el) kanjiInputRefs.current.set(index, el);
+                        else kanjiInputRefs.current.delete(index);
+                      }}
                       required
                       type="number"
                       min="0.01"
                       step="0.01"
                       disabled={saving}
                       value={item.kanjiSacks}
+                      onFocus={(event) => event.currentTarget.select()}
+                      onKeyDown={(event) =>
+                        handleRowEnter(event, index, "kanji")
+                      }
                       onChange={(event) =>
                         updateItem(index, { kanjiSacks: event.target.value })
                       }
@@ -515,12 +582,20 @@ export default function SiftingReportForm({
                   </td>
                   <td className="px-2 py-2">
                     <input
+                      ref={(el) => {
+                        if (el) outputInputRefs.current.set(index, el);
+                        else outputInputRefs.current.delete(index);
+                      }}
                       required
                       type="number"
                       min="0"
                       step="0.01"
                       disabled={saving}
                       value={item.siftedOutput}
+                      onFocus={(event) => event.currentTarget.select()}
+                      onKeyDown={(event) =>
+                        handleRowEnter(event, index, "output")
+                      }
                       onChange={(event) =>
                         updateItem(index, {
                           siftedOutput: event.target.value,
@@ -555,6 +630,9 @@ export default function SiftingReportForm({
                       maxLength={500}
                       disabled={saving}
                       value={item.notes}
+                      onKeyDown={(event) =>
+                        handleRowEnter(event, index, "notes")
+                      }
                       onChange={(event) =>
                         updateItem(index, { notes: event.target.value })
                       }
@@ -629,7 +707,10 @@ export default function SiftingReportForm({
               type="button"
               variant="secondary"
               disabled={saving}
-              onClick={onCancel}
+              onClick={() => {
+                if (!confirmDiscardUnsavedChanges(dirty)) return;
+                onCancel();
+              }}
             >
               Batal
             </Button>

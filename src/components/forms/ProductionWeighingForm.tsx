@@ -6,6 +6,10 @@ import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
 import { getReporterNameForRole } from "@/lib/authRoles";
+import {
+  confirmDiscardUnsavedChanges,
+  useUnsavedChangesWarning,
+} from "@/lib/useUnsavedChangesWarning";
 import type { OperationsReport } from "@/types/operations";
 import {
   productionWeighingProductTypes,
@@ -104,10 +108,18 @@ export default function ProductionWeighingForm({
   const [products, setProducts] = useState(() =>
     createFormValues(initialDate, data.reports, initialReport),
   );
+  const [activeProductIndex, setActiveProductIndex] = useState(() => {
+    const initial = createFormValues(initialDate, data.reports, initialReport);
+    const firstWithData = initial.findIndex((p) => p.palletRecords.length > 0);
+    return firstWithData >= 0 ? firstWithData : 0;
+  });
   const palletInputRefs = useRef(new Map<string, HTMLInputElement>());
   const pendingPalletFocus = useRef<PendingPalletFocus | null>(null);
+  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  useUnsavedChangesWarning(dirty && !saving);
 
   useEffect(() => {
     const pendingFocus = pendingPalletFocus.current;
@@ -136,6 +148,7 @@ export default function ProductionWeighingForm({
     field: keyof PalletFormValue,
     value: string,
   ) => {
+    setDirty(true);
     setProducts((current) =>
       current.map((product, currentProductIndex) =>
         currentProductIndex !== productIndex
@@ -153,8 +166,16 @@ export default function ProductionWeighingForm({
   };
 
   const addPallet = (productIndex: number) => {
-    setProducts((current) =>
-      current.map((product, currentProductIndex) => {
+    setDirty(true);
+    setProducts((current) => {
+      const target = current[productIndex];
+      const nextIndex = target ? target.palletRecords.length : 0;
+      pendingPalletFocus.current = {
+        productIndex,
+        palletIndex: nextIndex,
+        field: "quantityZak",
+      };
+      return current.map((product, currentProductIndex) => {
         if (currentProductIndex !== productIndex) return product;
         const existingLabels = new Set(
           product.palletRecords.map((record) =>
@@ -170,8 +191,8 @@ export default function ProductionWeighingForm({
             { palletLabel: `Palet ${nextNumber}`, quantityZak: "" },
           ],
         };
-      }),
-    );
+      });
+    });
   };
 
   const handlePalletInputKeyDown = (
@@ -214,6 +235,7 @@ export default function ProductionWeighingForm({
   };
 
   const removePallet = (productIndex: number, palletIndex: number) => {
+    setDirty(true);
     setProducts((current) =>
       current.map((product, currentProductIndex) =>
         currentProductIndex !== productIndex
@@ -231,6 +253,7 @@ export default function ProductionWeighingForm({
   const changeReportDate = (nextDate: string) => {
     setReportDate(nextDate);
     setProducts(createFormValues(nextDate, data.reports, initialReport));
+    setDirty(false);
     setError("");
   };
 
@@ -327,6 +350,7 @@ export default function ProductionWeighingForm({
         },
         existingReport,
       );
+      setDirty(false);
     } catch (saveError) {
       setError(
         saveError instanceof Error
@@ -389,160 +413,239 @@ export default function ProductionWeighingForm({
         </CardContent>
       </Card>
 
-      {products.map((product, productIndex) => (
-        <Card key={product.productType}>
-          <CardHeader
-            title={product.productType}
-            description={`${product.palletRecords.length} palet tercatat · Tambahkan satu baris untuk setiap palet yang ditimbang.`}
-            action={
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => addPallet(productIndex)}
-                disabled={
-                  !canEditDailyReport || product.palletRecords.length >= 200
-                }
-              >
-                <Plus size={14} /> Tambah Palet
-              </Button>
-            }
-          />
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[540px] text-sm">
-              <thead className="border-b border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-5 py-3">Nomor / label palet</th>
-                  <th className="px-4 py-3">Timbangan (zak)</th>
-                  <th className="w-24 px-5 py-3 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {product.palletRecords.map((record, palletIndex) => (
-                  <tr key={palletIndex}>
-                    <td className="px-5 py-2">
-                      <input
-                        type="text"
-                        maxLength={80}
-                        value={record.palletLabel}
-                        ref={(input) =>
-                          setPalletInputRef(
-                            productIndex,
-                            palletIndex,
-                            "palletLabel",
-                            input,
-                          )
-                        }
-                        onKeyDown={(event) =>
-                          handlePalletInputKeyDown(
-                            event,
-                            productIndex,
-                            palletIndex,
-                            "palletLabel",
-                          )
-                        }
-                        onChange={(event) =>
-                          updatePallet(
-                            productIndex,
-                            palletIndex,
-                            "palletLabel",
-                            event.target.value,
-                          )
-                        }
-                        disabled={!canEditDailyReport}
-                        aria-label={`${product.productType} nomor palet ${palletIndex + 1}`}
-                        className={`${controlCompactClass} min-h-9`}
-                      />
-                    </td>
-                    <td className="px-4 py-2">
-                      <input
-                        type="number"
-                        min="1"
-                        max="9999999"
-                        step="1"
-                        value={record.quantityZak}
-                        ref={(input) =>
-                          setPalletInputRef(
-                            productIndex,
-                            palletIndex,
-                            "quantityZak",
-                            input,
-                          )
-                        }
-                        onKeyDown={(event) =>
-                          handlePalletInputKeyDown(
-                            event,
-                            productIndex,
-                            palletIndex,
-                            "quantityZak",
-                          )
-                        }
-                        onChange={(event) =>
-                          updatePallet(
-                            productIndex,
-                            palletIndex,
-                            "quantityZak",
-                            event.target.value,
-                          )
-                        }
-                        disabled={!canEditDailyReport}
-                        aria-label={`${product.productType} timbangan palet ${record.palletLabel || palletIndex + 1} dalam zak`}
-                        className={`${controlCompactClass} tabular min-h-9`}
-                      />
-                    </td>
-                    <td className="px-5 py-2 text-right">
-                      <Button
-                        variant="danger-outline"
-                        size="xs"
-                        onClick={() => removePallet(productIndex, palletIndex)}
-                        disabled={!canEditDailyReport}
-                        aria-label={`Hapus palet ${palletIndex + 1}`}
-                      >
-                        <Trash2 size={13} />
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-                {!product.palletRecords.length && (
-                  <tr>
-                    <td
-                      colSpan={3}
-                      className="px-5 py-4 text-xs text-slate-500"
-                    >
-                      Belum ada catatan palet untuk produk ini.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      ))}
+      {/* Tab / Pill Selector per Produk */}
+      <div
+        className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs"
+        role="tablist"
+        aria-label="Pilih produk timbangan"
+      >
+        {products.map((product, idx) => {
+          const isSelected = idx === activeProductIndex;
+          const totalZak = product.palletRecords.reduce(
+            (sum, rec) => sum + (Number(rec.quantityZak) || 0),
+            0,
+          );
+          const count = product.palletRecords.length;
+          return (
+            <button
+              key={product.productType}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => setActiveProductIndex(idx)}
+              className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                isSelected
+                  ? "bg-navy-900 text-white shadow-xs"
+                  : "bg-slate-50 text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              <span>{product.productType}</span>
+              {count > 0 && (
+                <span
+                  className={`tabular rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                    isSelected
+                      ? "bg-emerald-400/25 text-emerald-200"
+                      : "bg-emerald-100 text-emerald-800"
+                  }`}
+                >
+                  {count} palet · {totalZak.toLocaleString("id-ID")} zak
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
 
-      <div className="sticky bottom-3 z-10 flex flex-wrap justify-end gap-2 rounded-xl border border-slate-200 bg-white/95 px-5 py-3.5 shadow-md backdrop-blur-xs">
-        <Button
-          variant="secondary"
-          size="md"
-          onClick={onCancel}
-          disabled={saving}
-        >
-          Kembali
-        </Button>
-        <Button
-          variant="secondary"
-          size="md"
-          onClick={() => void submit("draft")}
-          disabled={saving || !canEditDailyReport}
-        >
-          {saving ? "Menyimpan..." : "Simpan Draft"}
-        </Button>
-        <Button
-          variant="primary"
-          size="md"
-          onClick={() => void submit("submitted")}
-          disabled={saving || !canEditDailyReport}
-        >
-          {saving ? "Menyimpan..." : "Kirim Laporan"}
-        </Button>
+      {(() => {
+        const product = products[activeProductIndex] ?? products[0];
+        const productIndex = activeProductIndex;
+        const productTotalZak = product.palletRecords.reduce(
+          (sum, rec) => sum + (Number(rec.quantityZak) || 0),
+          0,
+        );
+        return (
+          <Card key={product.productType}>
+            <CardHeader
+              title={product.productType}
+              description={`${product.palletRecords.length} palet tercatat · Total ${productTotalZak.toLocaleString("id-ID")} zak · Tekan Enter pada baris terakhir untuk menambah palet.`}
+              action={
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => addPallet(productIndex)}
+                  disabled={
+                    !canEditDailyReport || product.palletRecords.length >= 200
+                  }
+                >
+                  <Plus size={14} /> Tambah Palet
+                </Button>
+              }
+            />
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[540px] text-sm">
+                <thead className="border-b border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-5 py-3">Nomor / label palet</th>
+                    <th className="px-4 py-3">Timbangan (zak)</th>
+                    <th className="w-24 px-5 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {product.palletRecords.map((record, palletIndex) => (
+                    <tr key={palletIndex}>
+                      <td className="px-5 py-2">
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={record.palletLabel}
+                          ref={(input) =>
+                            setPalletInputRef(
+                              productIndex,
+                              palletIndex,
+                              "palletLabel",
+                              input,
+                            )
+                          }
+                          onKeyDown={(event) =>
+                            handlePalletInputKeyDown(
+                              event,
+                              productIndex,
+                              palletIndex,
+                              "palletLabel",
+                            )
+                          }
+                          onChange={(event) =>
+                            updatePallet(
+                              productIndex,
+                              palletIndex,
+                              "palletLabel",
+                              event.target.value,
+                            )
+                          }
+                          disabled={!canEditDailyReport}
+                          aria-label={`${product.productType} nomor palet ${palletIndex + 1}`}
+                          className={`${controlCompactClass} min-h-9`}
+                        />
+                      </td>
+                      <td className="px-4 py-2">
+                        <input
+                          type="number"
+                          min="1"
+                          max="9999999"
+                          step="1"
+                          value={record.quantityZak}
+                          ref={(input) =>
+                            setPalletInputRef(
+                              productIndex,
+                              palletIndex,
+                              "quantityZak",
+                              input,
+                            )
+                          }
+                          onFocus={(event) => event.currentTarget.select()}
+                          onKeyDown={(event) =>
+                            handlePalletInputKeyDown(
+                              event,
+                              productIndex,
+                              palletIndex,
+                              "quantityZak",
+                            )
+                          }
+                          onChange={(event) =>
+                            updatePallet(
+                              productIndex,
+                              palletIndex,
+                              "quantityZak",
+                              event.target.value,
+                            )
+                          }
+                          disabled={!canEditDailyReport}
+                          aria-label={`${product.productType} timbangan palet ${record.palletLabel || palletIndex + 1} dalam zak`}
+                          className={`${controlCompactClass} tabular min-h-9`}
+                        />
+                      </td>
+                      <td className="px-5 py-2 text-right">
+                        <Button
+                          variant="danger-outline"
+                          size="xs"
+                          onClick={() => removePallet(productIndex, palletIndex)}
+                          disabled={!canEditDailyReport}
+                          aria-label={`Hapus palet ${palletIndex + 1}`}
+                        >
+                          <Trash2 size={13} />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                  {!product.palletRecords.length && (
+                    <tr>
+                      <td
+                        colSpan={3}
+                        className="px-5 py-4 text-xs text-slate-500"
+                      >
+                        Belum ada catatan palet untuk produk ini. Klik{" "}
+                        <strong>+ Tambah Palet</strong> untuk mulai mencatat.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        );
+      })()}
+
+      <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/95 px-5 py-3.5 shadow-md backdrop-blur-xs">
+        <p className="tabular text-xs font-medium text-slate-600">
+          Total semua produk:{" "}
+          <strong className="text-slate-900">
+            {products.reduce((s, p) => s + p.palletRecords.length, 0)} palet
+          </strong>{" "}
+          ·{" "}
+          <strong className="text-emerald-700">
+            {products
+              .reduce(
+                (s, p) =>
+                  s +
+                  p.palletRecords.reduce(
+                    (ps, r) => ps + (Number(r.quantityZak) || 0),
+                    0,
+                  ),
+                0,
+              )
+              .toLocaleString("id-ID")}{" "}
+            zak
+          </strong>
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            size="md"
+            onClick={() => {
+              if (!confirmDiscardUnsavedChanges(dirty)) return;
+              onCancel();
+            }}
+            disabled={saving}
+          >
+            Kembali
+          </Button>
+          <Button
+            variant="secondary"
+            size="md"
+            onClick={() => void submit("draft")}
+            disabled={saving || !canEditDailyReport}
+          >
+            {saving ? "Menyimpan..." : "Simpan Draft"}
+          </Button>
+          <Button
+            variant="primary"
+            size="md"
+            onClick={() => void submit("submitted")}
+            disabled={saving || !canEditDailyReport}
+          >
+            {saving ? "Menyimpan..." : "Kirim Laporan"}
+          </Button>
+        </div>
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import { Plus, ShieldCheck, Trash2, Users } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getReporterNameForRole } from "@/lib/authRoles";
+import { useUnsavedChangesWarning } from "@/lib/useUnsavedChangesWarning";
 import {
   Alert,
   Button,
@@ -112,6 +113,17 @@ function parseSignedAmount(
     return undefined;
   }
   return amount;
+}
+
+function pickNextMachineNumber(
+  existingNumbers: readonly string[],
+  max = 12,
+): string {
+  const used = new Set(existingNumbers.map((val) => val.trim()).filter(Boolean));
+  for (let num = 1; num <= max; num += 1) {
+    if (!used.has(String(num))) return String(num);
+  }
+  return "";
 }
 
 export default function ProductionReportForm({
@@ -317,8 +329,93 @@ export default function ProductionReportForm({
       ),
     };
   }, [data.attendance, data.employees, reportDate, type.id]);
+  const totalAttendedTeamCount =
+    attendanceByRole.machine_operator.length +
+    attendanceByRole.technician.length +
+    attendanceByRole.production_staff.length;
+
+  const mergeUniqueNames = (existing: string[], incoming: string[]) => {
+    const cleaned = existing.map((name) => name.trim()).filter(Boolean);
+    const seen = new Set(cleaned.map((name) => name.toLocaleLowerCase()));
+    const additions = incoming.filter(
+      (name) => !seen.has(name.toLocaleLowerCase()),
+    );
+    const merged = [...cleaned, ...additions];
+    return merged.length > 0 ? merged : [""];
+  };
+
+  const fillAllTeamFromAttendance = () => {
+    const operators = attendanceByRole.machine_operator.map((e) => e.name);
+    const technicians = attendanceByRole.technician.map((e) => e.name);
+    const staff = attendanceByRole.production_staff.map((e) => e.name);
+
+    if (type.id === "sagu") {
+      setSagu((current) => ({
+        ...current,
+        operatorNames: mergeUniqueNames(current.operatorNames, operators),
+        technicianNames: mergeUniqueNames(current.technicianNames, technicians),
+        productionStaffNames: mergeUniqueNames(
+          current.productionStaffNames,
+          staff,
+        ),
+      }));
+      return;
+    }
+
+    if (type.id === "maizena-rk") {
+      setMaizena((current) => ({
+        ...current,
+        operatorName: current.operatorName.trim() || operators[0] || "",
+        technicianName: current.technicianName.trim() || technicians[0] || "",
+        productionStaffNames: mergeUniqueNames(
+          current.productionStaffNames,
+          staff,
+        ),
+      }));
+      return;
+    }
+
+    if (type.id.startsWith("tapioka-")) {
+      setTapioca((current) => {
+        const cleanedAssignments = current.staffAssignments.filter(
+          (row) => row.name.trim() !== "",
+        );
+        const existingStaffNames = new Set(
+          cleanedAssignments.map((row) =>
+            row.name.trim().toLocaleLowerCase(),
+          ),
+        );
+        const newAssignments = staff
+          .filter((name) => !existingStaffNames.has(name.toLocaleLowerCase()))
+          .map((name) => ({
+            name,
+            task: "packing" as const,
+            machineNumber: "",
+            sewingMachineNumber: "",
+            color: "",
+          }));
+        const nextAssignments = [...cleanedAssignments, ...newAssignments];
+        return {
+          ...current,
+          operatorNames: mergeUniqueNames(current.operatorNames, operators),
+          technicianNames: mergeUniqueNames(
+            current.technicianNames,
+            technicians,
+          ),
+          staffAssignments:
+            nextAssignments.length > 0
+              ? nextAssignments
+              : current.staffAssignments,
+        };
+      });
+    }
+  };
+
+  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  useUnsavedChangesWarning(dirty && !saving);
 
   const updateMaizenaField = (
     field: "operatorName" | "technicianName" | "maizenaRoll",
@@ -341,6 +438,7 @@ export default function ProductionReportForm({
   };
 
   const addMaizenaCounter = () => {
+    setDirty(true);
     setMaizena((current) =>
       current.machineCounters.length >= 12
         ? current
@@ -348,7 +446,12 @@ export default function ProductionReportForm({
             ...current,
             machineCounters: [
               ...current.machineCounters,
-              { machineNumber: "", counter: "" },
+              {
+                machineNumber: pickNextMachineNumber(
+                  current.machineCounters.map((row) => row.machineNumber),
+                ),
+                counter: "",
+              },
             ],
           },
     );
@@ -518,6 +621,7 @@ export default function ProductionReportForm({
   };
 
   const addSaguCounter = () => {
+    setDirty(true);
     setSagu((current) =>
       current.machineCounters.length >= 12
         ? current
@@ -525,7 +629,12 @@ export default function ProductionReportForm({
             ...current,
             machineCounters: [
               ...current.machineCounters,
-              { machineNumber: "", counter: "" },
+              {
+                machineNumber: pickNextMachineNumber(
+                  current.machineCounters.map((row) => row.machineNumber),
+                ),
+                counter: "",
+              },
             ],
           },
     );
@@ -1013,6 +1122,7 @@ export default function ProductionReportForm({
       } satisfies Omit<OperationsReport, "id" | "reportNumber" | "createdAt">;
       if (initialReport) await updateReport(initialReport.id, reportData);
       else await saveReport(reportData);
+      setDirty(false);
       if (onSaved) onSaved();
       else router.push(`/divisions/production/${type.id}/reports`);
     } catch (saveError) {
@@ -1143,24 +1253,38 @@ export default function ProductionReportForm({
       {error && <Alert tone="danger">{error}</Alert>}
 
       <form
+        onChange={() => setDirty(true)}
         onSubmit={(event) => {
           event.preventDefault();
           save("submitted");
         }}
         className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs"
       >
-        <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
-          <ProductionLineIcon productionTypeId={type.id} size="md" />
-          <div>
-            <h3 className="text-[15px] font-semibold text-slate-900">
-              {initialReport ? "Edit Informasi Laporan" : "Informasi Laporan"}
-            </h3>
-            <p className="text-xs text-slate-500">
-              {type.id.startsWith("tapioka-")
-                ? "Pilih varian yang diproduksi. Pilihan ini menentukan judul dan baris hasil laporan."
-                : `Data dicatat hanya untuk ${type.product}.`}
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div className="flex items-center gap-3">
+            <ProductionLineIcon productionTypeId={type.id} size="md" />
+            <div>
+              <h3 className="text-[15px] font-semibold text-slate-900">
+                {initialReport ? "Edit Informasi Laporan" : "Informasi Laporan"}
+              </h3>
+              <p className="text-xs text-slate-500">
+                {type.id.startsWith("tapioka-")
+                  ? "Pilih varian yang diproduksi. Pilihan ini menentukan judul dan baris hasil laporan."
+                  : `Data dicatat hanya untuk ${type.product}.`}
+              </p>
+            </div>
           </div>
+          {totalAttendedTeamCount > 0 && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={saving}
+              onClick={fillAllTeamFromAttendance}
+            >
+              <Users size={14} /> Isi Semua Tim dari Absensi ({totalAttendedTeamCount})
+            </Button>
+          )}
         </div>
 
         {type.id.startsWith("tapioka-") && (

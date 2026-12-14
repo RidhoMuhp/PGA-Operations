@@ -277,9 +277,37 @@ export default function TapiocaProductionFields({
     );
   };
 
+  const scrollToSection = (sectionId: string) => {
+    document
+      .getElementById(sectionId)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   return (
     <>
-      <section className="border-t border-slate-100 p-5">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1.5 border-t border-slate-200 bg-white/95 px-5 py-2.5 text-xs backdrop-blur-xs">
+        <span className="mr-1 font-medium text-slate-500">Lompat cepat:</span>
+        {[
+          { id: "tapioka-sec-tim", label: "1. Tim & Counter" },
+          { id: "tapioka-sec-staf", label: "2. Staf & Tugas" },
+          { id: "tapioka-sec-waste", label: "3. Waste" },
+          { id: "tapioka-sec-hasil", label: "4. Hasil & Bahan" },
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => scrollToSection(item.id)}
+            className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-700 transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      <section
+        id="tapioka-sec-tim"
+        className="scroll-mt-14 border-t border-slate-100 p-5"
+      >
         <h3 className="text-[15px] font-semibold text-slate-900">
           Operator, Teknisi, dan Counter Mesin
         </h3>
@@ -304,15 +332,34 @@ export default function TapiocaProductionFields({
                   value.selectedProductTypes.length * 12
               }
               onClick={() => {
-                const productType = value.selectedProductTypes[0];
+                const lastRow =
+                  value.machineCounters[value.machineCounters.length - 1];
+                const productType =
+                  lastRow &&
+                  value.selectedProductTypes.includes(lastRow.productType)
+                    ? lastRow.productType
+                    : value.selectedProductTypes[0];
                 if (!productType) return;
+                const usedMachines = new Set(
+                  value.machineCounters
+                    .filter((row) => row.productType === productType)
+                    .map((row) => row.machineNumber.trim())
+                    .filter(Boolean),
+                );
+                let nextMachine = "";
+                for (let m = 1; m <= 12; m += 1) {
+                  if (!usedMachines.has(String(m))) {
+                    nextMachine = String(m);
+                    break;
+                  }
+                }
                 onChange({
                   ...value,
                   machineCounters: [
                     ...value.machineCounters,
                     {
                       productType,
-                      machineNumber: "",
+                      machineNumber: nextMachine,
                       counter: "",
                     },
                   ],
@@ -410,7 +457,10 @@ export default function TapiocaProductionFields({
         </div>
       </section>
 
-      <section className="border-t border-slate-100 p-5">
+      <section
+        id="tapioka-sec-staf"
+        className="scroll-mt-14 border-t border-slate-100 p-5"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-[15px] font-semibold text-slate-900">
@@ -610,7 +660,10 @@ export default function TapiocaProductionFields({
         </FieldLabel>
       </section>
 
-      <section className="border-t border-slate-100">
+      <section
+        id="tapioka-sec-waste"
+        className="scroll-mt-14 border-t border-slate-100"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
           <div>
             <h3 className="text-[15px] font-semibold text-slate-900">
@@ -624,19 +677,31 @@ export default function TapiocaProductionFields({
             variant="secondary"
             size="sm"
             disabled={value.wasteRecords.length >= 12}
-            onClick={() =>
+            onClick={() => {
+              const used = new Set(
+                value.wasteRecords
+                  .map((row) => row.machineNumber.trim())
+                  .filter(Boolean),
+              );
+              let nextMachine = "";
+              for (let m = 1; m <= 12; m += 1) {
+                if (!used.has(String(m))) {
+                  nextMachine = String(m);
+                  break;
+                }
+              }
               onChange({
                 ...value,
                 wasteRecords: [
                   ...value.wasteRecords,
                   {
-                    machineNumber: "",
+                    machineNumber: nextMachine,
                     usedLeavesKg: "",
                     peSheets: "",
                   },
                 ],
-              })
-            }
+              });
+            }}
           >
             <Plus size={14} /> Tambah Mesin Waste
           </Button>
@@ -750,7 +815,10 @@ export default function TapiocaProductionFields({
         </div>
       </section>
 
-      <section className="border-t border-slate-100">
+      <section
+        id="tapioka-sec-hasil"
+        className="scroll-mt-14 border-t border-slate-100"
+      >
         <div className="px-5 py-4">
           <h3 className="text-[15px] font-semibold text-slate-900">
             Hasil Produksi

@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { ShieldCheck } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
+import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
 import { getReporterNameForRole } from "@/lib/authRoles";
+import { useUnsavedChangesWarning } from "@/lib/useUnsavedChangesWarning";
 import type { OperationsReport } from "@/types/operations";
 import {
   threadColors,
@@ -55,6 +57,66 @@ function machineHasStock(machine: MachineValues): boolean {
   );
 }
 
+function findPreviousMachineReport(
+  reports: OperationsReport[],
+  itemName: "benang" | "karung",
+  reportDate: string,
+): OperationsReport | undefined {
+  const slug = itemName === "benang" ? "pemakaian-benang" : "pemakaian-karung";
+  return reports
+    .filter(
+      (report) =>
+        report.reportTypeSlug === slug &&
+        report.reportDate < reportDate &&
+        (itemName === "benang"
+          ? Boolean(report.machineUsage?.length)
+          : Boolean(report.bagUsage?.length)),
+    )
+    .sort(
+      (a, b) =>
+        b.reportDate.localeCompare(a.reportDate) ||
+        b.createdAt.localeCompare(a.createdAt),
+    )[0];
+}
+
+function buildInitialMachines(
+  itemName: "benang" | "karung",
+  initialReport: OperationsReport | undefined,
+  previousReport: OperationsReport | undefined,
+): MachineValues[] {
+  return machineNumbers.map((machineNumber) => {
+    if (initialReport) {
+      const threadUsage = initialReport.machineUsage?.find(
+        (usage) => usage.machine === machineNumber,
+      );
+      const bagUsage = initialReport.bagUsage?.find(
+        (usage) => usage.machine === machineNumber,
+      );
+      return {
+        color: threadUsage?.color ?? "",
+        openingStock: String(
+          threadUsage?.openingStock ?? bagUsage?.openingStock ?? 0,
+        ),
+        added: String(threadUsage?.added ?? bagUsage?.added ?? 0),
+        used: String(threadUsage?.used ?? bagUsage?.used ?? 0),
+      };
+    }
+
+    const prevThread = previousReport?.machineUsage?.find(
+      (usage) => usage.machine === machineNumber,
+    );
+    const prevBag = previousReport?.bagUsage?.find(
+      (usage) => usage.machine === machineNumber,
+    );
+    return {
+      color: itemName === "benang" ? (prevThread?.color ?? "") : "",
+      openingStock: String(prevThread?.remaining ?? prevBag?.remaining ?? 0),
+      added: "0",
+      used: "0",
+    };
+  });
+}
+
 export default function MachineUsageForm({
   onSave,
   itemName,
@@ -69,30 +131,57 @@ export default function MachineUsageForm({
   initialReport?: OperationsReport;
 }) {
   const { role } = useAuthSession();
-  const [reportDate, setReportDate] = useState(
-    () => initialReport?.reportDate ?? getLocalDateString(),
-  );
+  const { data } = useOperations();
+  const initialDate = initialReport?.reportDate ?? getLocalDateString();
+  const [reportDate, setReportDate] = useState(initialDate);
   const submittedBy = initialReport?.submittedBy ?? getReporterNameForRole(role);
+  const previousReport = initialReport
+    ? undefined
+    : findPreviousMachineReport(data.reports, itemName, reportDate);
   const [machines, setMachines] = useState<MachineValues[]>(() =>
-    machineNumbers.map((machineNumber) => {
-      const threadUsage = initialReport?.machineUsage?.find(
-        (usage) => usage.machine === machineNumber,
-      );
-      const bagUsage = initialReport?.bagUsage?.find(
-        (usage) => usage.machine === machineNumber,
-      );
-      return {
-        color: threadUsage?.color ?? "",
-        openingStock: String(
-          threadUsage?.openingStock ?? bagUsage?.openingStock ?? 0,
-        ),
-        added: String(threadUsage?.added ?? bagUsage?.added ?? 0),
-        used: String(threadUsage?.used ?? bagUsage?.used ?? 0),
-      };
-    }),
+    buildInitialMachines(
+      itemName,
+      initialReport,
+      initialReport
+        ? undefined
+        : findPreviousMachineReport(data.reports, itemName, initialDate),
+    ),
   );
+  const inputRefs = useRef(new Map<string, HTMLInputElement>());
+  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  useUnsavedChangesWarning(dirty && !saving);
+
+  const handleDateChange = (nextDate: string) => {
+    setReportDate(nextDate);
+    if (!initialReport) {
+      const prev = findPreviousMachineReport(data.reports, itemName, nextDate);
+      setMachines(buildInitialMachines(itemName, undefined, prev));
+    }
+  };
+
+  const fieldOrder = ["openingStock", "added", "used"] as const;
+  const handleCellKeyDown = (
+    event: KeyboardEvent<HTMLInputElement>,
+    field: (typeof fieldOrder)[number],
+    machineIndex: number,
+  ) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    const fieldIdx = fieldOrder.indexOf(field);
+    const nextField = fieldOrder[fieldIdx + 1];
+    if (nextField) {
+      const nextEl = inputRefs.current.get(`${nextField}:${machineIndex}`);
+      nextEl?.focus();
+      nextEl?.select();
+    } else if (machineIndex + 1 < machines.length) {
+      const nextEl = inputRefs.current.get(`added:${machineIndex + 1}`);
+      nextEl?.focus();
+      nextEl?.select();
+    }
+  };
 
   const totals = machines.reduce(
     (summary, machine) => {
@@ -114,6 +203,7 @@ export default function MachineUsageForm({
     field: keyof MachineValues,
     value: string,
   ) => {
+    setDirty(true);
     setMachines((current) =>
       current.map((machine, machineIndex) =>
         machineIndex === index ? { ...machine, [field]: value } : machine,
@@ -190,6 +280,7 @@ export default function MachineUsageForm({
     setSaving(true);
     try {
       await onSave({ reportDate, submittedBy, status, machineUsage });
+      setDirty(false);
     } catch (saveError) {
       setError(
         saveError instanceof Error
@@ -214,30 +305,41 @@ export default function MachineUsageForm({
           }
           description="Pilih tanggal pencatatan. Pelapor diisi otomatis berdasarkan akun yang sedang login."
         />
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <FieldLabel label="Tanggal laporan" required>
-            <input
-              type="date"
-              required
-              value={reportDate}
-              onChange={(event) => setReportDate(event.target.value)}
-              className={`${controlBaseClass} min-h-10`}
-            />
-          </FieldLabel>
-          <div>
-            <span className="block text-[13px] font-medium text-slate-700">
-              Pelapor
-            </span>
-            <div className="mt-1.5 flex min-h-10 items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800">
-              <span className="inline-flex min-w-0 items-center gap-2 truncate">
-                <ShieldCheck size={15} className="shrink-0 text-brand-600" aria-hidden="true" />
-                <span className="truncate">{submittedBy}</span>
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FieldLabel label="Tanggal laporan" required>
+              <input
+                type="date"
+                required
+                value={reportDate}
+                onChange={(event) => handleDateChange(event.target.value)}
+                className={`${controlBaseClass} min-h-10`}
+              />
+            </FieldLabel>
+            <div>
+              <span className="block text-[13px] font-medium text-slate-700">
+                Pelapor
               </span>
-              <span className="shrink-0 text-[11px] font-normal text-slate-500">
-                {initialReport ? "Tercatat" : "Dari akun login"}
-              </span>
+              <div className="mt-1.5 flex min-h-10 items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800">
+                <span className="inline-flex min-w-0 items-center gap-2 truncate">
+                  <ShieldCheck size={15} className="shrink-0 text-brand-600" aria-hidden="true" />
+                  <span className="truncate">{submittedBy}</span>
+                </span>
+                <span className="shrink-0 text-[11px] font-normal text-slate-500">
+                  {initialReport ? "Tercatat" : "Dari akun login"}
+                </span>
+              </div>
             </div>
           </div>
+          {!initialReport && previousReport && (
+            <Alert tone="success">
+              Stok awal{showColors ? " & warna benang" : ""} otomatis diisi dari sisa laporan tanggal{" "}
+              <span className="tabular font-semibold">
+                {previousReport.reportDate}
+              </span>
+              ; tetap dapat dikoreksi manual.
+            </Alert>
+          )}
         </CardContent>
       </Card>
 
@@ -311,11 +413,20 @@ export default function MachineUsageForm({
                   {machines.map((machine, index) => (
                     <td key={index} className="px-2 py-2">
                       <input
+                        ref={(el) => {
+                          const key = `${field}:${index}`;
+                          if (el) inputRefs.current.set(key, el);
+                          else inputRefs.current.delete(key);
+                        }}
                         type="number"
                         min="0"
                         step="1"
                         aria-label={`${label} M${machineNumbers[index]} (${unitLabel})`}
                         value={machine[field]}
+                        onFocus={(event) => event.currentTarget.select()}
+                        onKeyDown={(event) =>
+                          handleCellKeyDown(event, field, index)
+                        }
                         onChange={(event) =>
                           updateMachine(index, field, event.target.value)
                         }

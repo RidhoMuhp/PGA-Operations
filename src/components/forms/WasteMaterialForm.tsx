@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { RotateCcw, ShieldCheck } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { getLocalDateString } from "@/data/mockOperations";
@@ -77,6 +77,18 @@ export default function WasteMaterialForm({
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const quantityInputRefs = useRef(new Map<number, HTMLInputElement>());
+
+  const handleQuantityKeyDown = (
+    event: KeyboardEvent<HTMLInputElement>,
+    rowIndex: number,
+  ) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    const nextInput = quantityInputRefs.current.get(rowIndex + 1);
+    nextInput?.focus();
+    nextInput?.select();
+  };
 
   useEffect(() => {
     if (!dirty) return;
@@ -298,11 +310,19 @@ export default function WasteMaterialForm({
                     </th>
                     <td className="px-4 py-2.5">
                       <input
+                        ref={(el) => {
+                          if (el) quantityInputRefs.current.set(index, el);
+                          else quantityInputRefs.current.delete(index);
+                        }}
                         type="number"
                         min="0"
                         step="0.01"
                         inputMode="decimal"
                         value={row.quantity}
+                        onFocus={(event) => event.currentTarget.select()}
+                        onKeyDown={(event) =>
+                          handleQuantityKeyDown(event, index)
+                        }
                         onChange={(event) =>
                           updateRow(index, { quantity: event.target.value })
                         }

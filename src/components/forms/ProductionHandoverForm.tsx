@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
+import { useUnsavedChangesWarning } from "@/lib/useUnsavedChangesWarning";
 import type { OperationsReport } from "@/types/operations";
 import {
   handoverProductTypes,
@@ -35,6 +36,13 @@ type ProductValues = {
   notes: string;
 };
 
+function getCurrentLocalTimeHHMM(): string {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
 export default function ProductionHandoverForm({
   onSave,
   initialReport,
@@ -58,7 +66,7 @@ export default function ProductionHandoverForm({
           handover?.items.some((item) => (item.quantities[index] ?? 0) > 0) ??
           false;
         return {
-          time: "",
+          time: handover ? "" : getCurrentLocalTimeHHMM(),
           giver: hasSavedQuantity ? (handover?.giver ?? "") : "",
           receiver: hasSavedQuantity ? (handover?.receiver ?? "") : "",
         };
@@ -80,15 +88,19 @@ export default function ProductionHandoverForm({
       };
     }),
   );
+  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const quantityColumnCount = recordings.length;
+
+  useUnsavedChangesWarning(dirty && !saving);
 
   const updateQuantity = (
     productIndex: number,
     columnIndex: number,
     value: string,
   ) => {
+    setDirty(true);
     setProducts((current) =>
       current.map((product, index) =>
         index === productIndex
@@ -104,6 +116,7 @@ export default function ProductionHandoverForm({
   };
 
   const updateNotes = (productIndex: number, notes: string) => {
+    setDirty(true);
     setProducts((current) =>
       current.map((product, index) =>
         index === productIndex ? { ...product, notes } : product,
@@ -116,6 +129,7 @@ export default function ProductionHandoverForm({
     field: keyof ProductionHandoverRecording,
     value: string,
   ) => {
+    setDirty(true);
     setRecordings((current) =>
       current.map((recording, index) =>
         index === recordingIndex ? { ...recording, [field]: value } : recording,
@@ -127,20 +141,29 @@ export default function ProductionHandoverForm({
     products.some((product) => Number(product.quantities[columnIndex]) > 0);
 
   const addQuantityColumn = () => {
+    setDirty(true);
     setProducts((current) =>
       current.map((product) => ({
         ...product,
         quantities: [...product.quantities, ""],
       })),
     );
-    setRecordings((current) => [
-      ...current,
-      { time: "", giver: "", receiver: "" },
-    ]);
+    setRecordings((current) => {
+      const previous = current[current.length - 1];
+      return [
+        ...current,
+        {
+          time: getCurrentLocalTimeHHMM(),
+          giver: previous?.giver ?? "",
+          receiver: previous?.receiver ?? "",
+        },
+      ];
+    });
   };
 
   const removeQuantityColumn = () => {
     if (quantityColumnCount <= 1) return;
+    setDirty(true);
     setProducts((current) =>
       current.map((product) => ({
         ...product,
@@ -246,6 +269,7 @@ export default function ProductionHandoverForm({
           items,
         },
       });
+      setDirty(false);
     } catch (saveError) {
       setError(
         saveError instanceof Error
@@ -398,6 +422,7 @@ export default function ProductionHandoverForm({
                       <input
                         type="number"
                         min="0"
+                        onFocus={(event) => event.currentTarget.select()}
                         step="1"
                         aria-label={`Quantity pencatatan ${columnIndex + 1} ${product.productType}`}
                         value={quantity}
