@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Clock3, Pencil, Trash2, Users } from "lucide-react";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import AttendanceBarcodeScanner from "@/components/operations/AttendanceBarcodeScanner";
 import AttendanceRecordDialog from "@/components/operations/AttendanceRecordDialog";
 import ExportActionBar from "@/components/operations/ExportActionBar";
 import { useOperations } from "@/components/operations/OperationsProvider";
+import { canRoleAccessPath, OPERATIONAL_ROLES } from "@/lib/authRoles";
 import {
   buildEmployeeAttendanceChecklist,
   evaluateCheckInPunctuality,
@@ -80,6 +82,12 @@ export default function TerminalAttendanceScreen({
 }) {
   const { data, ready, updateAttendanceRecord, deleteAttendanceRecord } =
     useOperations();
+  const { authEnforced, authenticated, role } = useAuthSession();
+  const activeRole = authenticated ? role : null;
+  const canManageRecords =
+    !authEnforced ||
+    (authenticated && Boolean(role && OPERATIONAL_ROLES.includes(role)));
+  const canAccessAttendanceCenter = canRoleAccessPath(activeRole, "/attendance");
   const [now, setNow] = useState<Date | null>(null);
   const [summaryDate, setSummaryDate] = useState(() => getLocalDateString());
   const [summaryTab, setSummaryTab] = useState<"recorded" | "unrecorded">(
@@ -323,11 +331,13 @@ export default function TerminalAttendanceScreen({
     <div className="space-y-6">
       <div>
         <Link
-          href="/attendance"
+          href={canAccessAttendanceCenter ? "/attendance" : "/home"}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 hover:text-brand-800 hover:underline"
         >
           <ArrowLeft size={14} aria-hidden="true" />
-          Kembali ke Absensi Center
+          {canAccessAttendanceCenter
+            ? "Kembali ke Absensi Center"
+            : "Kembali ke Home"}
         </Link>
       </div>
 
@@ -593,15 +603,17 @@ export default function TerminalAttendanceScreen({
               aria-label="Cari pegawai di ringkasan absensi"
               className="w-full sm:w-56"
             />
-            <ExportActionBar
-              module="attendance"
-              filters={{
-                date: summaryDate,
-                division: terminal.divisionId,
-                productionType: terminal.productionTypeId ?? undefined,
-                search,
-              }}
-            />
+            {canManageRecords && (
+              <ExportActionBar
+                module="attendance"
+                filters={{
+                  date: summaryDate,
+                  division: terminal.divisionId,
+                  productionType: terminal.productionTypeId ?? undefined,
+                  search,
+                }}
+              />
+            )}
           </div>
         </div>
 
@@ -869,6 +881,10 @@ export default function TerminalAttendanceScreen({
                           {record.reviewedAt ? (
                             <span className="text-xs text-slate-400">
                               Sudah ditinjau
+                            </span>
+                          ) : !canManageRecords ? (
+                            <span className="text-xs text-slate-400">
+                              Tercatat
                             </span>
                           ) : (
                             <>

@@ -45,7 +45,7 @@ export default async function LoginPage({
             <span>Khusus personel internal PGA</span>
           </span>
           <Link
-            href="/dashboard"
+            href="/dashboard"  
             className="inline-flex items-center gap-1 font-medium text-brand-700 hover:text-brand-800 hover:underline"
           >
             <ArrowLeft size={13} aria-hidden="true" />

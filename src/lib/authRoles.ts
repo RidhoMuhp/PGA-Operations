@@ -1,6 +1,7 @@
 export type AuthRole =
   | "developer"
   | "manager"
+  | "hrd"
   | "admin_staff"
   | "production_spv"
   | "it";
@@ -8,6 +9,7 @@ export type AuthRole =
 export const AUTH_ROLES: readonly AuthRole[] = [
   "developer",
   "manager",
+  "hrd",
   "admin_staff",
   "production_spv",
   "it",
@@ -17,11 +19,13 @@ export const ALL_STAFF_ROLES: readonly AuthRole[] = AUTH_ROLES;
 export const FULL_ACCESS_ROLES: readonly AuthRole[] = [
   "developer",
   "manager",
+  "hrd",
   "it",
 ];
 export const OPERATIONAL_ROLES: readonly AuthRole[] = [
   "developer",
   "manager",
+  "hrd",
   "it",
   "production_spv",
 ];
@@ -29,18 +33,40 @@ export const REVIEW_ARCHIVE_ROLES: readonly AuthRole[] = [
   "developer",
   "manager",
   "it",
+  "hrd",
   "admin_staff",
 ];
 export const MASTER_DATA_ROLES: readonly AuthRole[] = [
   "developer",
   "manager",
   "it",
+  "hrd",
   "admin_staff",
+];
+export const PAYROLL_ACCESS_ROLES: readonly AuthRole[] = [
+  "developer",
+  "manager",
+  "hrd",
+];
+export const PAYROLL_MANAGE_RATES_ROLES: readonly AuthRole[] = [
+  "developer",
+  "manager",
+  "hrd",
+];
+export const PAYROLL_APPROVE_ROLES: readonly AuthRole[] = [
+  "developer",
+  "manager",
+];
+export const NFC_STUDIO_ACCESS_ROLES: readonly AuthRole[] = [
+  "developer",
+  "manager",
+  "hrd",
+  "it",
 ];
 
 export interface AuthRoleMeta {
   id: AuthRole;
-  level: 1 | 2 | 3 | 4 | 5;
+  level: 1 | 2 | 3 | 4 | 5 | 6;
   label: string;
   shortLabel: string;
   badgeTone: "violet" | "brand" | "info" | "success" | "warning";
@@ -54,7 +80,7 @@ export const authRoleMeta: Record<AuthRole, AuthRoleMeta> = {
     label: "Developer",
     shortLabel: "Dev",
     badgeTone: "violet",
-    description: "Akses penuh seluruh modul operasional, review, arsip, dan sistem.",
+    description: "Akses penuh seluruh modul operasional, penggajian, review, arsip, dan sistem.",
   },
   manager: {
     id: "manager",
@@ -62,11 +88,19 @@ export const authRoleMeta: Record<AuthRole, AuthRoleMeta> = {
     label: "Owner / Manajer",
     shortLabel: "Manajer",
     badgeTone: "brand",
-    description: "Akses penuh seluruh modul operasional, review, arsip, dan sistem.",
+    description: "Akses penuh seluruh modul operasional, persetujuan penggajian, review, arsip, dan sistem.",
+  },
+  hrd: {
+    id: "hrd",
+    level: 3,
+    label: "HRD",
+    shortLabel: "HRD",
+    badgeTone: "success",
+    description: "Akses penuh seluruh modul operasional, penggajian, review, arsip, dan sistem.",
   },
   admin_staff: {
     id: "admin_staff",
-    level: 3,
+    level: 4,
     label: "Staff Admin",
     shortLabel: "Staff Admin",
     badgeTone: "info",
@@ -74,7 +108,7 @@ export const authRoleMeta: Record<AuthRole, AuthRoleMeta> = {
   },
   production_spv: {
     id: "production_spv",
-    level: 4,
+    level: 5,
     label: "SPV / Penanggung Jawab Produksi",
     shortLabel: "SPV Produksi",
     badgeTone: "success",
@@ -82,12 +116,12 @@ export const authRoleMeta: Record<AuthRole, AuthRoleMeta> = {
   },
   it: {
     id: "it",
-    level: 5,
+    level: 6,
     label: "IT",
     shortLabel: "IT",
     badgeTone: "warning",
     description:
-      "Akses penuh seluruh modul operasional, review, arsip, dan sistem untuk pemantauan & dukungan trial.",
+      "Akses penuh seluruh modul operasional, review, arsip, dan sistem untuk pemantauan & dukungan trial (tanpa akses data gaji rahasia).",
   },
 };
 
@@ -113,7 +147,8 @@ export function isPublicPagePath(pathname: string): boolean {
     pathname === "/" ||
     pathname === "/home" ||
     pathname === "/dashboard" ||
-    pathname === "/login"
+    pathname === "/login" ||
+    pathname === "/terminals/TERM-GENERAL-01"
   );
 }
 
@@ -129,9 +164,37 @@ export function canRoleAccessPath(
   role: AuthRole | null,
   pathname: string,
 ): boolean {
+  // Penggajian (data gaji rahasia: hanya Developer, Manajer, dan HRD)
+  if (matchesRoutePrefix(pathname, "/payroll")) {
+    return Boolean(role && PAYROLL_ACCESS_ROLES.includes(role));
+  }
+
+  // PGA NFC Studio (hanya administrator berwenang: Developer, Manajer, HRD, IT)
+  if (matchesRoutePrefix(pathname, "/nfc-studio")) {
+    return Boolean(role && NFC_STUDIO_ACCESS_ROLES.includes(role));
+  }
+
+  // Staff Admin tidak memiliki akses fitur Absensi (termasuk terminal Absensi Awal)
+  if (
+    role === "admin_staff" &&
+    (matchesRoutePrefix(pathname, "/attendance") ||
+      matchesRoutePrefix(pathname, "/terminals"))
+  ) {
+    return false;
+  }
+
   if (isPublicPagePath(pathname)) return true;
   if (!role) return false;
-  if (role === "developer" || role === "manager" || role === "it") return true;
+
+  // Developer, Manajer, HRD (dan IT di luar /payroll yang sudah dicek di atas)
+  if (
+    role === "developer" ||
+    role === "manager" ||
+    role === "hrd" ||
+    role === "it"
+  ) {
+    return true;
+  }
 
   // Review & Arsip (check /reports/history before /reports)
   if (
@@ -147,7 +210,7 @@ export function canRoleAccessPath(
     return MASTER_DATA_ROLES.includes(role);
   }
 
-  // Pengaturan (Dev & Owner/Manajer only)
+  // Pengaturan (Dev, Owner/Manajer, HRD, IT)
   if (matchesRoutePrefix(pathname, "/settings")) {
     return FULL_ACCESS_ROLES.includes(role);
   }

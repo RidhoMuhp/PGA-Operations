@@ -9,6 +9,7 @@ import {
 export interface OperationsApiAccessOptions {
   allowedRoles?: readonly AuthRole[];
   allowPublicRead?: boolean;
+  allowPublicWrite?: boolean;
 }
 
 export function getOperationsApiUnavailableResponse(
@@ -18,7 +19,8 @@ export function getOperationsApiUnavailableResponse(
   if (isOperationsAuthEnforced()) {
     const isPublicRead =
       options?.allowPublicRead === true && request.method === "GET";
-    if (!isPublicRead) {
+    const isPublicWrite = options?.allowPublicWrite === true;
+    if (!isPublicRead && !isPublicWrite) {
       const authenticationError = getOperationsAuthenticationRequiredResponse(
         request,
         options?.allowedRoles,

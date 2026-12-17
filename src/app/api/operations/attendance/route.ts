@@ -1,6 +1,10 @@
 import { OPERATIONAL_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import {
+  isOperationsAuthEnforced,
+  isTrustedOperationsRequestOrigin,
+} from "@/lib/operationsAuth";
+import {
   evaluateCheckInPunctuality,
   evaluateCheckOutTiming,
   formatWorkClock,
@@ -44,19 +48,46 @@ function formatClock(value: string): string {
 }
 
 export async function POST(request: Request) {
-  const unavailable = getOperationsApiUnavailableResponse(request, {
-    allowedRoles: OPERATIONAL_ROLES,
-  });
-  if (unavailable) return unavailable;
-
   let body: unknown;
   try {
     body = await request.json();
   } catch {
+    const unavailable = getOperationsApiUnavailableResponse(request, {
+      allowedRoles: OPERATIONAL_ROLES,
+    });
+    if (unavailable) return unavailable;
     return Response.json(
       { error: "Request scan bukan JSON yang valid." },
       { status: 400 },
     );
+  }
+
+  const candidateTerminalId =
+    isRecord(body) && typeof body.terminalId === "string"
+      ? body.terminalId.trim()
+      : "";
+  const isPublicGeneralAttendance =
+    candidateTerminalId === GENERAL_ATTENDANCE_TERMINAL_ID;
+
+  if (isPublicGeneralAttendance) {
+    if (
+      isOperationsAuthEnforced() &&
+      !isTrustedOperationsRequestOrigin(request)
+    ) {
+      return Response.json(
+        { error: "Permintaan absensi awal lintas origin ditolak." },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    const unavailable = getOperationsApiUnavailableResponse(request, {
+      allowPublicWrite: true,
+    });
+    if (unavailable) return unavailable;
+  } else {
+    const unavailable = getOperationsApiUnavailableResponse(request, {
+      allowedRoles: OPERATIONAL_ROLES,
+    });
+    if (unavailable) return unavailable;
   }
 
   if (!isRecord(body)) {

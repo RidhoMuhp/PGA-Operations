@@ -142,45 +142,66 @@ describe("operationsAuth & 5-level RBAC", () => {
   });
 
   it("enforces path-level RBAC matrix across Public, SPV, Admin Staff, Manager, and Developer", () => {
-    // Public (unauthenticated): only Dashboard & Login
+    // Public (unauthenticated): Home, Dashboard, Login, and Absensi Awal (TERM-GENERAL-01)
     expect(canRoleAccessPath(null, "/")).toBe(true);
+    expect(canRoleAccessPath(null, "/home")).toBe(true);
     expect(canRoleAccessPath(null, "/dashboard")).toBe(true);
+    expect(canRoleAccessPath(null, "/terminals/TERM-GENERAL-01")).toBe(true);
+    expect(canRoleAccessPath(null, "/terminals/TERM-SAGU-01")).toBe(false);
+    expect(canRoleAccessPath(null, "/attendance")).toBe(false);
     expect(canRoleAccessPath(null, "/divisions/production")).toBe(false);
     expect(canRoleAccessPath(null, "/approvals")).toBe(false);
     expect(canRoleAccessPath(null, "/master-data")).toBe(false);
 
-    // Level 4: SPV Produksi -> Dashboard + Operasional only
+    // Level 5: SPV Produksi -> Dashboard + Operasional (tanpa Penggajian)
+    expect(canRoleAccessPath("production_spv", "/home")).toBe(true);
     expect(canRoleAccessPath("production_spv", "/dashboard")).toBe(true);
     expect(canRoleAccessPath("production_spv", "/attendance")).toBe(true);
+    expect(canRoleAccessPath("production_spv", "/terminals/TERM-GENERAL-01")).toBe(true);
     expect(canRoleAccessPath("production_spv", "/divisions/production")).toBe(true);
     expect(canRoleAccessPath("production_spv", "/terminals/TERM-SAGU-01")).toBe(true);
     expect(canRoleAccessPath("production_spv", "/reports")).toBe(true);
     expect(canRoleAccessPath("production_spv", "/reports/pemakaian-benang")).toBe(true);
+    expect(canRoleAccessPath("production_spv", "/payroll")).toBe(false);
     expect(canRoleAccessPath("production_spv", "/approvals")).toBe(false);
     expect(canRoleAccessPath("production_spv", "/reports/history")).toBe(false);
     expect(canRoleAccessPath("production_spv", "/vault")).toBe(false);
     expect(canRoleAccessPath("production_spv", "/master-data")).toBe(false);
     expect(canRoleAccessPath("production_spv", "/settings")).toBe(false);
 
-    // Level 3: Staff Admin -> Dashboard + Review & Arsip + Master Data
+    // Level 4: Staff Admin -> Dashboard + Review & Arsip + Master Data (tanpa Penggajian & tanpa Absensi)
+    expect(canRoleAccessPath("admin_staff", "/home")).toBe(true);
     expect(canRoleAccessPath("admin_staff", "/dashboard")).toBe(true);
     expect(canRoleAccessPath("admin_staff", "/approvals")).toBe(true);
     expect(canRoleAccessPath("admin_staff", "/reports/history")).toBe(true);
     expect(canRoleAccessPath("admin_staff", "/vault")).toBe(true);
     expect(canRoleAccessPath("admin_staff", "/master-data")).toBe(true);
+    expect(canRoleAccessPath("admin_staff", "/payroll")).toBe(false);
+    expect(canRoleAccessPath("admin_staff", "/attendance")).toBe(false);
+    expect(canRoleAccessPath("admin_staff", "/terminals/TERM-GENERAL-01")).toBe(false);
+    expect(canRoleAccessPath("admin_staff", "/terminals/TERM-SAGU-01")).toBe(false);
     expect(canRoleAccessPath("admin_staff", "/divisions/production")).toBe(false);
     expect(canRoleAccessPath("admin_staff", "/reports")).toBe(false);
     expect(canRoleAccessPath("admin_staff", "/settings")).toBe(false);
 
-    // Full access accounts: Developer, Owner/Manager, and IT -> full access
-    for (const fullRole of ["developer", "manager", "it"] as const) {
+    // Full access accounts: Developer, Owner/Manager, and HRD -> akses semua fitur termasuk Penggajian
+    for (const fullRole of ["developer", "manager", "hrd"] as const) {
+      expect(canRoleAccessPath(fullRole, "/home")).toBe(true);
       expect(canRoleAccessPath(fullRole, "/dashboard")).toBe(true);
+      expect(canRoleAccessPath(fullRole, "/attendance")).toBe(true);
+      expect(canRoleAccessPath(fullRole, "/terminals/TERM-GENERAL-01")).toBe(true);
       expect(canRoleAccessPath(fullRole, "/divisions/production")).toBe(true);
       expect(canRoleAccessPath(fullRole, "/approvals")).toBe(true);
       expect(canRoleAccessPath(fullRole, "/vault")).toBe(true);
       expect(canRoleAccessPath(fullRole, "/master-data")).toBe(true);
       expect(canRoleAccessPath(fullRole, "/settings")).toBe(true);
+      expect(canRoleAccessPath(fullRole, "/payroll")).toBe(true);
     }
+
+    // IT: akses operasional/review/sistem tanpa Penggajian
+    expect(canRoleAccessPath("it", "/dashboard")).toBe(true);
+    expect(canRoleAccessPath("it", "/divisions/production")).toBe(true);
+    expect(canRoleAccessPath("it", "/payroll")).toBe(false);
   });
 
   it("validates request origins and auto-enforces auth whenever configured", () => {

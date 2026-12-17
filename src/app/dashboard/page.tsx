@@ -11,6 +11,7 @@ import {
   FileText,
   Lock,
   LogIn,
+  QrCode,
   Users,
 } from "lucide-react";
 import Link from "next/link";
@@ -86,6 +87,10 @@ export default function DashboardPage() {
   const activeRole = authenticated ? role : null;
   const canAccessApprovals = canRoleAccessPath(activeRole, "/approvals");
   const canAccessAttendance = canRoleAccessPath(activeRole, "/attendance");
+  const canAccessAbsensiAwal = canRoleAccessPath(
+    activeRole,
+    "/terminals/TERM-GENERAL-01",
+  );
   const canAccessProduction = canRoleAccessPath(
     activeRole,
     "/divisions/production",
@@ -245,6 +250,15 @@ export default function DashboardPage() {
         description="Pantau capaian produksi hari ini, kehadiran tim, antrean approval, dan akses cepat workspace setiap divisi."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {canAccessAbsensiAwal && (
+              <Link
+                href="/terminals/TERM-GENERAL-01"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-700"
+              >
+                <QrCode size={14} aria-hidden="true" />
+                Absensi Awal
+              </Link>
+            )}
             {canAccessApprovals ? (
               <Link
                 href="/approvals"
@@ -302,10 +316,22 @@ export default function DashboardPage() {
           <StatCard
             label="Absensi hari ini"
             value={ready ? todayAttendance.length : "—"}
-            note="Catatan kehadiran seluruh divisi"
+            note={
+              canAccessAttendance
+                ? "Catatan kehadiran seluruh divisi"
+                : canAccessAbsensiAwal
+                  ? "Buka terminal Absensi Awal"
+                  : "Ringkasan kehadiran seluruh divisi"
+            }
             icon={<Users size={18} />}
             tone="success"
-            href={canAccessAttendance ? "/attendance" : undefined}
+            href={
+              canAccessAttendance
+                ? "/attendance"
+                : canAccessAbsensiAwal
+                  ? "/terminals/TERM-GENERAL-01"
+                  : undefined
+            }
           />
           <StatCard
             label="Total laporan dikirim"

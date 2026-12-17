@@ -8,37 +8,28 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type ComponentType,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import {
-  ArchiveRestore,
   ArrowRight,
   CalendarDays,
-  ClipboardCheck,
-  ClipboardList,
-  Database,
   Factory,
-  FileClock,
   FileText,
-  Files,
   LayoutDashboard,
   Lock,
   LogIn,
   LogOut,
+  Nfc,
   QrCode,
   Search,
-  Settings,
   ShieldCheck,
-  Sparkles,
   Users,
-  Warehouse,
+  Wallet,
   X,
 } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import InternalChatWidget from "@/components/operations/InternalChatDrawer";
 import { useOperations } from "@/components/operations/OperationsProvider";
-import ProductionLineIcon from "@/components/operations/ProductionLineIcon";
 import ReportDetail from "@/components/reports/ReportDetail";
 import ReportStatusBadge from "@/components/reports/ReportStatusBadge";
 import { Badge } from "@/components/ui/Badge";
@@ -51,22 +42,14 @@ import {
   canRoleAccessPath,
   OPERATIONAL_ROLES,
 } from "@/lib/authRoles";
-import type { OperationsReport, ProductionTypeId } from "@/types/operations";
+import type { OperationsReport } from "@/types/operations";
 
-type LauncherCategory = "all" | "operations" | "reports" | "system";
-
-interface LauncherApp {
+interface LauncherSearchApp {
   id: string;
   label: string;
   subtitle: string;
   href: string;
-  category: Exclude<LauncherCategory, "all">;
   keywords: string[];
-  icon?: ComponentType<{ size?: number; className?: string }>;
-  productionTypeId?: ProductionTypeId;
-  iconBgClass: string;
-  iconColorClass: string;
-  badgeKey?: "pendingApprovals";
 }
 
 interface SearchShortcut {
@@ -78,161 +61,146 @@ interface SearchShortcut {
   group: "Halaman & Form" | "Terminal Absensi";
 }
 
-const launcherApps: LauncherApp[] = [
+const launcherApps: LauncherSearchApp[] = [
   {
     id: "dashboard",
-    label: "Dashboard",
-    subtitle: "KPI & ringkasan harian",
+    label: "Produksi (Dashboard)",
+    subtitle: "KPI & ringkasan operasional produksi",
     href: "/dashboard",
-    category: "operations",
-    keywords: ["dashboard", "kpi", "ringkasan", "grafik", "overview", "home"],
-    icon: LayoutDashboard,
-    iconBgClass: "bg-brand-50 border-brand-100",
-    iconColorClass: "text-brand-700",
+    keywords: ["dashboard", "kpi", "ringkasan", "grafik", "overview", "home", "produksi"],
+  },
+  {
+    id: "attendance-center",
+    label: "Absensi Center",
+    subtitle: "Apel pagi & absen produksi",
+    href: "/attendance",
+    keywords: ["absen", "absensi", "barcode", "apel", "hadir", "pulang"],
   },
   {
     id: "sagu",
     label: "Sagu Mutiara",
     subtitle: "Absensi & laporan Sagu",
     href: "/divisions/production/sagu",
-    category: "operations",
     keywords: ["sagu", "mutiara", "produksi", "merpati"],
-    productionTypeId: "sagu",
-    iconBgClass: "bg-rose-50/80 border-rose-100",
-    iconColorClass: "text-rose-700",
   },
   {
     id: "tapioka",
     label: "Tepung Tapioka",
     subtitle: "Produksi & absensi Tapioka",
     href: "/divisions/production/tapioka-1kg",
-    category: "operations",
     keywords: ["tapioka", "tepung", "kanji", "1kg", "500gr", "200gr", "2kg"],
-    productionTypeId: "tapioka-1kg",
-    iconBgClass: "bg-amber-50/80 border-amber-100",
-    iconColorClass: "text-amber-700",
   },
   {
     id: "maizena",
     label: "Tepung Maizena",
     subtitle: "Produksi Maizena & RK",
     href: "/divisions/production/maizena-rk",
-    category: "operations",
     keywords: ["maizena", "rk", "rumah kelinci", "jagung"],
-    productionTypeId: "maizena-rk",
-    iconBgClass: "bg-yellow-50/90 border-yellow-200/80",
-    iconColorClass: "text-amber-700",
   },
   {
     id: "production-hub",
     label: "Workspace Produksi",
     subtitle: "Semua lini produksi",
     href: "/divisions/production",
-    category: "operations",
     keywords: ["produksi", "lini", "pabrik", "workspace"],
-    icon: Factory,
-    iconBgClass: "bg-sky-50 border-sky-100",
-    iconColorClass: "text-sky-700",
   },
   {
     id: "warehouse",
     label: "Gudang",
     subtitle: "Benang, karung & serah terima",
     href: "/divisions/warehouse",
-    category: "operations",
     keywords: ["gudang", "warehouse", "benang", "karung", "serah terima", "stok"],
-    icon: Warehouse,
-    iconBgClass: "bg-amber-50 border-amber-100",
-    iconColorClass: "text-amber-700",
   },
   {
     id: "cleaning",
     label: "Kebersihan",
     subtitle: "Absensi & area kebersihan",
     href: "/divisions/cleaning",
-    category: "operations",
     keywords: ["kebersihan", "cleaning", "sanitasi"],
-    icon: Sparkles,
-    iconBgClass: "bg-emerald-50 border-emerald-100",
-    iconColorClass: "text-emerald-700",
   },
   {
     id: "operations-div",
     label: "Operasional",
     subtitle: "Barang bekas & pengawasan",
     href: "/divisions/operations",
-    category: "operations",
     keywords: ["operasional", "plastik", "kardus", "bekas", "limbah"],
-    icon: ClipboardList,
-    iconBgClass: "bg-cyan-50 border-cyan-100",
-    iconColorClass: "text-cyan-700",
+  },
+  {
+    id: "payroll-dashboard",
+    label: "Dashboard Penggajian",
+    subtitle: "Harian, borongan & rekap gaji",
+    href: "/payroll",
+    keywords: ["payroll", "gaji", "penggajian", "borongan", "harian", "hrd"],
+  },
+  {
+    id: "payroll-employees",
+    label: "Gaji Karyawan",
+    subtitle: "Tabel gaji semua karyawan per periode",
+    href: "/payroll/employees",
+    keywords: ["gaji karyawan", "tabel gaji", "karyawan", "payroll", "penggajian", "hrd"],
+  },
+  {
+    id: "payroll-rates",
+    label: "Master Tarif Gaji",
+    subtitle: "Tarif harian & borongan HRD",
+    href: "/payroll/rates",
+    keywords: ["tarif", "master tarif", "harian biasa", "harian mesin", "kanji", "kayu manis", "penggajian", "hrd"],
+  },
+  {
+    id: "payroll-audit",
+    label: "Audit Penggajian",
+    subtitle: "Riwayat & integritas data gaji",
+    href: "/payroll/audit",
+    keywords: ["audit", "log", "riwayat gaji", "payroll", "penggajian", "hrd"],
   },
   {
     id: "all-reports",
     label: "Semua Laporan",
     subtitle: "Daftar lintas divisi",
     href: "/reports",
-    category: "reports",
     keywords: ["laporan", "semua laporan", "report", "export"],
-    icon: Files,
-    iconBgClass: "bg-indigo-50 border-indigo-100",
-    iconColorClass: "text-indigo-700",
   },
   {
     id: "approvals",
     label: "Approval",
     subtitle: "Tinjau & setujui laporan",
     href: "/approvals",
-    category: "reports",
     keywords: ["approval", "persetujuan", "review", "revisi", "setujui"],
-    icon: ClipboardCheck,
-    iconBgClass: "bg-orange-50 border-orange-100",
-    iconColorClass: "text-orange-700",
-    badgeKey: "pendingApprovals",
   },
   {
     id: "report-history",
     label: "Riwayat Laporan",
     subtitle: "Arsip laporan operasional",
     href: "/reports/history",
-    category: "reports",
     keywords: ["riwayat", "arsip", "history", "export"],
-    icon: FileClock,
-    iconBgClass: "bg-slate-100 border-slate-200",
-    iconColorClass: "text-slate-700",
   },
   {
     id: "vault",
     label: "Vault Laporan",
     subtitle: "Pulihkan laporan terhapus",
     href: "/vault",
-    category: "reports",
     keywords: ["vault", "hapus", "pulihkan", "restore", "trash"],
-    icon: ArchiveRestore,
-    iconBgClass: "bg-violet-50 border-violet-100",
-    iconColorClass: "text-violet-700",
   },
   {
     id: "master-data",
     label: "Master Data",
     subtitle: "Pegawai & barcode Code 128",
     href: "/master-data",
-    category: "system",
     keywords: ["master", "pegawai", "karyawan", "staff", "teknisi", "barcode"],
-    icon: Database,
-    iconBgClass: "bg-teal-50 border-teal-100",
-    iconColorClass: "text-teal-700",
+  },
+  {
+    id: "nfc-studio",
+    label: "PGA NFC Studio",
+    subtitle: "Manajemen kartu & reader NFC",
+    href: "/nfc-studio",
+    keywords: ["nfc", "kartu", "card", "reader", "biofinger", "studio", "uid"],
   },
   {
     id: "settings",
     label: "Pengaturan",
     subtitle: "Konfigurasi sistem PGA",
     href: "/settings",
-    category: "system",
     keywords: ["pengaturan", "settings", "sistem", "konfigurasi"],
-    icon: Settings,
-    iconBgClass: "bg-slate-100 border-slate-200",
-    iconColorClass: "text-slate-700",
   },
 ];
 
@@ -338,13 +306,6 @@ const editableReportSlugs = [
   "laporan-plastik-kardus-bekas",
 ];
 
-const categoryTabs: { id: LauncherCategory; label: string }[] = [
-  { id: "all", label: "Semua Aplikasi" },
-  { id: "operations", label: "Produksi & Divisi" },
-  { id: "reports", label: "Laporan & Review" },
-  { id: "system", label: "Sistem" },
-];
-
 type OmniSearchItem =
   | {
       kind: "route";
@@ -402,7 +363,6 @@ export default function HomeLauncher({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [category, setCategory] = useState<LauncherCategory>("all");
   const [selectedReport, setSelectedReport] = useState<OperationsReport | null>(
     null,
   );
@@ -418,6 +378,22 @@ export default function HomeLauncher({
 
   const activeRole = authenticated ? role : null;
   const activeRoleMeta = activeRole ? authRoleMeta[activeRole] : null;
+  const isAdminStaff = activeRole === "admin_staff";
+  const canAccessPayroll = canRoleAccessPath(activeRole, "/payroll");
+  const canAccessNfcStudio = canRoleAccessPath(activeRole, "/nfc-studio");
+  const showNfcStudioFooterLink = authenticated
+    ? canAccessNfcStudio
+    : authEnforced || canAccessNfcStudio;
+  const canAccessAbsensiAwal = canRoleAccessPath(
+    activeRole,
+    "/terminals/TERM-GENERAL-01",
+  );
+  const showAbsensiAwalCard = canAccessAbsensiAwal;
+  const showPenggajianCard = authenticated
+    ? canAccessPayroll
+    : authEnforced || canAccessPayroll;
+  const visiblePortalCardCount =
+    1 + (showAbsensiAwalCard ? 1 : 0) + (showPenggajianCard ? 1 : 0);
   const canEditReports = Boolean(
     activeRole && OPERATIONAL_ROLES.includes(activeRole),
   );
@@ -442,17 +418,6 @@ export default function HomeLauncher({
 
   const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
 
-  const visibleApps = useMemo(() => {
-    return launcherApps.filter((app) => {
-      if (category !== "all" && app.category !== category) return false;
-      if (!normalizedQuery) return true;
-      const haystack = [app.label, app.subtitle, ...app.keywords]
-        .join(" ")
-        .toLocaleLowerCase();
-      return haystack.includes(normalizedQuery);
-    });
-  }, [category, normalizedQuery]);
-
   const omniResults = useMemo<OmniSearchItem[]>(() => {
     if (!normalizedQuery) return [];
 
@@ -460,7 +425,26 @@ export default function HomeLauncher({
     const seenHrefs = new Set<string>();
 
     // 1. Pages, Forms & Terminals
+    const shouldHideRoute = (href: string) => {
+      if (authenticated && !canAccessPayroll && href.startsWith("/payroll")) {
+        return true;
+      }
+      if (authenticated && !canAccessNfcStudio && href.startsWith("/nfc-studio")) {
+        return true;
+      }
+      if (
+        isAdminStaff &&
+        (href.startsWith("/attendance") ||
+          href.startsWith("/terminals") ||
+          href.endsWith("/attendance"))
+      ) {
+        return true;
+      }
+      return false;
+    };
+
     for (const app of launcherApps) {
+      if (shouldHideRoute(app.href)) continue;
       const haystack = [app.label, app.subtitle, app.href, ...app.keywords]
         .join(" ")
         .toLocaleLowerCase();
@@ -479,6 +463,7 @@ export default function HomeLauncher({
     }
 
     for (const shortcut of quickFormShortcuts) {
+      if (shouldHideRoute(shortcut.href)) continue;
       const haystack = [
         shortcut.label,
         shortcut.subtitle,
@@ -542,7 +527,16 @@ export default function HomeLauncher({
     }
 
     return results;
-  }, [activeRole, data.employees, data.reports, normalizedQuery]);
+  }, [
+    activeRole,
+    authenticated,
+    canAccessNfcStudio,
+    canAccessPayroll,
+    data.employees,
+    data.reports,
+    isAdminStaff,
+    normalizedQuery,
+  ]);
 
   // Global keyboard shortcut: "/" or Ctrl+K focuses searchbar
   useEffect(() => {
@@ -635,7 +629,7 @@ export default function HomeLauncher({
     omniResults.length > 0 ? Math.min(activeIndex, omniResults.length - 1) : 0;
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-slate-50/90 text-slate-900">
+    <div className="flex min-h-screen flex-col bg-gradient-to-b from-slate-50 via-white to-slate-50/90 text-slate-900">
       {/* Minimal Top Bar */}
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -707,7 +701,7 @@ export default function HomeLauncher({
       </header>
 
       {/* Main Centered Google-style Launcher */}
-      <main className="mx-auto flex w-full max-w-5xl flex-col items-center px-4 pb-16 pt-6 sm:px-6 sm:pt-12">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center px-4 pb-12 pt-6 sm:px-6 sm:pt-12">
         {/* Centered Brand Hero */}
         <div className="text-center">
           <div className="mx-auto mb-3 inline-flex items-center gap-2 rounded-full border border-brand-100 bg-brand-50/70 px-3 py-1 text-[11px] font-semibold tracking-wide text-brand-700">
@@ -876,159 +870,105 @@ export default function HomeLauncher({
           )}
         </div>
 
-        {/* Category Filter Pills */}
-        <div
-          className="mt-6 flex flex-wrap items-center justify-center gap-1.5"
-          role="tablist"
-          aria-label="Filter kategori aplikasi"
-        >
-          {categoryTabs.map((tab) => {
-            const active = category === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setCategory(tab.id)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                  active
-                    ? "bg-navy-900 text-white shadow-xs"
-                    : "border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Google-style App Tiles Grid */}
+        {/* Role-aware Portal Cards: Absensi Awal, Produksi & Penggajian */}
         <section
-          aria-label="Daftar aplikasi dan halaman operasional PGA"
-          className="mt-6 w-full"
+          aria-label="Pilih aplikasi utama PGA"
+          className={`mt-8 grid w-full grid-cols-1 gap-4 ${
+            visiblePortalCardCount === 3
+              ? "max-w-3xl sm:grid-cols-3"
+              : visiblePortalCardCount === 2
+                ? "max-w-2xl sm:grid-cols-2"
+                : "max-w-md"
+          }`}
         >
-          {visibleApps.length > 0 ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-              {visibleApps.map((app) => {
-                const allowed = canRoleAccessPath(activeRole, app.href);
-                const Icon = app.icon;
-                const badgeCount =
-                  app.badgeKey === "pendingApprovals" && ready
-                    ? pendingApprovalCount
-                    : 0;
+          {/* Card 1: Absensi Awal (disembunyikan untuk Admin) */}
+          {showAbsensiAwalCard && (
+            <Link
+              href="/terminals/TERM-GENERAL-01"
+              className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-md"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-sky-600 text-white shadow-xs transition-transform group-hover:scale-105">
+                  <QrCode size={20} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="truncate text-base font-semibold text-slate-900 group-hover:text-sky-700">
+                    Absensi Awal
+                  </h2>
+                  <p className="truncate text-xs text-slate-500">
+                    {authenticated
+                      ? "Terminal absensi awal"
+                      : "Scan langsung tanpa login"}
+                  </p>
+                </div>
+              </div>
+              <ArrowRight
+                size={17}
+                className="shrink-0 text-slate-400 transition-transform group-hover:translate-x-1 group-hover:text-sky-600"
+                aria-hidden="true"
+              />
+            </Link>
+          )}
 
-                const tileBody = (
-                  <>
-                    {/* Top-right indicator (Lock when frozen, or live counter badge) */}
-                    {!allowed ? (
-                      <span
-                        className="absolute right-3 top-3 grid h-6 w-6 place-items-center rounded-full bg-slate-200/90 text-slate-500"
-                        title="Terkunci untuk level akun saat ini"
-                      >
-                        <Lock size={12} aria-hidden="true" />
-                      </span>
-                    ) : badgeCount > 0 ? (
-                      <span className="tabular absolute right-3 top-3 inline-flex min-w-6 items-center justify-center rounded-full bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold text-white shadow-xs">
-                        {badgeCount}
-                      </span>
-                    ) : null}
-
-                    {/* App Icon */}
-                    <div
-                      className={`grid h-14 w-14 place-items-center rounded-2xl border transition-transform duration-200 ${
-                        !allowed
-                          ? "border-slate-200 bg-slate-100 grayscale opacity-60"
-                          : `${app.iconBgClass} group-hover:scale-105`
-                      }`}
-                    >
-                      {app.productionTypeId ? (
-                        <ProductionLineIcon
-                          productionTypeId={app.productionTypeId}
-                          size="sm"
-                        />
-                      ) : Icon ? (
-                        <Icon
-                          size={24}
-                          className={!allowed ? "text-slate-400" : app.iconColorClass}
-                          aria-hidden="true"
-                        />
-                      ) : null}
-                    </div>
-
-                    {/* App Label & Subtitle */}
-                    <div className="mt-3 text-center">
-                      <p
-                        className={`text-sm font-semibold leading-snug ${
-                          !allowed
-                            ? "line-through decoration-slate-400 text-slate-400"
-                            : "text-slate-900 group-hover:text-brand-700"
-                        }`}
-                      >
-                        {app.label}
-                      </p>
-                      <p
-                        className={`mt-0.5 line-clamp-1 text-[11px] ${
-                          !allowed ? "text-slate-400" : "text-slate-500"
-                        }`}
-                      >
-                        {!allowed ? "Akses dibatasi" : app.subtitle}
-                      </p>
-                    </div>
-                  </>
-                );
-
-                if (!allowed) {
-                  return (
-                    <div
-                      key={app.id}
-                      aria-disabled="true"
-                      title={
-                        authenticated
-                          ? "Menu ini terkunci untuk level akun Anda"
-                          : "Masuk dengan password level staff yang sesuai untuk membuka"
-                      }
-                      className="relative flex cursor-not-allowed flex-col items-center rounded-2xl border border-slate-200/80 bg-slate-100/70 p-4 transition-colors hover:bg-slate-200/75"
-                    >
-                      {tileBody}
-                    </div>
-                  );
-                }
-
-                return (
-                  <Link
-                    key={app.id}
-                    href={app.href}
-                    className="group relative flex flex-col items-center rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-md hover:shadow-slate-900/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                  >
-                    {tileBody}
-                  </Link>
-                );
-              })}
+          {/* Card 2: Produksi */}
+          <Link
+            href="/dashboard"
+            className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-600 text-white shadow-xs transition-transform group-hover:scale-105">
+                <Factory size={20} aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="truncate text-base font-semibold text-slate-900 group-hover:text-brand-700">
+                  Produksi
+                </h2>
+                <p className="truncate text-xs text-slate-500">
+                  Operasional &amp; laporan
+                </p>
+              </div>
             </div>
-          ) : (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white/80 p-8 text-center">
-              <p className="text-sm font-medium text-slate-700">
-                Tidak ada ikon aplikasi yang cocok dengan &ldquo;{searchQuery}&rdquo;.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery("");
-                  setCategory("all");
-                }}
-                className="mt-3 text-xs font-semibold text-brand-700 hover:underline"
-              >
-                Tampilkan semua aplikasi
-              </button>
-            </div>
+            <ArrowRight
+              size={17}
+              className="shrink-0 text-slate-400 transition-transform group-hover:translate-x-1 group-hover:text-brand-600"
+              aria-hidden="true"
+            />
+          </Link>
+
+          {/* Card 3: Penggajian (hanya tampil untuk Manager, HRD, Developer, atau sebelum login) */}
+          {showPenggajianCard && (
+            <Link
+              href={canAccessPayroll ? "/payroll" : "/login?next=%2Fpayroll"}
+              className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white shadow-xs transition-transform group-hover:scale-105">
+                  <Wallet size={20} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="truncate text-base font-semibold text-slate-900 group-hover:text-emerald-700">
+                    Penggajian
+                  </h2>
+                  <p className="truncate text-xs text-slate-500">
+                    {canAccessPayroll
+                      ? "Gaji harian, borongan & tarif"
+                      : "Masuk HRD / Manajer"}
+                  </p>
+                </div>
+              </div>
+              <ArrowRight
+                size={17}
+                className="shrink-0 text-slate-400 transition-transform group-hover:translate-x-1 group-hover:text-emerald-600"
+                aria-hidden="true"
+              />
+            </Link>
           )}
         </section>
 
         {/* Compact Live Operational Pulse Strip */}
         <section
           aria-label="Ringkasan singkat hari ini"
-          className="mt-10 flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white/90 px-5 py-3.5 text-xs text-slate-600 shadow-2xs"
+          className="mt-6 flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white/90 px-5 py-3 text-xs text-slate-600 shadow-2xs"
         >
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <span>
@@ -1069,6 +1009,32 @@ export default function HomeLauncher({
           </Link>
         </section>
       </main>
+
+      {/* Portal Home Footer with PGA NFC Studio */}
+      <footer className="mt-auto border-t border-slate-200/80 bg-white/80 backdrop-blur-xs">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 text-xs text-slate-500 sm:px-6">
+          <p className="font-medium text-slate-500">
+            PT Pancaran Gemilang Abadi · PGA Operations System
+          </p>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {showNfcStudioFooterLink && (
+              <Link
+                href={
+                  canAccessNfcStudio
+                    ? "/nfc-studio"
+                    : "/login?next=%2Fnfc-studio"
+                }
+                className="inline-flex min-h-9 items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-navy-900/30 hover:bg-navy-900 hover:text-white"
+              >
+                <Nfc size={14} aria-hidden="true" />
+                <span>PGA NFC Studio</span>
+                <ArrowRight size={13} aria-hidden="true" />
+              </Link>
+            )}
+          </div>
+        </div>
+      </footer>
 
       {/* Report Detail Modal (opened when clicking a report from Omni-Search) */}
       <ReportDetail

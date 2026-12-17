@@ -1,0 +1,1008 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  canRoleAccessPath,
+  PAYROLL_ACCESS_ROLES,
+  PAYROLL_APPROVE_ROLES,
+} from "@/lib/authRoles";
+import {
+  authenticateOperationsPassword,
+  createOperationsSessionToken,
+  operationsSessionCookie,
+} from "@/lib/operationsAuth";
+import { guardPayrollApiRequest } from "@/lib/payroll/apiAccess";
+import {
+  calculatePayrollPeriod,
+  resolveEffectiveRate,
+} from "@/lib/payroll/engine";
+import {
+  addMoney,
+  dividePieceworkUnrounded,
+  multiplyQuantityByRate,
+  roundRupiah,
+  sumHighPrecisionMoney,
+  sumMoney,
+} from "@/lib/payroll/money";
+import {
+  validateCreateManualPieceworkPayload,
+  validateCreateRatePayload,
+  validateTransitionPeriodStatusPayload,
+} from "@/lib/payroll/validation";
+import type {
+  AttendanceRecord,
+  Employee,
+  OperationsReport,
+} from "@/types/operations";
+import type {
+  PayrollActivityRule,
+  PayrollRateConfig,
+} from "@/types/payroll";
+
+const BASE_RULES: PayrollActivityRule[] = [
+  {
+    id: "rule-awal",
+    ruleCode: "RULE-AWAL-EXCLUDED",
+    label: "Absensi Awal",
+    divisionId: "operations",
+    terminalId: "TERM-GENERAL-01",
+    productionTypeId: null,
+    attendanceRole: null,
+    payrollScheme: "excluded",
+    priority: 10,
+    isActive: true,
+    notes: null,
+    updatedBy: "Sistem",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "rule-cleaning-ops",
+    ruleCode: "RULE-CLEANING-OPS",
+    label: "Kebersihan",
+    divisionId: "operations",
+    terminalId: "TERM-CLEANING-OPS-01",
+    productionTypeId: null,
+    attendanceRole: null,
+    payrollScheme: "daily_standard",
+    priority: 20,
+    isActive: true,
+    notes: null,
+    updatedBy: "Sistem",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "rule-cleaning-div",
+    ruleCode: "RULE-CLEANING-DIV",
+    label: "Divisi Kebersihan",
+    divisionId: "cleaning",
+    terminalId: null,
+    productionTypeId: null,
+    attendanceRole: null,
+    payrollScheme: "daily_standard",
+    priority: 25,
+    isActive: true,
+    notes: null,
+    updatedBy: "Sistem",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "rule-sapu-mobil",
+    ruleCode: "RULE-SAPU-MOBIL",
+    label: "Sapu Mobil",
+    divisionId: "operations",
+    terminalId: "TERM-TRUCK-SWEEP-01",
+    productionTypeId: null,
+    attendanceRole: null,
+    payrollScheme: "daily_standard",
+    priority: 20,
+    isActive: true,
+    notes: null,
+    updatedBy: "Sistem",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "rule-helper-gudang",
+    ruleCode: "RULE-OPS-HELPER-GUDANG",
+    label: "Helper Gudang",
+    divisionId: "operations",
+    terminalId: "TERM-HELPER-GUDANG-01",
+    productionTypeId: null,
+    attendanceRole: null,
+    payrollScheme: "daily_machine",
+    priority: 30,
+    isActive: true,
+    notes: null,
+    updatedBy: "Sistem",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "rule-forklift",
+    ruleCode: "RULE-OPS-FORKLIFT",
+    label: "Forklift",
+    divisionId: "operations",
+    terminalId: "TERM-FORKLIFT-01",
+    productionTypeId: null,
+    attendanceRole: null,
+    payrollScheme: "daily_machine",
+    priority: 30,
+    isActive: true,
+    notes: null,
+    updatedBy: "Sistem",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "rule-prod-operator",
+    ruleCode: "RULE-PROD-OPERATOR",
+    label: "Operator Mesin",
+    divisionId: "production",
+    terminalId: null,
+    productionTypeId: null,
+    attendanceRole: "machine_operator",
+    payrollScheme: "daily_machine",
+    priority: 40,
+    isActive: true,
+    notes: null,
+    updatedBy: "Sistem",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "rule-tapioka-1kg-staff",
+    ruleCode: "RULE-TAPIOKA-1KG-STAFF",
+    label: "Staf Produksi Tapioka 1 kg",
+    divisionId: "production",
+    terminalId: null,
+    productionTypeId: "tapioka-1kg",
+    attendanceRole: "production_staff",
+    payrollScheme: "piecework_kanji",
+    priority: 50,
+    isActive: true,
+    notes: null,
+    updatedBy: "Sistem",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+];
+
+const BASE_RATES: PayrollRateConfig[] = [
+  {
+    id: "rate-daily-std",
+    rateCategory: "daily_standard",
+    code: "HARIAN-BIASA",
+    label: "Harian Biasa",
+    employeeId: null,
+    productVariant: null,
+    unit: "hari",
+    rateAmount: 131000,
+    effectiveFrom: "2026-01-01",
+    effectiveTo: null,
+    isActive: true,
+    notes: null,
+    createdBy: "HRD",
+    updatedBy: "HRD",
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "rate-mach-emp1",
+    rateCategory: "daily_machine",
+    code: "MESIN-EMP-001",
+    label: "Harian Mesin Andi",
+    employeeId: "EMP-001",
+    productVariant: null,
+    unit: "hari",
+    rateAmount: 155000,
+    effectiveFrom: "2026-01-01",
+    effectiveTo: null,
+    isActive: true,
+    notes: null,
+    createdBy: "HRD",
+    updatedBy: "HRD",
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "rate-mach-emp2",
+    rateCategory: "daily_machine",
+    code: "MESIN-EMP-002",
+    label: "Harian Mesin Budi",
+    employeeId: "EMP-002",
+    productVariant: null,
+    unit: "hari",
+    rateAmount: 170000,
+    effectiveFrom: "2026-01-01",
+    effectiveTo: null,
+    isActive: true,
+    notes: null,
+    createdBy: "HRD",
+    updatedBy: "HRD",
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "rate-kanji-1kg",
+    rateCategory: "piecework_kanji",
+    code: "KANJI-1KG",
+    label: "Kanji 1 kg",
+    employeeId: null,
+    productVariant: "kanji_1kg",
+    unit: "zak",
+    rateAmount: 455,
+    effectiveFrom: "2026-01-01",
+    effectiveTo: null,
+    isActive: true,
+    notes: null,
+    createdBy: "HRD",
+    updatedBy: "HRD",
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "rate-kanji-500gr",
+    rateCategory: "piecework_kanji",
+    code: "KANJI-500GR",
+    label: "Kanji 1/2 kg",
+    employeeId: null,
+    productVariant: "kanji_500gr",
+    unit: "zak",
+    rateAmount: 565,
+    effectiveFrom: "2026-01-01",
+    effectiveTo: null,
+    isActive: true,
+    notes: null,
+    createdBy: "HRD",
+    updatedBy: "HRD",
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "rate-kanji-2kg",
+    rateCategory: "piecework_kanji",
+    code: "KANJI-2KG",
+    label: "Kanji 2 kg",
+    employeeId: null,
+    productVariant: "kanji_2kg",
+    unit: "zak",
+    rateAmount: 538,
+    effectiveFrom: "2026-01-01",
+    effectiveTo: null,
+    isActive: true,
+    notes: null,
+    createdBy: "HRD",
+    updatedBy: "HRD",
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "rate-cinnamon-dus",
+    rateCategory: "piecework_cinnamon",
+    code: "KAYU-MANIS-DUS",
+    label: "Kayu Manis",
+    employeeId: null,
+    productVariant: "cinnamon_dus",
+    unit: "dus",
+    rateAmount: 38400,
+    effectiveFrom: "2026-01-01",
+    effectiveTo: null,
+    isActive: true,
+    notes: null,
+    createdBy: "HRD",
+    updatedBy: "HRD",
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+];
+
+const EMPLOYEES: Employee[] = [
+  { id: "EMP-001", barcode: "PGA-0001", name: "Andi", role: "Operator Mesin" },
+  { id: "EMP-002", barcode: "PGA-0002", name: "Budi", role: "Forklift" },
+  { id: "EMP-003", barcode: "PGA-0003", name: "Candra", role: "Staff Produksi" },
+  {
+    id: "EMP-TEST",
+    barcode: "PGA-9999",
+    name: "Pegawai Uji Coba",
+    role: "Operator Mesin",
+    isTestRecord: true,
+  },
+];
+
+describe("Payroll decimal-safe money math", () => {
+  it("avoids JavaScript floating-point drift on decimal multiplication and sums", () => {
+    expect(multiplyQuantityByRate(100, 455)).toBe(45500);
+    expect(multiplyQuantityByRate(37, 565)).toBe(20905);
+    expect(multiplyQuantityByRate(12, 538)).toBe(6456);
+    expect(multiplyQuantityByRate(15, 38400)).toBe(576000);
+    expect(addMoney(0.1, 0.2)).toBe(0.3);
+    expect(sumMoney([131000, 155000, 170000])).toBe(456000);
+  });
+});
+
+describe("Payroll Calculation Engine — Fase 4 Scenarios", () => {
+  it("1. calculates Harian Biasa (Cleaning & Sapu Mobil) at Rp131.000/day, excluding AWAL & test records", () => {
+    const attendance: AttendanceRecord[] = [
+      // Apel pagi AWAL must be excluded from daily pay
+      {
+        id: "att-awal-1",
+        employeeId: "EMP-003",
+        divisionId: "operations",
+        terminalId: "TERM-GENERAL-01",
+        workDate: "2026-12-07",
+        scannedAt: "2026-12-07T00:45:00Z",
+        checkInAt: "2026-12-07T00:45:00Z",
+        checkOutAt: "2026-12-07T10:00:00Z",
+        workDurationMinutes: 540,
+        method: "barcode",
+      },
+      {
+        id: "att-clean-1",
+        employeeId: "EMP-003",
+        divisionId: "operations",
+        terminalId: "TERM-CLEANING-OPS-01",
+        workDate: "2026-12-07",
+        scannedAt: "2026-12-07T01:00:00Z",
+        checkInAt: "2026-12-07T01:00:00Z",
+        checkOutAt: "2026-12-07T10:00:00Z",
+        workDurationMinutes: 540,
+        method: "barcode",
+      },
+      {
+        id: "att-sapu-1",
+        employeeId: "EMP-003",
+        divisionId: "operations",
+        terminalId: "TERM-TRUCK-SWEEP-01",
+        workDate: "2026-12-08",
+        scannedAt: "2026-12-08T01:00:00Z",
+        checkInAt: "2026-12-08T01:00:00Z",
+        checkOutAt: "2026-12-08T10:00:00Z",
+        workDurationMinutes: 540,
+        method: "barcode",
+      },
+      // Test employee must be completely ignored
+      {
+        id: "att-test-1",
+        employeeId: "EMP-TEST",
+        divisionId: "operations",
+        terminalId: "TERM-CLEANING-OPS-01",
+        workDate: "2026-12-07",
+        scannedAt: "2026-12-07T01:00:00Z",
+        checkInAt: "2026-12-07T01:00:00Z",
+        checkOutAt: "2026-12-07T10:00:00Z",
+        workDurationMinutes: 540,
+        method: "barcode",
+      },
+    ];
+
+    const result = calculatePayrollPeriod({
+      startDate: "2026-12-07",
+      endDate: "2026-12-12",
+      employees: EMPLOYEES,
+      attendanceRecords: attendance,
+      operationsReports: [],
+      rateConfigs: BASE_RATES,
+      activityRules: BASE_RULES,
+      calculatedBy: "HRD",
+    });
+
+    expect(result.employeeSummaries).toHaveLength(1);
+    expect(result.employeeSummaries[0].employeeId).toBe("EMP-003");
+    expect(result.employeeSummaries[0].dailyStandardDays).toBe(2);
+    expect(result.employeeSummaries[0].dailyStandardAmount).toBe(262000);
+    expect(result.employeeSummaries[0].totalConfirmedPay).toBe(262000);
+    expect(result.employeeSummaries[0].status).toBe("ready");
+  });
+
+  it("2. calculates Harian Mesin using different per-employee rates and flags missing rates", () => {
+    const attendance: AttendanceRecord[] = [
+      {
+        id: "att-m-1",
+        employeeId: "EMP-001",
+        divisionId: "operations",
+        terminalId: "TERM-HELPER-GUDANG-01",
+        workDate: "2026-12-07",
+        scannedAt: "2026-12-07T01:00:00Z",
+        checkInAt: "2026-12-07T01:00:00Z",
+        checkOutAt: "2026-12-07T10:00:00Z",
+        workDurationMinutes: 540,
+        method: "barcode",
+      },
+      {
+        id: "att-m-2",
+        employeeId: "EMP-002",
+        divisionId: "operations",
+        terminalId: "TERM-FORKLIFT-01",
+        workDate: "2026-12-07",
+        scannedAt: "2026-12-07T01:00:00Z",
+        checkInAt: "2026-12-07T01:00:00Z",
+        checkOutAt: "2026-12-07T10:00:00Z",
+        workDurationMinutes: 540,
+        method: "barcode",
+      },
+      // EMP-003 has no daily_machine rate -> must be flagged missing_rate
+      {
+        id: "att-m-3",
+        employeeId: "EMP-003",
+        divisionId: "production",
+        productionTypeId: "tapioka-1kg",
+        terminalId: "TERM-TAPIOKA-1KG-01",
+        attendanceRole: "machine_operator",
+        workDate: "2026-12-07",
+        scannedAt: "2026-12-07T01:00:00Z",
+        checkInAt: "2026-12-07T01:00:00Z",
+        checkOutAt: "2026-12-07T10:00:00Z",
+        workDurationMinutes: 540,
+        method: "barcode",
+      },
+    ];
+
+    const result = calculatePayrollPeriod({
+      startDate: "2026-12-07",
+      endDate: "2026-12-12",
+      employees: EMPLOYEES,
+      attendanceRecords: attendance,
+      operationsReports: [],
+      rateConfigs: BASE_RATES,
+      activityRules: BASE_RULES,
+      calculatedBy: "HRD",
+    });
+
+    const emp1 = result.employeeSummaries.find((s) => s.employeeId === "EMP-001")!;
+    const emp2 = result.employeeSummaries.find((s) => s.employeeId === "EMP-002")!;
+    const emp3 = result.employeeSummaries.find((s) => s.employeeId === "EMP-003")!;
+
+    expect(emp1.dailyMachineAmount).toBe(155000);
+    expect(emp2.dailyMachineAmount).toBe(170000);
+    expect(emp3.dailyMachineAmount).toBe(0);
+    expect(emp3.status).toBe("pending_validation");
+    expect(
+      result.dailyEntries.find((e) => e.employeeId === "EMP-003")?.validationStatus,
+    ).toBe("missing_rate");
+  });
+
+  it("3. calculates Borongan Kanji (1 kg, 1/2 kg, 2 kg) & Kayu Manis without auto-splitting to individuals", () => {
+    const attendance: AttendanceRecord[] = [
+      {
+        id: "att-pw-1",
+        employeeId: "EMP-001",
+        divisionId: "production",
+        productionTypeId: "tapioka-1kg",
+        terminalId: "TERM-TAPIOKA-1KG-01",
+        attendanceRole: "production_staff",
+        workDate: "2026-12-08",
+        scannedAt: "2026-12-08T01:00:00Z",
+        checkInAt: "2026-12-08T01:00:00Z",
+        checkOutAt: "2026-12-08T10:00:00Z",
+        workDurationMinutes: 540,
+        method: "barcode",
+      },
+      {
+        id: "att-pw-2",
+        employeeId: "EMP-003",
+        divisionId: "production",
+        productionTypeId: "tapioka-1kg",
+        terminalId: "TERM-TAPIOKA-1KG-01",
+        attendanceRole: "production_staff",
+        workDate: "2026-12-08",
+        scannedAt: "2026-12-08T01:00:00Z",
+        checkInAt: "2026-12-08T01:00:00Z",
+        checkOutAt: "2026-12-08T10:00:00Z",
+        workDurationMinutes: 540,
+        method: "barcode",
+      },
+    ];
+
+    const tapiocaReport: OperationsReport = {
+      id: "rep-tapioka-1",
+      reportNumber: "PRD-20261208-001",
+      reportName: "Produksi Tepung Tapioka",
+      department: "Produksi",
+      divisionId: "production",
+      productionTypeId: "tapioka-1kg",
+      reportDate: "2026-12-08",
+      submittedBy: "SPV",
+      status: "approved",
+      createdAt: "2026-12-08T10:30:00Z",
+      tapiocaProduction: {
+        selectedProductTypes: [
+          "Tepung Tapioka 1 kg",
+          "Tepung Tapioka 500 gr",
+          "Tepung Tapioka 2 kg",
+          "Tepung Tapioka 200 gr",
+        ],
+        operatorNames: [],
+        technicianNames: [],
+        machineCounters: [],
+        staffAssignments: [
+          { name: "Andi", task: "packing", machineNumber: 1, sewingMachineNumber: null, color: null },
+          { name: "Candra", task: "packing", machineNumber: 2, sewingMachineNumber: null, color: null },
+        ],
+        conveyorCounter: null,
+        counterDifference: null,
+        plasticRollKilograms: null,
+        wasteTotals: {
+          rejectSheets: null,
+          wastePeKg: null,
+          wasteCoverRollKg: null,
+          wasteCardboardRollKg: null,
+        },
+        wasteRecords: [],
+        products: [
+          { productType: "Tepung Tapioka 1 kg", sacks: 200 }, // 200 * 455 = 91.000
+          { productType: "Tepung Tapioka 500 gr", sacks: 100 }, // 100 * 565 = 56.500
+          { productType: "Tepung Tapioka 2 kg", sacks: 50 }, // 50 * 538 = 26.900
+          { productType: "Tepung Tapioka 200 gr", sacks: 40 }, // No rate -> blocked_missing_rate
+        ],
+        rawMaterials: [],
+      },
+    };
+
+    const result = calculatePayrollPeriod({
+      startDate: "2026-12-07",
+      endDate: "2026-12-12",
+      employees: EMPLOYEES,
+      attendanceRecords: attendance,
+      operationsReports: [tapiocaReport],
+      manualPieceworkBatches: [
+        {
+          id: "manual-km-1",
+          workDate: "2026-12-09",
+          payrollScheme: "piecework_cinnamon",
+          productVariant: "cinnamon_dus",
+          productLabel: "Borongan Kayu Manis",
+          outputQuantity: 10, // 10 * 38.400 = 384.000
+          outputUnit: "dus",
+          participantEmployeeIds: ["EMP-002", "EMP-003"],
+          createdBy: "HRD",
+        },
+      ],
+      rateConfigs: BASE_RATES,
+      activityRules: BASE_RULES,
+      calculatedBy: "HRD",
+    });
+
+    const b1kg = result.pieceworkBatches.find((b) => b.productVariant === "kanji_1kg")!;
+    const b500 = result.pieceworkBatches.find((b) => b.productVariant === "kanji_500gr")!;
+    const b2kg = result.pieceworkBatches.find((b) => b.productVariant === "kanji_2kg")!;
+    const b200 = result.pieceworkBatches.find((b) => b.productVariant === "kanji_200gr")!;
+    const bKm = result.pieceworkBatches.find((b) => b.productVariant === "cinnamon_dus")!;
+
+    expect(b1kg.totalProductionValue).toBe(91000);
+    expect(b500.totalProductionValue).toBe(56500);
+    expect(b2kg.totalProductionValue).toBe(26900);
+    expect(b200.allocationStatus).toBe("blocked_missing_rate");
+    expect(bKm.totalProductionValue).toBe(384000);
+
+    // Confirmed HRD rule: equal split across attending workers WITHOUT daily rounding
+    expect(b1kg.allocationStatus).toBe("allocated");
+    expect(b500.allocationStatus).toBe("allocated");
+    expect(b2kg.allocationStatus).toBe("allocated");
+    expect(bKm.allocationStatus).toBe("allocated");
+
+    expect(b1kg.participants[0].allocatedAmount).toBe(45500); // 91.000 / 2
+    expect(b500.participants[0].allocatedAmount).toBe(28250); // 56.500 / 2
+    expect(b2kg.participants[0].allocatedAmount).toBe(13450); // 26.900 / 2
+    expect(bKm.participants[0].allocatedAmount).toBe(192000); // 384.000 / 2
+
+    // EMP-001 gets sum of allocated Kanji shares (45.500 + 28.250 + 13.450 = 87.200)
+    // while b200 (missing rate) keeps status pending_validation
+    const emp1 = result.employeeSummaries.find((s) => s.employeeId === "EMP-001")!;
+    expect(emp1.pieceworkBatchCount).toBe(4);
+    expect(emp1.pieceworkAllocatedAmount).toBe(87200);
+    expect(emp1.totalConfirmedPay).toBe(87200);
+    expect(emp1.status).toBe("pending_validation");
+  });
+
+  it("3b. matches HRD Excel scenario: Asrianti 11 Des 2026 Kanji 1 kg (6033 zak x Rp455 / 17 org) with rounding ONLY after Day 6", () => {
+    const team17: Employee[] = [
+      { id: "EMP-ASRI", barcode: "PGA-0101", name: "Asrianti", role: "Staff Produksi" },
+      ...Array.from({ length: 16 }, (_, idx) => ({
+        id: `EMP-T${String(idx + 2).padStart(2, "0")}`,
+        barcode: `PGA-${String(idx + 102).padStart(4, "0")}`,
+        name: `Pekerja ${idx + 2}`,
+        role: "Staff Produksi",
+      })),
+    ];
+
+    const dates = [
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+      "2026-12-11",
+      "2026-12-12",
+    ];
+
+    // Verify single day (11 Des 2026): 6033 * 455 = 2.745.015 / 17 = 161.471,470588 (unrounded)
+    const dailyGross = multiplyQuantityByRate(6033, 455);
+    expect(dailyGross).toBe(2745015);
+    const dailyPerWorker = dividePieceworkUnrounded(dailyGross, 17);
+    expect(dailyPerWorker).toBeCloseTo(161471.470588, 5);
+
+    // Verify 6 workdays accumulation WITHOUT per-day rounding, then rounded once at Day 6:
+    // 6 * (2.745.015 / 17) = 968.828,823529 -> rounded = 968.829 (NOT 6 * 161.471 = 968.826!)
+    const sixDayRaw = sumHighPrecisionMoney(Array(6).fill(dailyPerWorker));
+    expect(sixDayRaw).toBeCloseTo(968828.823528, 4);
+    expect(roundRupiah(sixDayRaw)).toBe(968829);
+
+    // Run full Payroll Calculation Engine across 6 workdays for 17 workers including Asrianti
+    const result = calculatePayrollPeriod({
+      startDate: "2026-12-07",
+      endDate: "2026-12-12",
+      employees: team17,
+      attendanceRecords: [],
+      operationsReports: [],
+      manualPieceworkBatches: dates.map((workDate, idx) => ({
+        id: `batch-kanji-d${idx + 1}`,
+        workDate,
+        payrollScheme: "piecework_kanji",
+        productVariant: "kanji_1kg",
+        productLabel: "Borongan Kanji 1 kg",
+        outputQuantity: 6033,
+        outputUnit: "zak",
+        participantEmployeeIds: team17.map((e) => e.id),
+        createdBy: "HRD",
+      })),
+      rateConfigs: BASE_RATES,
+      activityRules: BASE_RULES,
+      calculatedBy: "HRD",
+    });
+
+    const dec11Batch = result.pieceworkBatches.find((b) => b.workDate === "2026-12-11")!;
+    expect(dec11Batch.totalProductionValue).toBe(2745015);
+    expect(dec11Batch.participants).toHaveLength(17);
+    const asriantiDec11 = dec11Batch.participants.find((p) => p.employeeId === "EMP-ASRI")!;
+    expect(asriantiDec11.allocatedAmount).toBeCloseTo(161471.470588, 5);
+
+    const asriantiSummary = result.employeeSummaries.find((s) => s.employeeId === "EMP-ASRI")!;
+    expect(asriantiSummary.pieceworkBatchCount).toBe(6);
+    expect(asriantiSummary.pieceworkAllocatedAmount).toBeCloseTo(968828.823528, 4);
+    expect(asriantiSummary.totalConfirmedPay).toBe(968829);
+    expect(asriantiSummary.status).toBe("ready");
+  });
+
+  it("3c. combines Harian Biasa + Harian Mesin + Borongan Kanji in one employee's 6-day total pay based on actual jobs worked", () => {
+    const team17: Employee[] = [
+      { id: "EMP-001", barcode: "PGA-0001", name: "Andi", role: "Operator Mesin" },
+      ...Array.from({ length: 16 }, (_, idx) => ({
+        id: `EMP-X${String(idx + 2).padStart(2, "0")}`,
+        barcode: `PGA-${String(idx + 202).padStart(4, "0")}`,
+        name: `Tim ${idx + 2}`,
+        role: "Staff Produksi",
+      })),
+    ];
+
+    const result = calculatePayrollPeriod({
+      startDate: "2026-12-07",
+      endDate: "2026-12-12",
+      employees: team17,
+      attendanceRecords: [
+        // Day 1: Harian Biasa (Cleaning) -> Rp131.000
+        {
+          id: "att-mix-1",
+          employeeId: "EMP-001",
+          divisionId: "operations",
+          terminalId: "TERM-CLEANING-OPS-01",
+          workDate: "2026-12-07",
+          scannedAt: "2026-12-07T01:00:00Z",
+          checkInAt: "2026-12-07T01:00:00Z",
+          checkOutAt: "2026-12-07T10:00:00Z",
+          workDurationMinutes: 540,
+          method: "barcode",
+        },
+        // Day 2: Harian Mesin (Helper Gudang) -> Rp155.000 (EMP-001 personal rate)
+        {
+          id: "att-mix-2",
+          employeeId: "EMP-001",
+          divisionId: "operations",
+          terminalId: "TERM-HELPER-GUDANG-01",
+          workDate: "2026-12-08",
+          scannedAt: "2026-12-08T01:00:00Z",
+          checkInAt: "2026-12-08T01:00:00Z",
+          checkOutAt: "2026-12-08T10:00:00Z",
+          workDurationMinutes: 540,
+          method: "barcode",
+        },
+      ],
+      operationsReports: [],
+      manualPieceworkBatches: [
+        // Days 3..6: 4 days Borongan Kanji 1 kg (6033 zak * Rp455 / 17 = Rp161.471,470588/day)
+        "2026-12-09",
+        "2026-12-10",
+        "2026-12-11",
+        "2026-12-12",
+      ].map((workDate, idx) => ({
+        id: `mix-batch-${idx + 1}`,
+        workDate,
+        payrollScheme: "piecework_kanji" as const,
+        productVariant: "kanji_1kg",
+        productLabel: "Borongan Kanji 1 kg",
+        outputQuantity: 6033,
+        outputUnit: "zak" as const,
+        participantEmployeeIds: team17.map((e) => e.id),
+        createdBy: "HRD",
+      })),
+      rateConfigs: BASE_RATES,
+      activityRules: BASE_RULES,
+      calculatedBy: "HRD",
+    });
+
+    const emp1 = result.employeeSummaries.find((s) => s.employeeId === "EMP-001")!;
+    // 131.000 + 155.000 + (4 * 161.471,470588 = 645.885,882352) = 931.885,882352 -> rounded = 931.886
+    expect(emp1.dailyStandardAmount).toBe(131000);
+    expect(emp1.dailyMachineAmount).toBe(155000);
+    expect(emp1.pieceworkAllocatedAmount).toBeCloseTo(645885.882352, 4);
+    expect(emp1.totalConfirmedPay).toBe(931886);
+    expect(emp1.status).toBe("ready");
+  });
+
+  it("4. handles employee job transfers (same scheme = 1 day, cross-scheme = multi_activity_review) & different systems across different days", () => {
+    const attendance: AttendanceRecord[] = [
+      // Day 1 (EMP-001): Harian Biasa (Cleaning) -> Rp131.000
+      {
+        id: "att-d1",
+        employeeId: "EMP-001",
+        divisionId: "operations",
+        terminalId: "TERM-CLEANING-OPS-01",
+        workDate: "2026-12-07",
+        scannedAt: "2026-12-07T01:00:00Z",
+        checkInAt: "2026-12-07T01:00:00Z",
+        checkOutAt: "2026-12-07T10:00:00Z",
+        workDurationMinutes: 540,
+        method: "barcode",
+      },
+      // Day 2 (EMP-001): Moves within SAME Harian Mesin scheme (Helper Gudang -> Forklift) => 1 day (Rp155.000), NOT 2x!
+      {
+        id: "att-d2-a",
+        employeeId: "EMP-001",
+        divisionId: "operations",
+        terminalId: "TERM-HELPER-GUDANG-01",
+        workDate: "2026-12-08",
+        scannedAt: "2026-12-08T01:00:00Z",
+        checkInAt: "2026-12-08T01:00:00Z",
+        checkOutAt: "2026-12-08T05:00:00Z",
+        workDurationMinutes: 240,
+        method: "barcode",
+      },
+      {
+        id: "att-d2-b",
+        employeeId: "EMP-001",
+        divisionId: "operations",
+        terminalId: "TERM-FORKLIFT-01",
+        workDate: "2026-12-08",
+        scannedAt: "2026-12-08T05:05:00Z",
+        checkInAt: "2026-12-08T05:05:00Z",
+        checkOutAt: "2026-12-08T10:00:00Z",
+        workDurationMinutes: 295,
+        method: "barcode",
+      },
+      // Day 3 (EMP-001): Cross-scheme transfer (Cleaning -> Forklift) => flagged multi_activity_review
+      {
+        id: "att-d3-a",
+        employeeId: "EMP-001",
+        divisionId: "operations",
+        terminalId: "TERM-CLEANING-OPS-01",
+        workDate: "2026-12-09",
+        scannedAt: "2026-12-09T01:00:00Z",
+        checkInAt: "2026-12-09T01:00:00Z",
+        checkOutAt: "2026-12-09T05:00:00Z",
+        workDurationMinutes: 240,
+        method: "barcode",
+      },
+      {
+        id: "att-d3-b",
+        employeeId: "EMP-001",
+        divisionId: "operations",
+        terminalId: "TERM-FORKLIFT-01",
+        workDate: "2026-12-09",
+        scannedAt: "2026-12-09T05:05:00Z",
+        checkInAt: "2026-12-09T05:05:00Z",
+        checkOutAt: "2026-12-09T10:00:00Z",
+        workDurationMinutes: 295,
+        method: "barcode",
+      },
+    ];
+
+    const result = calculatePayrollPeriod({
+      startDate: "2026-12-07",
+      endDate: "2026-12-12",
+      employees: EMPLOYEES,
+      attendanceRecords: attendance,
+      operationsReports: [],
+      rateConfigs: BASE_RATES,
+      activityRules: BASE_RULES,
+      calculatedBy: "HRD",
+    });
+
+    const emp1 = result.employeeSummaries.find((s) => s.employeeId === "EMP-001")!;
+    expect(emp1.dailyStandardDays).toBe(1);
+    expect(emp1.dailyStandardAmount).toBe(131000);
+    expect(emp1.dailyMachineDays).toBe(1);
+    expect(emp1.dailyMachineAmount).toBe(155000);
+    expect(emp1.totalConfirmedPay).toBe(286000);
+    expect(emp1.pendingValidationCount).toBe(2); // 2 cross-scheme entries on Day 3
+
+    const secondary = result.dailyEntries.find((e) => e.attendanceRecordId === "att-d2-b")!;
+    expect(secondary.validationStatus).toBe("same_day_secondary_segment");
+    expect(secondary.grossAmount).toBe(0);
+
+    const crossA = result.dailyEntries.find((e) => e.attendanceRecordId === "att-d3-a")!;
+    expect(crossA.validationStatus).toBe("multi_activity_review");
+  });
+
+  it("5. respects effective_from rate changes so prior dates keep old rate", () => {
+    const ratesWithIncrease: PayrollRateConfig[] = [
+      ...BASE_RATES,
+      {
+        id: "rate-daily-std-new",
+        rateCategory: "daily_standard",
+        code: "HARIAN-BIASA-NEW",
+        label: "Harian Biasa Baru",
+        employeeId: null,
+        productVariant: null,
+        unit: "hari",
+        rateAmount: 145000,
+        effectiveFrom: "2026-12-10",
+        effectiveTo: null,
+        isActive: true,
+        notes: null,
+        createdBy: "HRD",
+        updatedBy: "HRD",
+        createdAt: "2026-12-10T00:00:00Z",
+        updatedAt: "2026-12-10T00:00:00Z",
+      },
+    ];
+
+    const rateDec9 = resolveEffectiveRate(ratesWithIncrease, {
+      rateCategory: "daily_standard",
+      workDate: "2026-12-09",
+    });
+    const rateDec10 = resolveEffectiveRate(ratesWithIncrease, {
+      rateCategory: "daily_standard",
+      workDate: "2026-12-10",
+    });
+
+    expect(rateDec9?.rateAmount).toBe(131000);
+    expect(rateDec10?.rateAmount).toBe(145000);
+  });
+
+  it("6. flags incomplete barcode check-out while accepting manual present attendance", () => {
+    const attendance: AttendanceRecord[] = [
+      {
+        id: "att-open-1",
+        employeeId: "EMP-001",
+        divisionId: "operations",
+        terminalId: "TERM-HELPER-GUDANG-01",
+        workDate: "2026-12-07",
+        scannedAt: "2026-12-07T01:00:00Z",
+        checkInAt: "2026-12-07T01:00:00Z",
+        // checkOutAt missing!
+        method: "barcode",
+      },
+      {
+        id: "att-manual-1",
+        employeeId: "EMP-003",
+        divisionId: "cleaning",
+        attendanceStatus: "present",
+        workDate: "2026-12-07",
+        scannedAt: "2026-12-07T01:00:00Z",
+        method: "manual",
+      },
+    ];
+
+    const result = calculatePayrollPeriod({
+      startDate: "2026-12-07",
+      endDate: "2026-12-12",
+      employees: EMPLOYEES,
+      attendanceRecords: attendance,
+      operationsReports: [],
+      rateConfigs: BASE_RATES,
+      activityRules: BASE_RULES,
+      calculatedBy: "HRD",
+    });
+
+    const openEntry = result.dailyEntries.find((e) => e.attendanceRecordId === "att-open-1")!;
+    expect(openEntry.validationStatus).toBe("incomplete_attendance");
+    expect(openEntry.grossAmount).toBe(0);
+
+    const manualEntry = result.dailyEntries.find((e) => e.attendanceRecordId === "att-manual-1")!;
+    expect(manualEntry.validationStatus).toBe("valid");
+    expect(manualEntry.grossAmount).toBe(131000);
+  });
+});
+
+describe("Payroll RBAC (HRD, Manager, Developer) & Server Validation", () => {
+  const originalEnv = { ...process.env };
+
+  beforeEach(() => {
+    process.env.OPERATIONS_AUTH_SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef";
+    process.env.OPERATIONS_PASSWORD_DEV = "dev-pass-2026";
+    process.env.OPERATIONS_PASSWORD_MANAGER = "mgr-pass-2026";
+    process.env.OPERATIONS_PASSWORD_HRD = "hrd-pass-2026";
+    process.env.OPERATIONS_PASSWORD_ADMIN = "adm-pass-2026";
+    process.env.OPERATIONS_PASSWORD_SPV = "spv-pass-2026";
+    process.env.OPERATIONS_PASSWORD_IT = "it-pass-2026";
+    process.env.OPERATIONS_API_ALLOW_PROTECTED_PRODUCTION = "true";
+  });
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  it("authenticates new HRD role and restricts /payroll strictly to developer, manager, and hrd", () => {
+    expect(authenticateOperationsPassword("hrd-pass-2026")).toBe("hrd");
+
+    expect(canRoleAccessPath("developer", "/payroll")).toBe(true);
+    expect(canRoleAccessPath("manager", "/payroll")).toBe(true);
+    expect(canRoleAccessPath("hrd", "/payroll")).toBe(true);
+    expect(canRoleAccessPath("hrd", "/payroll/rates")).toBe(true);
+    expect(canRoleAccessPath("hrd", "/master-data")).toBe(true);
+
+    // Strictly blocked roles
+    expect(canRoleAccessPath("production_spv", "/payroll")).toBe(false);
+    expect(canRoleAccessPath("admin_staff", "/payroll")).toBe(false);
+    expect(canRoleAccessPath("it", "/payroll")).toBe(false);
+    expect(canRoleAccessPath(null, "/payroll")).toBe(false);
+
+    // Only Manager & Developer can approve payroll
+    expect(PAYROLL_APPROVE_ROLES).toEqual(["developer", "manager"]);
+    expect(PAYROLL_ACCESS_ROLES).toEqual(["developer", "manager", "hrd"]);
+  });
+
+  it("enforces server-side API authorization (401 unauthenticated, 403 SPV/IT, 200 HRD/Manager)", () => {
+    const unauthReq = new Request("http://localhost:3001/api/payroll/periods", {
+      method: "GET",
+    });
+    const unauthRes = guardPayrollApiRequest(unauthReq);
+    expect(unauthRes.error?.status).toBe(401);
+
+    const spvToken = createOperationsSessionToken("production_spv")!;
+    const spvReq = new Request("http://localhost:3001/api/payroll/periods", {
+      method: "GET",
+      headers: { cookie: `${operationsSessionCookie}=${spvToken}` },
+    });
+    expect(guardPayrollApiRequest(spvReq).error?.status).toBe(403);
+
+    const itToken = createOperationsSessionToken("it")!;
+    const itReq = new Request("http://localhost:3001/api/payroll/periods", {
+      method: "GET",
+      headers: { cookie: `${operationsSessionCookie}=${itToken}` },
+    });
+    expect(guardPayrollApiRequest(itReq).error?.status).toBe(403);
+
+    const hrdToken = createOperationsSessionToken("hrd")!;
+    const hrdReq = new Request("http://localhost:3001/api/payroll/periods", {
+      method: "GET",
+      headers: { cookie: `${operationsSessionCookie}=${hrdToken}` },
+    });
+    const hrdGuard = guardPayrollApiRequest(hrdReq);
+    expect(hrdGuard.error).toBeNull();
+    expect(hrdGuard.actor?.role).toBe("hrd");
+  });
+
+  it("validates rate, piecework, and revision status payloads safely", () => {
+    expect(() =>
+      validateCreateRatePayload({
+        rateCategory: "daily_machine",
+        code: "MESIN-1",
+        label: "Mesin tanpa ID",
+        unit: "hari",
+        rateAmount: 150000,
+        effectiveFrom: "2026-12-01",
+      }),
+    ).toThrow("ID Karyawan wajib diisi");
+
+    expect(() =>
+      validateTransitionPeriodStatusPayload({
+        targetStatus: "revision_requested",
+        reason: "",
+      }),
+    ).toThrow("Alasan pengembalian revisi wajib diisi");
+
+    const manual = validateCreateManualPieceworkPayload({
+      periodId: "11111111-1111-4111-8111-111111111111",
+      workDate: "2026-12-08",
+      payrollScheme: "piecework_cinnamon",
+      productVariant: "cinnamon_dus",
+      productLabel: "Borongan Kayu Manis",
+      outputQuantity: 12,
+      outputUnit: "dus",
+      participantEmployeeIds: ["EMP-001", "EMP-001", "EMP-002"],
+    });
+    expect(manual.participantEmployeeIds).toEqual(["EMP-001", "EMP-002"]);
+  });
+});

@@ -47,6 +47,7 @@ export function getOperationsAuthConfigStatus(): AuthConfigStatus {
       process.env.OPERATIONS_PASSWORD_DEV ||
       process.env.OPERATIONS_LOGIN_PASSWORD,
     manager: process.env.OPERATIONS_PASSWORD_MANAGER,
+    hrd: process.env.OPERATIONS_PASSWORD_HRD,
     admin_staff: process.env.OPERATIONS_PASSWORD_ADMIN,
     production_spv: process.env.OPERATIONS_PASSWORD_SPV,
     it: process.env.OPERATIONS_PASSWORD_IT,
@@ -82,6 +83,7 @@ function getAuthConfiguration(): AuthConfiguration | null {
       process.env.OPERATIONS_PASSWORD_DEV ||
       process.env.OPERATIONS_LOGIN_PASSWORD,
     manager: process.env.OPERATIONS_PASSWORD_MANAGER,
+    hrd: process.env.OPERATIONS_PASSWORD_HRD,
     admin_staff: process.env.OPERATIONS_PASSWORD_ADMIN,
     production_spv: process.env.OPERATIONS_PASSWORD_SPV,
     it: process.env.OPERATIONS_PASSWORD_IT,

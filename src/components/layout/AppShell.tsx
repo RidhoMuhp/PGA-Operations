@@ -14,15 +14,21 @@ import {
   Factory,
   FileClock,
   Files,
+  Home,
   LayoutDashboard,
   Lock,
   LogIn,
   LogOut,
   Menu,
+  Nfc,
   PackageOpen,
+  QrCode,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   UserCheck,
+  Users,
+  Wallet,
   X,
 } from "lucide-react";
 import {
@@ -47,11 +53,16 @@ type NavItem = {
   badgeKey?: "pendingApprovals";
 };
 
-const navigationGroups: { title: string; items: NavItem[] }[] = [
+const operationsNavigationGroups: { title: string; items: NavItem[] }[] = [
   {
     title: "Operasional",
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+      {
+        label: "Absensi Awal",
+        href: "/terminals/TERM-GENERAL-01",
+        icon: QrCode,
+      },
       {
         label: "Absensi Center",
         href: "/attendance",
@@ -79,6 +90,18 @@ const navigationGroups: { title: string; items: NavItem[] }[] = [
     items: [
       { label: "Master Data", href: "/master-data", icon: Database },
       { label: "Pengaturan", href: "/settings", icon: Settings },
+    ],
+  },
+];
+
+const payrollNavigationGroups: { title: string; items: NavItem[] }[] = [
+  {
+    title: "Penggajian",
+    items: [
+      { label: "Dashboard Gaji", href: "/payroll", icon: Wallet },
+      { label: "Gaji Karyawan", href: "/payroll/employees", icon: Users },
+      { label: "Master Tarif", href: "/payroll/rates", icon: SlidersHorizontal },
+      { label: "Audit Gaji", href: "/payroll/audit", icon: ShieldCheck },
     ],
   },
 ];
@@ -269,6 +292,78 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         breadcrumbs: [{ label: "Dashboard", href: "/dashboard" }, { label: "Vault Laporan" }],
       };
     }
+    if (pathname === "/payroll") {
+      return {
+        title: "Dashboard Penggajian",
+        breadcrumbs: [
+          { label: "Home", href: "/home" },
+          { label: "Penggajian" },
+        ],
+      };
+    }
+    if (pathname === "/payroll/employees") {
+      return {
+        title: "Gaji Karyawan",
+        breadcrumbs: [
+          { label: "Home", href: "/home" },
+          { label: "Penggajian", href: "/payroll" },
+          { label: "Gaji Karyawan" },
+        ],
+      };
+    }
+    if (pathname === "/payroll/rates") {
+      return {
+        title: "Master Tarif & Aturan Gaji",
+        breadcrumbs: [
+          { label: "Home", href: "/home" },
+          { label: "Penggajian", href: "/payroll" },
+          { label: "Master Tarif" },
+        ],
+      };
+    }
+    if (pathname === "/payroll/audit") {
+      return {
+        title: "Audit Log Penggajian",
+        breadcrumbs: [
+          { label: "Home", href: "/home" },
+          { label: "Penggajian", href: "/payroll" },
+          { label: "Audit Log" },
+        ],
+      };
+    }
+    if (pathname.startsWith("/payroll/periods/")) {
+      const segments = pathname.split("/").filter(Boolean);
+      const periodId = segments[2];
+      const isEmployeeDetail = segments[3] === "employees" && Boolean(segments[4]);
+      if (isEmployeeDetail) {
+        return {
+          title: "Rincian Penggajian Karyawan",
+          breadcrumbs: [
+            { label: "Home", href: "/home" },
+            { label: "Penggajian", href: "/payroll" },
+            { label: "Detail Periode", href: `/payroll/periods/${periodId}` },
+            { label: "Rincian Karyawan" },
+          ],
+        };
+      }
+      return {
+        title: "Detail & Rekap Periode Penggajian",
+        breadcrumbs: [
+          { label: "Home", href: "/home" },
+          { label: "Penggajian", href: "/payroll" },
+          { label: "Detail Periode" },
+        ],
+      };
+    }
+    if (pathname === "/nfc-studio") {
+      return {
+        title: "PGA NFC Studio",
+        breadcrumbs: [
+          { label: "Home", href: "/home" },
+          { label: "NFC Studio" },
+        ],
+      };
+    }
     if (pathname === "/settings") {
       return {
         title: "Pengaturan Sistem",
@@ -381,8 +476,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   if (pathname === "/login" || pathname === "/home") return <>{children}</>;
 
+  const isPayrollWorkspace = pathname.startsWith("/payroll");
+  const isNfcWorkspace = pathname.startsWith("/nfc-studio");
+  const hideSidebar = isNfcWorkspace;
+  const activeNavigationGroups = isPayrollWorkspace
+    ? payrollNavigationGroups
+    : operationsNavigationGroups;
+
   const isNavActive = (href: string) => {
     if (href === "/dashboard") return pathname === "/dashboard";
+    if (href === "/payroll") {
+      return (
+        pathname === "/payroll" || pathname.startsWith("/payroll/periods/")
+      );
+    }
     if (href === "/divisions/production") return pathname.startsWith("/divisions/production");
     if (href === "/reports") {
       return (
@@ -394,19 +501,47 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   const sidebarContent = (
-    <aside className="flex h-full w-[248px] flex-col bg-navy-900 text-white">
+    <aside
+      className={`flex h-full w-[248px] flex-col text-white ${
+        isPayrollWorkspace || isNfcWorkspace ? "bg-slate-900" : "bg-navy-900"
+      }`}
+    >
       <div className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4">
         <Link
-          href="/dashboard"
+          href={
+            isPayrollWorkspace
+              ? "/payroll"
+              : isNfcWorkspace
+                ? "/nfc-studio"
+                : "/dashboard"
+          }
           onClick={() => setMobileOpen(false)}
           className="flex min-w-0 items-center gap-3 rounded-lg py-1 focus-visible:outline-white"
         >
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand-600 text-white shadow-sm">
-            <PackageOpen size={19} strokeWidth={2} />
+          <div
+            className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg text-white shadow-sm ${
+              isPayrollWorkspace
+                ? "bg-emerald-600"
+                : isNfcWorkspace
+                  ? "bg-sky-600"
+                  : "bg-brand-600"
+            }`}
+          >
+            {isPayrollWorkspace ? (
+              <Wallet size={19} strokeWidth={2} />
+            ) : isNfcWorkspace ? (
+              <Nfc size={19} strokeWidth={2} />
+            ) : (
+              <PackageOpen size={19} strokeWidth={2} />
+            )}
           </div>
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold tracking-tight text-white">
-              PGA Operations
+              {isPayrollWorkspace
+                ? "PGA Penggajian"
+                : isNfcWorkspace
+                  ? "PGA NFC Studio"
+                  : "PGA Operations"}
             </p>
             <p className="truncate text-[11px] text-slate-400">
               PT Pancaran Gemilang Abadi
@@ -425,17 +560,41 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         )}
       </div>
 
+      {/* Portal Home Return Link */}
+      <div className="border-b border-white/10 px-3 py-2.5">
+        <Link
+          href="/home"
+          onClick={() => setMobileOpen(false)}
+          className="flex min-h-9 items-center gap-2.5 rounded-lg bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-white/12 hover:text-white"
+        >
+          <Home size={15} className="shrink-0 text-slate-300" />
+          <span className="truncate">Portal Home (Ganti Modul)</span>
+        </Link>
+      </div>
+
       <nav
         className="flex-1 space-y-5 overflow-y-auto px-3 py-4"
         aria-label="Navigasi utama"
       >
-        {navigationGroups.map((group) => (
+        {activeNavigationGroups.map((group) => (
           <div key={group.title}>
             <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
               {group.title}
             </p>
             <div className="space-y-0.5">
-              {group.items.map(({ label, href, icon: Icon, badgeKey }) => {
+              {group.items
+                .filter(({ href }) => {
+                  // Hilangkan seluruh menu Absensi untuk Staff Admin
+                  if (
+                    activeRole === "admin_staff" &&
+                    (href === "/attendance" ||
+                      href === "/terminals/TERM-GENERAL-01")
+                  ) {
+                    return false;
+                  }
+                  return true;
+                })
+                .map(({ label, href, icon: Icon, badgeKey }) => {
                 const allowed = canRoleAccessPath(activeRole, href);
                 const active = allowed && isNavActive(href);
                 const badgeCount =
@@ -531,11 +690,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-canvas lg:flex">
-      <div className="fixed inset-y-0 left-0 z-30 hidden lg:block">
-        {sidebarContent}
-      </div>
+      {!hideSidebar && (
+        <div className="fixed inset-y-0 left-0 z-30 hidden lg:block">
+          {sidebarContent}
+        </div>
+      )}
 
-      {mobileOpen && (
+      {!hideSidebar && mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button
             type="button"
@@ -549,17 +710,31 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <div className="flex min-h-screen w-full min-w-0 flex-col lg:pl-[248px]">
+      <div
+        className={`flex min-h-screen w-full min-w-0 flex-col ${
+          hideSidebar ? "" : "lg:pl-[248px]"
+        }`}
+      >
         <header className="sticky top-0 z-20 flex min-h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 py-2.5 backdrop-blur-xs md:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 lg:hidden"
-              onClick={() => setMobileOpen(true)}
-              aria-label="Buka navigasi"
-            >
-              <Menu size={19} />
-            </button>
+            {hideSidebar ? (
+              <Link
+                href="/home"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
+              >
+                <Home size={15} aria-hidden="true" />
+                <span>Home</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 lg:hidden"
+                onClick={() => setMobileOpen(true)}
+                aria-label="Buka navigasi"
+              >
+                <Menu size={19} />
+              </button>
+            )}
             <div className="min-w-0">
               {breadcrumbs.length > 1 && (
                 <nav

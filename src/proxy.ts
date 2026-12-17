@@ -12,12 +12,22 @@ export function proxy(request: NextRequest) {
 
   const { pathname, search } = request.nextUrl;
 
-  // Dashboard (/ and /dashboard) and read-only operations feed (GET /api/operations)
-  // are publicly accessible without login.
+  // Public pages (/ , /home, /dashboard, /login, /terminals/TERM-GENERAL-01)
+  // Still enforce role restrictions if a logged-in user (e.g. admin_staff) opens a restricted terminal.
   if (isPublicPagePath(pathname)) {
+    const publicToken = request.cookies.get(operationsSessionCookie)?.value;
+    const publicSession = parseOperationsSessionToken(publicToken);
+    if (publicSession && !canRoleAccessPath(publicSession.role, pathname)) {
+      const forbiddenUrl = new URL("/home", request.url);
+      return NextResponse.redirect(forbiddenUrl);
+    }
     return NextResponse.next();
   }
   if (pathname === "/api/operations" && request.method === "GET") {
+    return NextResponse.next();
+  }
+  // Public Absensi Awal (TERM-GENERAL-01) scan is validated per-terminal inside the API route handler
+  if (pathname === "/api/operations/attendance" && request.method === "POST") {
     return NextResponse.next();
   }
 

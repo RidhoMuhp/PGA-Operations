@@ -49,7 +49,7 @@ export default function LoginForm({ nextPath }: { nextPath?: string }) {
 
       await refreshSession();
 
-      let destination = "/dashboard";
+      let destination = "/home";
       if (nextPath) {
         const target = new URL(nextPath, window.location.origin);
         if (
