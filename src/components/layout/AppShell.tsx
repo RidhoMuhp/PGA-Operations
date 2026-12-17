@@ -474,7 +474,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     return { title: "PGA Operations System", breadcrumbs: [{ label: "Dashboard", href: "/dashboard" }] };
   }, [pathname]);
 
-  if (pathname === "/login" || pathname === "/home") return <>{children}</>;
+  if (pathname === "/" || pathname === "/login" || pathname === "/home") {
+    return <>{children}</>;
+  }
 
   const isPayrollWorkspace = pathname.startsWith("/payroll");
   const isNfcWorkspace = pathname.startsWith("/nfc-studio");

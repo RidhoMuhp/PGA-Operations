@@ -389,9 +389,7 @@ export default function HomeLauncher({
     "/terminals/TERM-GENERAL-01",
   );
   const showAbsensiAwalCard = canAccessAbsensiAwal;
-  const showPenggajianCard = authenticated
-    ? canAccessPayroll
-    : authEnforced || canAccessPayroll;
+  const showPenggajianCard = authenticated && canAccessPayroll;
   const visiblePortalCardCount =
     1 + (showAbsensiAwalCard ? 1 : 0) + (showPenggajianCard ? 1 : 0);
   const canEditReports = Boolean(
@@ -426,7 +424,7 @@ export default function HomeLauncher({
 
     // 1. Pages, Forms & Terminals
     const shouldHideRoute = (href: string) => {
-      if (authenticated && !canAccessPayroll && href.startsWith("/payroll")) {
+      if ((!authenticated || !canAccessPayroll) && href.startsWith("/payroll")) {
         return true;
       }
       if (authenticated && !canAccessNfcStudio && href.startsWith("/nfc-studio")) {
@@ -935,10 +933,10 @@ export default function HomeLauncher({
             />
           </Link>
 
-          {/* Card 3: Penggajian (hanya tampil untuk Manager, HRD, Developer, atau sebelum login) */}
+          {/* Card 3: Penggajian (hanya tampil setelah login sebagai HRD, Manajer, atau Developer) */}
           {showPenggajianCard && (
             <Link
-              href={canAccessPayroll ? "/payroll" : "/login?next=%2Fpayroll"}
+              href="/payroll"
               className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md"
             >
               <div className="flex min-w-0 items-center gap-3">
@@ -950,9 +948,7 @@ export default function HomeLauncher({
                     Penggajian
                   </h2>
                   <p className="truncate text-xs text-slate-500">
-                    {canAccessPayroll
-                      ? "Gaji harian, borongan & tarif"
-                      : "Masuk HRD / Manajer"}
+                    Gaji harian, borongan &amp; tarif
                   </p>
                 </div>
               </div>

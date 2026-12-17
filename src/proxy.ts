@@ -64,7 +64,7 @@ export function proxy(request: NextRequest) {
   }
 
   if (!canRoleAccessPath(session.role, pathname)) {
-    const forbiddenUrl = new URL("/dashboard", request.url);
+    const forbiddenUrl = new URL("/home", request.url);
     forbiddenUrl.searchParams.set("forbidden", "1");
     return NextResponse.redirect(forbiddenUrl);
   }

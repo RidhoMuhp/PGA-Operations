@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import HomeLauncher from "@/components/operations/HomeLauncher";
 
 export default function Home() {
-  redirect("/home");
+  return <HomeLauncher isPreview={false} />;
 }
