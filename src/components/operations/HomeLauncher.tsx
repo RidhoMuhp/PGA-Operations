@@ -140,6 +140,13 @@ const launcherApps: LauncherSearchApp[] = [
     keywords: ["gaji karyawan", "tabel gaji", "karyawan", "payroll", "penggajian", "hrd"],
   },
   {
+    id: "payroll-manual-test",
+    label: "Uji Input Manual Gaji",
+    subtitle: "Form sandbox uji input & simulasi perhitungan gaji",
+    href: "/payroll/manual-test",
+    keywords: ["uji manual", "simulasi", "sandbox", "input manual", "gaji", "payroll", "penggajian", "hrd"],
+  },
+  {
     id: "payroll-rates",
     label: "Master Tarif Gaji",
     subtitle: "Tarif harian & borongan HRD",

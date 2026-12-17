@@ -8,6 +8,7 @@ import {
   CalendarRange,
   CheckCircle2,
   ClipboardList,
+  FlaskConical,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -282,6 +283,12 @@ export default function PayrollDashboardPage() {
               <Button variant="secondary" size="md">
                 <Users size={15} />
                 Gaji Karyawan
+              </Button>
+            </Link>
+            <Link href="/payroll/manual-test">
+              <Button variant="secondary" size="md">
+                <FlaskConical size={15} />
+                Uji Manual
               </Button>
             </Link>
             <Link href="/payroll/rates">

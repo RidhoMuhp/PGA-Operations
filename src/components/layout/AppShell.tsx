@@ -14,6 +14,7 @@ import {
   Factory,
   FileClock,
   Files,
+  FlaskConical,
   Home,
   LayoutDashboard,
   Lock,
@@ -100,6 +101,7 @@ const payrollNavigationGroups: { title: string; items: NavItem[] }[] = [
     items: [
       { label: "Dashboard Gaji", href: "/payroll", icon: Wallet },
       { label: "Gaji Karyawan", href: "/payroll/employees", icon: Users },
+      { label: "Uji Input Manual", href: "/payroll/manual-test", icon: FlaskConical },
       { label: "Master Tarif", href: "/payroll/rates", icon: SlidersHorizontal },
       { label: "Audit Gaji", href: "/payroll/audit", icon: ShieldCheck },
     ],
@@ -308,6 +310,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           { label: "Home", href: "/home" },
           { label: "Penggajian", href: "/payroll" },
           { label: "Gaji Karyawan" },
+        ],
+      };
+    }
+    if (pathname === "/payroll/manual-test") {
+      return {
+        title: "Uji Input Manual Penggajian",
+        breadcrumbs: [
+          { label: "Home", href: "/home" },
+          { label: "Penggajian", href: "/payroll" },
+          { label: "Uji Input Manual" },
         ],
       };
     }

@@ -15,6 +15,15 @@ import {
   resolveEffectiveRate,
 } from "@/lib/payroll/engine";
 import {
+  buildManualTestCsv,
+  calculateManualPayrollTest,
+  createAsriantiSingleDayPreset,
+  createAsriantiSixDaysPreset,
+  createMixedActivitiesPreset,
+  createPositionTransferPreset,
+  sanitizeCsvCell,
+} from "@/lib/payroll/manualTest";
+import {
   addMoney,
   dividePieceworkUnrounded,
   multiplyQuantityByRate,
@@ -1004,5 +1013,88 @@ describe("Payroll RBAC (HRD, Manager, Developer) & Server Validation", () => {
       participantEmployeeIds: ["EMP-001", "EMP-001", "EMP-002"],
     });
     expect(manual.participantEmployeeIds).toEqual(["EMP-001", "EMP-002"]);
+  });
+
+  it("calculates manual test presets identically to HRD Excel rules and sanitizes CSV", () => {
+    const singleDay = calculateManualPayrollTest(createAsriantiSingleDayPreset());
+    expect(singleDay.batches[0].totalProductionValue).toBe(2_745_015);
+    expect(singleDay.batches[0].perWorkerUnrounded).toBeCloseTo(161_471.470588, 5);
+    expect(singleDay.employees[0].totalRoundedPay).toBe(161_471);
+    expect(singleDay.employees[0].excelMatchStatus).toBe("match");
+
+    const sixDays = calculateManualPayrollTest(createAsriantiSixDaysPreset());
+    expect(sixDays.employees[0].pieceworkUnroundedAmount).toBeCloseTo(
+      968_828.823528,
+      4,
+    );
+    expect(sixDays.employees[0].totalRoundedPay).toBe(968_829);
+    expect(sixDays.employees[0].excelMatchStatus).toBe("match");
+
+    const mixedDataset = createMixedActivitiesPreset();
+    const mixed = calculateManualPayrollTest(mixedDataset);
+    expect(mixed.employees.map((e) => e.totalRoundedPay)).toEqual([
+      926_886,
+      990_000,
+      786_000,
+    ]);
+    expect(mixed.employees.every((e) => e.excelMatchStatus === "match")).toBe(true);
+
+    // CSV formula injection sanitization
+    expect(sanitizeCsvCell("=SUM(A1:A5)")).toBe("'=SUM(A1:A5)");
+    expect(sanitizeCsvCell("+cmd|' /C calc'!A0")).toBe("'+cmd|' /C calc'!A0");
+    const csv = buildManualTestCsv(mixedDataset, mixed);
+    expect(csv).toContain("Asrianti");
+    expect(csv).toContain("926886");
+  });
+
+  it("calculates same-day position transfer scenarios accurately (same-scheme, cross-daily prorata, daily-to-piecework, and HRD hold)", () => {
+    const transferDataset = createPositionTransferPreset();
+    const res = calculateManualPayrollTest(transferDataset);
+
+    // 1. Andi: Helper Gudang -> Forklift (same scheme Harian Mesin) = 1 full day Rp150.000 (anti double count)
+    const andi = res.employees.find((e) => e.employeeId === "TEST-ANDI")!;
+    expect(andi.dailyMachineDays).toBe(1);
+    expect(andi.dailyMachineAmount).toBe(150_000);
+    expect(andi.totalRoundedPay).toBe(150_000);
+    expect(andi.transferCount).toBe(1);
+    expect(andi.excelMatchStatus).toBe("match");
+
+    // 2. Dina: Kebersihan (08:00-12:00 = 4/9 day @ 131.000) -> Helper Gudang (12:00-17:00 = 5/9 day @ 150.000)
+    // = 58.222,222222 + 83.333,333333 = 141.555,555555 -> Rp141.556
+    const dina = res.employees.find((e) => e.employeeId === "TEST-DINA")!;
+    expect(dina.totalRawPay).toBeCloseTo(141_555.555555, 4);
+    expect(dina.totalRoundedPay).toBe(141_556);
+    expect(dina.excelMatchStatus).toBe("match");
+
+    // 3. Asrianti: Operator Mesin (08:00-11:00 = 3/9 day @ 150.000 = 50.000) -> Borongan Kanji 1 kg (161.471,470588)
+    // = 211.471,470588 -> Rp211.471
+    const asri = res.employees.find((e) => e.employeeId === "TEST-ASRIANTI")!;
+    expect(asri.dailyMachineAmount).toBe(50_000);
+    expect(asri.pieceworkUnroundedAmount).toBeCloseTo(161_471.470588, 5);
+    expect(asri.totalRoundedPay).toBe(211_471);
+    expect(asri.excelMatchStatus).toBe("match");
+
+    // 4. Highest rate & pending_hrd_review rules
+    const holdRes = calculateManualPayrollTest({
+      ...transferDataset,
+      transfers: [
+        {
+          ...transferDataset.transfers[1],
+          rule: "pending_hrd_review",
+        },
+        {
+          ...transferDataset.transfers[1],
+          id: "tr-highest",
+          employeeId: "TEST-ANDI",
+          rule: "highest_rate",
+        },
+      ],
+    });
+    const dinaHold = holdRes.employees.find((e) => e.employeeId === "TEST-DINA")!;
+    expect(dinaHold.totalRoundedPay).toBe(0);
+    expect(dinaHold.pendingReviewCount).toBe(1);
+
+    const andiHighest = holdRes.employees.find((e) => e.employeeId === "TEST-ANDI")!;
+    expect(andiHighest.totalRoundedPay).toBe(150_000);
   });
 });
