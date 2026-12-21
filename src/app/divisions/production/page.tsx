@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock3,
+  Factory,
   FilePlus2,
   Filter,
   History,
@@ -20,60 +21,35 @@ import {
   Warehouse,
 } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
-import ProductionLineIcon from "@/components/operations/ProductionLineIcon";
-import {
-  getNextUnfilledSwitcherTarget,
-} from "@/components/operations/ProductionQuickSwitcherBar";
 import type { DailyReportBadgeState } from "@/components/operations/ProductionTypeCard";
-import { Badge, buttonClasses, Card, PageHeader, StatCard } from "@/components/ui";
+import { Badge, buttonClasses, PageHeader, StatCard } from "@/components/ui";
 import {
   getLocalDateString,
   isTapiocaProductionTypeId,
   productionCardTypes,
-  type ProductionType,
 } from "@/data/mockOperations";
 import type { OperationsReport } from "@/types/operations";
 
-type ReportGroupFilter = "all" | "production" | "warehouse" | "operations" | "pending";
+type ReportCategoryFilter = "all" | "production" | "warehouse" | "operations";
 
-interface UnifiedReportRow {
-  id: string;
-  label: string;
-  subtitle: string;
-  group: "production" | "warehouse" | "operations";
-  groupLabel: string;
-  badgeTone: "brand" | "info" | "warning" | "violet";
-  hasForm: boolean;
-  historyHref: string;
-  createHref?: string;
-  todayStatus: DailyReportBadgeState;
-  totalCount: number;
-  attendanceCount?: number;
-  productionType?: ProductionType;
-  Icon?: typeof ClipboardList;
-  iconBgClass?: string;
-}
-
-interface ExtraReportConfig {
+interface SingleReportCardConfig {
   slug: string;
   label: string;
-  subtitle: string;
-  group: "production" | "warehouse" | "operations";
-  groupLabel: string;
-  badgeTone: "brand" | "info" | "warning" | "violet";
+  description: string;
+  category: "production" | "warehouse" | "operations";
+  categoryLabel: string;
   hasForm: boolean;
   iconBgClass: string;
   Icon: typeof ClipboardList;
 }
 
-const extraReportConfigs: ExtraReportConfig[] = [
+const individualReportCards: SingleReportCardConfig[] = [
   {
     slug: "pemakaian-bahan-baku-produksi",
-    label: "Catatan Pemakaian Bahan Baku",
-    subtitle: "Stok awal, Palet 1–20, terpakai, dan sisa mesin M1–M12",
-    group: "production",
-    groupLabel: "Produksi",
-    badgeTone: "brand",
+    label: "Pemakaian Bahan Baku",
+    description: "Stok awal, Palet 1–20, terpakai, dan sisa mesin M1–M12.",
+    category: "production",
+    categoryLabel: "Produksi",
     hasForm: true,
     iconBgClass: "border-blue-100 bg-blue-50 text-blue-700",
     Icon: FilePlus2,
@@ -81,10 +57,9 @@ const extraReportConfigs: ExtraReportConfig[] = [
   {
     slug: "timbangan-hasil-produksi",
     label: "Timbangan Hasil Produksi",
-    subtitle: "Jumlah zak per palet untuk setiap varian produk",
-    group: "production",
-    groupLabel: "Produksi",
-    badgeTone: "brand",
+    description: "Jumlah zak per palet untuk setiap varian produk.",
+    category: "production",
+    categoryLabel: "Produksi",
     hasForm: true,
     iconBgClass: "border-violet-100 bg-violet-50 text-violet-700",
     Icon: Scale,
@@ -92,10 +67,9 @@ const extraReportConfigs: ExtraReportConfig[] = [
   {
     slug: "laporan-ayakan",
     label: "Laporan Ayakan",
-    subtitle: "Merek, kanji/zak, staf ayakan, dan hasil ayakan harian",
-    group: "production",
-    groupLabel: "Produksi",
-    badgeTone: "brand",
+    description: "Merek, kanji/zak, staf ayakan, dan hasil ayakan harian.",
+    category: "production",
+    categoryLabel: "Produksi",
     hasForm: true,
     iconBgClass: "border-emerald-100 bg-emerald-50 text-emerald-700",
     Icon: Filter,
@@ -103,10 +77,9 @@ const extraReportConfigs: ExtraReportConfig[] = [
   {
     slug: "pemakaian-benang",
     label: "Pemakaian Benang",
-    subtitle: "Stok & pemakaian benang per mesin (auto stok awal)",
-    group: "warehouse",
-    groupLabel: "Gudang",
-    badgeTone: "info",
+    description: "Stok & pemakaian benang per mesin (stok awal otomatis).",
+    category: "warehouse",
+    categoryLabel: "Gudang",
     hasForm: true,
     iconBgClass: "border-blue-100 bg-blue-50 text-blue-700",
     Icon: Warehouse,
@@ -114,10 +87,9 @@ const extraReportConfigs: ExtraReportConfig[] = [
   {
     slug: "pemakaian-karung",
     label: "Pemakaian Karung",
-    subtitle: "Stok & pemakaian karung per mesin (auto stok awal)",
-    group: "warehouse",
-    groupLabel: "Gudang",
-    badgeTone: "info",
+    description: "Stok & pemakaian karung per mesin (stok awal otomatis).",
+    category: "warehouse",
+    categoryLabel: "Gudang",
     hasForm: true,
     iconBgClass: "border-indigo-100 bg-indigo-50 text-indigo-700",
     Icon: Package,
@@ -125,21 +97,19 @@ const extraReportConfigs: ExtraReportConfig[] = [
   {
     slug: "serah-terima-hasil-produksi",
     label: "Serah Terima Hasil Produksi",
-    subtitle: "Serah terima hasil ke gudang (bisa tarik otomatis)",
-    group: "warehouse",
-    groupLabel: "Gudang",
-    badgeTone: "info",
+    description: "Serah terima hasil ke gudang (bisa tarik otomatis).",
+    category: "warehouse",
+    categoryLabel: "Gudang",
     hasForm: true,
     iconBgClass: "border-brand-100 bg-brand-50 text-brand-700",
     Icon: ClipboardList,
   },
   {
     slug: "perbaikan-kanji",
-    label: "Serah Terima Kanji Perbaikan",
-    subtitle: "Kanji perbaikan dari produksi ke gudang barang jadi",
-    group: "warehouse",
-    groupLabel: "Gudang",
-    badgeTone: "info",
+    label: "Kanji Perbaikan",
+    description: "Serah terima kanji perbaikan ke gudang barang jadi.",
+    category: "warehouse",
+    categoryLabel: "Gudang",
     hasForm: true,
     iconBgClass: "border-cyan-100 bg-cyan-50 text-cyan-700",
     Icon: Package,
@@ -147,10 +117,9 @@ const extraReportConfigs: ExtraReportConfig[] = [
   {
     slug: "laporan-plastik-kardus-bekas",
     label: "Plastik / Kardus Bekas",
-    subtitle: "Laporan material bekas operasional (karung, kardus, plastik)",
-    group: "operations",
-    groupLabel: "Operasional",
-    badgeTone: "warning",
+    description: "Laporan harian karung, kardus, dan plastik bekas.",
+    category: "operations",
+    categoryLabel: "Operasional",
     hasForm: true,
     iconBgClass: "border-amber-100 bg-amber-50 text-amber-700",
     Icon: Recycle,
@@ -158,10 +127,9 @@ const extraReportConfigs: ExtraReportConfig[] = [
   {
     slug: "laporan-petugas-kebersihan",
     label: "Laporan Petugas Kebersihan",
-    subtitle: "Riwayat laporan petugas kebersihan",
-    group: "operations",
-    groupLabel: "Kebersihan",
-    badgeTone: "violet",
+    description: "Riwayat laporan petugas kebersihan.",
+    category: "operations",
+    categoryLabel: "Kebersihan",
     hasForm: false,
     iconBgClass: "border-violet-100 bg-violet-50 text-violet-700",
     Icon: Sparkles,
@@ -180,9 +148,30 @@ function resolveDailyBadgeState(
   return "draft";
 }
 
+function renderStatusBadge(status: DailyReportBadgeState) {
+  if (status === "submitted") {
+    return (
+      <Badge tone="success" dot>
+        Sudah diisi
+      </Badge>
+    );
+  }
+  if (status === "draft") {
+    return (
+      <Badge tone="warning" dot>
+        Draft
+      </Badge>
+    );
+  }
+  if (status === "none") {
+    return <Badge tone="neutral">Belum diisi</Badge>;
+  }
+  return <Badge tone="neutral">...</Badge>;
+}
+
 export default function ProductionWorkspacePage() {
   const { data, ready } = useOperations();
-  const [groupFilter, setGroupFilter] = useState<ReportGroupFilter>("all");
+  const [filter, setFilter] = useState<ReportCategoryFilter>("all");
   const today = getLocalDateString();
 
   const todayAttendance = useMemo(
@@ -207,128 +196,69 @@ export default function ProductionWorkspacePage() {
     [submittedReports],
   );
 
-  const allReportRows = useMemo<UnifiedReportRow[]>(() => {
-    const lineRows: UnifiedReportRow[] = productionCardTypes.map((type) => {
+  // Unified data for Card 1: Laporan Produksi (Tapioka, Sagu, Maizena RK)
+  const productionLinesSummary = useMemo(() => {
+    return productionCardTypes.map((type) => {
       const isTapioca = isTapiocaProductionTypeId(type.id);
-      const matchesProductionType = (productionTypeId?: string) =>
+      const matchesLine = (productionTypeId?: string) =>
         isTapioca
           ? isTapiocaProductionTypeId(productionTypeId)
           : productionTypeId === type.id;
 
-      const todayLineReports = data.reports.filter(
+      const todayReports = data.reports.filter(
         (report) =>
-          report.reportDate === today &&
-          matchesProductionType(report.productionTypeId),
+          report.reportDate === today && matchesLine(report.productionTypeId),
       );
-      const totalCount = data.reports.filter((report) =>
-        matchesProductionType(report.productionTypeId),
+      const totalReports = data.reports.filter((report) =>
+        matchesLine(report.productionTypeId),
       ).length;
-      const attendanceCount = new Set(
-        todayAttendance
-          .filter((record) => matchesProductionType(record.productionTypeId))
-          .map((record) => record.employeeId),
-      ).size;
 
       return {
-        id: `line-${type.id}`,
-        label: isTapioca ? "Produksi Tepung Tapioka" : type.name,
-        subtitle: isTapioca
-          ? "Gabungan varian 1 kg, 500 gr, 200 gr, 2 kg · Auto-fill dari absensi"
-          : `${type.product} · Auto-fill tim dari absensi`,
-        group: "production",
-        groupLabel: "Lini Produksi",
-        badgeTone: "brand",
-        hasForm: true,
-        historyHref: `/divisions/production/${type.id}/reports`,
+        id: type.id,
+        shortLabel: isTapioca
+          ? "Tapioka"
+          : type.id === "sagu"
+            ? "Sagu"
+            : "Maizena RK",
         createHref: `/divisions/production/${type.id}/reports/new`,
-        todayStatus: resolveDailyBadgeState(todayLineReports, ready),
-        totalCount,
-        attendanceCount,
-        productionType: type,
+        historyHref: `/divisions/production/${type.id}/reports`,
+        todayStatus: resolveDailyBadgeState(todayReports, ready),
+        totalReports,
       };
     });
+  }, [data.reports, ready, today]);
 
-    const extraRows: UnifiedReportRow[] = extraReportConfigs.map((item) => {
-      const matchingAll = data.reports.filter(
-        (report) => report.reportTypeSlug === item.slug,
-      );
-      const matchingToday = matchingAll.filter(
-        (report) => report.reportDate === today,
-      );
-
-      return {
-        id: item.slug,
-        label: item.label,
-        subtitle: item.subtitle,
-        group: item.group,
-        groupLabel: item.groupLabel,
-        badgeTone: item.badgeTone,
-        hasForm: item.hasForm,
-        historyHref: `/reports/${item.slug}`,
-        createHref: item.hasForm ? `/reports/${item.slug}?new=1` : undefined,
-        todayStatus: resolveDailyBadgeState(matchingToday, ready),
-        totalCount: matchingAll.length,
-        Icon: item.Icon,
-        iconBgClass: item.iconBgClass,
-      };
-    });
-
-    return [...lineRows, ...extraRows];
-  }, [data.reports, ready, today, todayAttendance]);
-
-  const formCapableRows = allReportRows.filter((row) => row.hasForm);
-  const completedTodayCount = formCapableRows.filter(
-    (row) => row.todayStatus === "submitted",
+  const productionLinesCompletedCount = productionLinesSummary.filter(
+    (line) => line.todayStatus === "submitted",
   ).length;
-  const draftTodayCount = formCapableRows.filter(
-    (row) => row.todayStatus === "draft",
-  ).length;
-  const unfilledTodayCount = formCapableRows.filter(
-    (row) => row.todayStatus === "none",
-  ).length;
-  const progressPercent =
-    formCapableRows.length > 0
-      ? Math.round((completedTodayCount / formCapableRows.length) * 100)
-      : 0;
-
-  const nextTarget = useMemo(
-    () =>
-      ready ? getNextUnfilledSwitcherTarget(data.reports, today, null) : null,
-    [data.reports, ready, today],
+  const productionLinesTotalReports = productionLinesSummary.reduce(
+    (sum, line) => sum + line.totalReports,
+    0,
   );
+  const nextUnfilledProductionLine =
+    productionLinesSummary.find((line) => line.todayStatus !== "submitted") ??
+    productionLinesSummary[0];
 
-  const visibleRows = useMemo(() => {
-    if (groupFilter === "all") return allReportRows;
-    if (groupFilter === "pending") {
-      return allReportRows.filter(
-        (row) => row.hasForm && row.todayStatus !== "submitted",
-      );
-    }
-    return allReportRows.filter((row) => row.group === groupFilter);
-  }, [allReportRows, groupFilter]);
+  const productionCardStatus: DailyReportBadgeState = !ready
+    ? "loading"
+    : productionLinesCompletedCount === productionLinesSummary.length
+      ? "submitted"
+      : productionLinesCompletedCount > 0 ||
+          productionLinesSummary.some((l) => l.todayStatus === "draft")
+        ? "draft"
+        : "none";
 
-  const filterTabs: { id: ReportGroupFilter; label: string; count: number }[] = [
-    { id: "all", label: "Semua", count: allReportRows.length },
-    {
-      id: "production",
-      label: "Produksi",
-      count: allReportRows.filter((r) => r.group === "production").length,
-    },
-    {
-      id: "warehouse",
-      label: "Gudang",
-      count: allReportRows.filter((r) => r.group === "warehouse").length,
-    },
-    {
-      id: "operations",
-      label: "Operasional & Kebersihan",
-      count: allReportRows.filter((r) => r.group === "operations").length,
-    },
-    {
-      id: "pending",
-      label: "Belum Selesai",
-      count: ready ? unfilledTodayCount + draftTodayCount : 0,
-    },
+  const showProductionCard = filter === "all" || filter === "production";
+  const visibleExtraCards =
+    filter === "all"
+      ? individualReportCards
+      : individualReportCards.filter((card) => card.category === filter);
+
+  const filterOptions: { id: ReportCategoryFilter; label: string }[] = [
+    { id: "all", label: "Semua (10)" },
+    { id: "production", label: "Produksi (4)" },
+    { id: "warehouse", label: "Gudang (4)" },
+    { id: "operations", label: "Operasional & Kebersihan (2)" },
   ];
 
   return (
@@ -336,7 +266,7 @@ export default function ProductionWorkspacePage() {
       <PageHeader
         eyebrow="Workspace Produksi & Laporan"
         title="Produksi"
-        description="Seluruh laporan harian Produksi, Gudang, Operasional, dan Kebersihan terpusat dalam 1 kartu ringkas."
+        description="1 card untuk tiap jenis laporan harian. Klik + Buat untuk langsung mengisi form."
         backHref="/dashboard"
         backLabel="Kembali ke dashboard"
         actions={
@@ -376,179 +306,216 @@ export default function ProductionWorkspacePage() {
         />
       </div>
 
-      {/* 1 Unified Compact Card for All Daily Reports */}
-      <Card className="overflow-hidden">
-        <div className="border-b border-slate-200 bg-slate-50/70 px-5 py-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-base font-semibold text-slate-900">
-                  Semua Laporan Harian
-                </h2>
-                <Badge tone={completedTodayCount === formCapableRows.length ? "success" : "brand"}>
-                  {ready
-                    ? `${completedTodayCount}/${formCapableRows.length} selesai hari ini`
-                    : "Memuat..."}
-                </Badge>
-                {ready && draftTodayCount > 0 && (
-                  <Badge tone="warning">{draftTodayCount} draft</Badge>
+      {/* Category Filter Pills */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {filterOptions.map((opt) => {
+            const active = filter === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setFilter(opt.id)}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                  active
+                    ? "border-navy-900 bg-navy-900 text-white"
+                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        <span className="tabular text-xs text-slate-500">
+          Tanggal: <strong className="text-slate-700">{today}</strong>
+        </span>
+      </div>
+
+      {/* Uniform 1-by-1 Compact Card Grid */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {/* Card 1: Laporan Produksi (Tapioka, Sagu, Maizena RK diringkas dalam 1 card) */}
+        {showProductionCard && (
+          <div className="flex flex-col rounded-xl border border-brand-200 bg-white p-4 shadow-xs transition-colors hover:border-brand-400">
+            <div className="flex items-start justify-between gap-2">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-brand-100 bg-brand-50 text-brand-700">
+                <Factory size={18} />
+              </span>
+              <div className="flex items-center gap-1.5">
+                {ready && (
+                  <Badge
+                    tone={
+                      productionLinesCompletedCount ===
+                      productionLinesSummary.length
+                        ? "success"
+                        : productionLinesCompletedCount > 0
+                          ? "brand"
+                          : "neutral"
+                    }
+                    dot
+                  >
+                    {productionLinesCompletedCount}/
+                    {productionLinesSummary.length} lini
+                  </Badge>
                 )}
+                {!ready && renderStatusBadge(productionCardStatus)}
               </div>
-              <p className="mt-1 text-xs text-slate-500">
-                Tanggal <span className="tabular font-medium text-slate-700">{today}</span> · Klik <strong>+ Buat</strong> untuk langsung mengisi form atau <strong>Riwayat</strong> untuk melihat arsip.
-              </p>
             </div>
 
-            {nextTarget && (
-              <Link
-                href={nextTarget.href}
-                className={buttonClasses({ variant: "primary", size: "sm" })}
-              >
-                Lanjut: {nextTarget.shortLabel}
-                <ArrowRight size={14} aria-hidden="true" />
-              </Link>
-            )}
-          </div>
+            <div className="mt-3">
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-[15px] font-semibold text-slate-900">
+                  Laporan Produksi
+                </h3>
+                <Badge tone="brand">Produksi</Badge>
+              </div>
+              <p className="mt-1 text-xs leading-5 text-slate-500">
+                Pilih lini untuk langsung input laporan harian (auto-fill dari absensi):
+              </p>
 
-          {/* Slim daily completion bar */}
-          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
-            <div
-              className="h-full rounded-full bg-emerald-500 transition-all duration-300"
-              style={{ width: `${ready ? progressPercent : 0}%` }}
-            />
-          </div>
-
-          {/* Compact category filter pills */}
-          <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            {filterTabs.map((tab) => {
-              const active = groupFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setGroupFilter(tab.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
-                    active
-                      ? "border-navy-900 bg-navy-900 text-white"
-                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  <span
-                    className={`tabular rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
-                      active
-                        ? "bg-white/20 text-white"
-                        : "bg-slate-100 text-slate-600"
+              {/* Quick 1-click line pills inside the single Production card */}
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {productionLinesSummary.map((line) => (
+                  <Link
+                    key={line.id}
+                    href={line.createHref}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      line.todayStatus === "submitted"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                        : line.todayStatus === "draft"
+                          ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                          : "border-slate-200 bg-slate-50 text-slate-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
                     }`}
                   >
-                    {tab.count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Compact unified list */}
-        <div className="divide-y divide-slate-100">
-          {visibleRows.length === 0 ? (
-            <div className="flex flex-col items-center justify-center px-5 py-10 text-center">
-              <CheckCircle2 size={26} className="text-emerald-500" />
-              <p className="mt-2 text-sm font-semibold text-slate-800">
-                Semua laporan harian sudah selesai diisi!
-              </p>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Pilih tab &ldquo;Semua&rdquo; untuk melihat seluruh riwayat atau membuat laporan tambahan.
-              </p>
-            </div>
-          ) : (
-            visibleRows.map((row) => {
-              const Icon = row.Icon;
-              return (
-                <div
-                  key={row.id}
-                  className="flex flex-col gap-3 px-5 py-3.5 transition-colors hover:bg-slate-50/80 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    {row.productionType ? (
-                      <ProductionLineIcon
-                        productionTypeId={row.productionType.id}
-                        size="sm"
+                    {line.todayStatus === "submitted" && (
+                      <CheckCircle2
+                        size={12}
+                        className="text-emerald-600"
+                        aria-hidden="true"
                       />
-                    ) : Icon ? (
-                      <span
-                        className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg border ${row.iconBgClass}`}
-                      >
-                        <Icon size={17} />
-                      </span>
-                    ) : null}
+                    )}
+                    <span>{line.shortLabel}</span>
+                  </Link>
+                ))}
+              </div>
+            </div>
 
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Link
-                          href={row.createHref ?? row.historyHref}
-                          className="truncate text-sm font-semibold text-slate-900 transition-colors hover:text-brand-700"
-                        >
-                          {row.label}
-                        </Link>
-                        <Badge tone={row.badgeTone}>{row.groupLabel}</Badge>
-                      </div>
-                      <p className="mt-0.5 truncate text-xs text-slate-500">
-                        {row.subtitle}
-                      </p>
-                    </div>
-                  </div>
+            <div className="mt-auto flex items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
+              <span className="tabular text-slate-500">
+                {ready ? productionLinesTotalReports : "—"} laporan
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Link
+                  href="/reports"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                >
+                  <History size={13} aria-hidden="true" />
+                  Riwayat
+                </Link>
+                {nextUnfilledProductionLine && (
+                  <Link
+                    href={nextUnfilledProductionLine.createHref}
+                    className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-brand-600 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
+                  >
+                    <Plus size={13} aria-hidden="true" />
+                    Buat
+                  </Link>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2.5 sm:shrink-0 sm:justify-end">
-                    <div className="flex items-center gap-2 text-xs">
-                      {row.attendanceCount !== undefined && (
-                        <span className="tabular hidden rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 md:inline-block">
-                          {ready ? row.attendanceCount : "—"} hadir
-                        </span>
-                      )}
-                      <span className="tabular text-[11px] text-slate-400">
-                        {ready ? `${row.totalCount} arsip` : "—"}
-                      </span>
-                      {row.todayStatus === "submitted" && (
-                        <Badge tone="success" dot>
-                          Sudah diisi
-                        </Badge>
-                      )}
-                      {row.todayStatus === "draft" && (
-                        <Badge tone="warning" dot>
-                          Draft
-                        </Badge>
-                      )}
-                      {row.todayStatus === "none" && (
-                        <Badge tone="neutral">Belum diisi</Badge>
-                      )}
-                    </div>
+        {/* Cards 2–10: 1 Compact Card per Report Type */}
+        {visibleExtraCards.map((item) => {
+          const Icon = item.Icon;
+          const matchingAll = data.reports.filter(
+            (report) => report.reportTypeSlug === item.slug,
+          );
+          const matchingToday = matchingAll.filter(
+            (report) => report.reportDate === today,
+          );
+          const todayStatus = resolveDailyBadgeState(matchingToday, ready);
 
-                    <div className="flex items-center gap-1.5">
+          return (
+            <div
+              key={item.slug}
+              className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition-colors hover:border-brand-300"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span
+                  className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg border ${item.iconBgClass}`}
+                >
+                  <Icon size={18} />
+                </span>
+                {renderStatusBadge(todayStatus)}
+              </div>
+
+              <div className="mt-3 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Link
+                    href={
+                      item.hasForm
+                        ? `/reports/${item.slug}?new=1`
+                        : `/reports/${item.slug}`
+                    }
+                    className="text-[15px] font-semibold text-slate-900 transition-colors hover:text-brand-700"
+                  >
+                    {item.label}
+                  </Link>
+                  <Badge
+                    tone={
+                      item.category === "production"
+                        ? "brand"
+                        : item.category === "warehouse"
+                          ? "info"
+                          : "warning"
+                    }
+                  >
+                    {item.categoryLabel}
+                  </Badge>
+                </div>
+                <p className="mt-1 text-xs leading-5 text-slate-500">
+                  {item.description}
+                </p>
+              </div>
+
+              <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
+                <span className="tabular text-slate-500">
+                  {ready ? matchingAll.length : "—"} laporan
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {item.hasForm ? (
+                    <>
                       <Link
-                        href={row.historyHref}
+                        href={`/reports/${item.slug}`}
                         className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
                       >
                         <History size={13} aria-hidden="true" />
                         Riwayat
                       </Link>
-                      {row.createHref && (
-                        <Link
-                          href={row.createHref}
-                          className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-brand-600 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
-                        >
-                          <Plus size={13} aria-hidden="true" />
-                          Buat
-                        </Link>
-                      )}
-                    </div>
-                  </div>
+                      <Link
+                        href={`/reports/${item.slug}?new=1`}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-brand-600 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
+                      >
+                        <Plus size={13} aria-hidden="true" />
+                        Buat
+                      </Link>
+                    </>
+                  ) : (
+                    <Link
+                      href={`/reports/${item.slug}`}
+                      className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-50"
+                    >
+                      Buka riwayat <ArrowRight size={13} aria-hidden="true" />
+                    </Link>
+                  )}
                 </div>
-              );
-            })
-          )}
-        </div>
-      </Card>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
