@@ -85,11 +85,13 @@ export default function CardScannerPanel({
   const [wedgeInput, setWedgeInput] = useState("");
   const [wedgeError, setWedgeError] = useState("");
   const [wedgeHint, setWedgeHint] = useState("");
+  const [lastCapturedBanner, setLastCapturedBanner] = useState("");
   const [globalCaptureEnabled, setGlobalCaptureEnabled] = useState(true);
   const [copiedDiag, setCopiedDiag] = useState(false);
 
   const wedgeInputRef = useRef<HTMLInputElement>(null);
   const boxFirstKeyAtRef = useRef<number | null>(null);
+  const selectAfterCaptureRef = useRef<boolean>(false);
   const globalBufferRef = useRef("");
   const globalFirstKeyAtRef = useRef<number | null>(null);
   const globalLastKeyAtRef = useRef<number>(0);
@@ -117,10 +119,25 @@ export default function CardScannerPanel({
             "Format UID dari reader belum dikenali. Lihat tabel Log Tap Mentah di bawah.",
         );
         setWedgeHint("");
+        setLastCapturedBanner("");
       } else {
         setWedgeError("");
         setWedgeHint(parsed.hint ?? "");
+        setLastCapturedBanner(
+          `Terbaca: ${parsed.rawInput} → UID Hex ${parsed.formattedUid ?? parsed.normalizedUid}`,
+        );
       }
+
+      // Keep the captured raw UID visible in the box and highlight it so the
+      // next card tap automatically replaces it cleanly instead of flashing blank.
+      setWedgeInput(parsed.rawInput);
+      selectAfterCaptureRef.current = true;
+      window.requestAnimationFrame(() => {
+        if (captureSource === "input_box" && wedgeInputRef.current) {
+          wedgeInputRef.current.focus();
+          wedgeInputRef.current.select();
+        }
+      });
     },
     [inputParseMode, onKeyboardWedgeTap],
   );
@@ -186,7 +203,7 @@ export default function CardScannerPanel({
 
   function handleWedgeSubmit(event: React.FormEvent) {
     event.preventDefault();
-    const raw = wedgeInput.trim();
+    const raw = (wedgeInputRef.current?.value ?? wedgeInput).trim();
     if (!raw) {
       setWedgeError("Belum ada UID terbaca. Tap kartu ke reader terlebih dahulu.");
       return;
@@ -195,9 +212,7 @@ export default function CardScannerPanel({
       ? Math.max(1, Date.now() - boxFirstKeyAtRef.current)
       : null;
     boxFirstKeyAtRef.current = null;
-    setWedgeInput("");
     processTapValue(raw, "input_box", durationMs, "Enter");
-    wedgeInputRef.current?.focus();
   }
 
   async function handleCopyDiagClick() {
@@ -301,18 +316,44 @@ export default function CardScannerPanel({
                         if (!e.target.value) {
                           boxFirstKeyAtRef.current = null;
                         }
+                        selectAfterCaptureRef.current = false;
                         setWedgeInput(e.target.value);
                       }}
                       onKeyDown={(e) => {
-                        if (e.key === "Tab" && wedgeInput.trim().length >= 4) {
-                          e.preventDefault();
-                          const durationMs = boxFirstKeyAtRef.current
-                            ? Math.max(1, Date.now() - boxFirstKeyAtRef.current)
-                            : null;
-                          const raw = wedgeInput.trim();
-                          boxFirstKeyAtRef.current = null;
-                          setWedgeInput("");
-                          processTapValue(raw, "input_box", durationMs, "Tab");
+                        if (e.key === "Tab") {
+                          const raw = (wedgeInputRef.current?.value ?? wedgeInput).trim();
+                          if (raw.length >= 4) {
+                            e.preventDefault();
+                            const durationMs = boxFirstKeyAtRef.current
+                              ? Math.max(1, Date.now() - boxFirstKeyAtRef.current)
+                              : null;
+                            boxFirstKeyAtRef.current = null;
+                            processTapValue(raw, "input_box", durationMs, "Tab");
+                            return;
+                          }
+                        }
+                        // If a previous tap is still displayed & a new printable key arrives
+                        // without selection active (e.g. Android keyboard), start fresh cleanly
+                        if (
+                          selectAfterCaptureRef.current &&
+                          e.key.length === 1 &&
+                          !e.ctrlKey &&
+                          !e.metaKey &&
+                          !e.altKey
+                        ) {
+                          const inputEl = wedgeInputRef.current;
+                          if (
+                            inputEl &&
+                            inputEl.selectionStart === inputEl.selectionEnd
+                          ) {
+                            e.preventDefault();
+                            selectAfterCaptureRef.current = false;
+                            boxFirstKeyAtRef.current = Date.now();
+                            setWedgeInput(e.key);
+                          } else {
+                            selectAfterCaptureRef.current = false;
+                            boxFirstKeyAtRef.current = Date.now();
+                          }
                         }
                       }}
                       placeholder="Tap kartu 13.56 MHz pada BioFinger reader..."
@@ -328,6 +369,9 @@ export default function CardScannerPanel({
                 </FieldLabel>
 
                 {wedgeError && <Alert tone="danger">{wedgeError}</Alert>}
+                {lastCapturedBanner && !wedgeError && (
+                  <Alert tone="success">{lastCapturedBanner}</Alert>
+                )}
                 {wedgeHint && !wedgeError && (
                   <Alert tone="info">{wedgeHint}</Alert>
                 )}

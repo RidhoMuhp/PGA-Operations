@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CreditCard, Info, Nfc, Save } from "lucide-react";
 import {
   Alert,
@@ -12,7 +12,10 @@ import {
   controlBaseClass,
   FieldLabel,
 } from "@/components/ui";
-import { formatCardUidColon } from "@/lib/nfc/adapter";
+import {
+  formatCardUidColon,
+  parsePhysicalReaderInput,
+} from "@/lib/nfc/adapter";
 import {
   nfcCardCategoryMeta,
   nfcCardStatusMeta,
@@ -48,6 +51,7 @@ export default function CardDesignerPanel({
   onRegisterCard,
 }: CardDesignerPanelProps) {
   const [cardUid, setCardUid] = useState(initialUid);
+  const [rawTappedUid, setRawTappedUid] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [cardCategory, setCardCategory] = useState<NfcCardCategory>(
@@ -56,6 +60,7 @@ export default function CardDesignerPanel({
   const [status, setStatus] = useState<NfcCardStatus>("active");
   const [description, setDescription] = useState("");
   const [localError, setLocalError] = useState("");
+  const displayNameInputRef = useRef<HTMLInputElement>(null);
 
   const selectedEmployee = employees.find((emp) => emp.id === employeeId);
   const catMeta = nfcCardCategoryMeta[cardCategory];
@@ -64,8 +69,12 @@ export default function CardDesignerPanel({
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setLocalError("");
-    if (!cardUid.trim()) {
-      setLocalError("UID kartu NFC wajib diisi (scan dari Scanner atau ketik hex UID).");
+    const parsedUid = parsePhysicalReaderInput(cardUid, "auto");
+    if (!parsedUid.ok || !parsedUid.normalizedUid) {
+      setLocalError(
+        parsedUid.errorMessage ??
+          "UID kartu NFC wajib diisi (scan dari Scanner atau ketik hex/desimal 10-digit UID).",
+      );
       return;
     }
     if (!displayName.trim()) {
@@ -73,7 +82,7 @@ export default function CardDesignerPanel({
       return;
     }
     const ok = await onRegisterCard({
-      cardUid: cardUid.trim(),
+      cardUid: parsedUid.normalizedUid,
       displayName: displayName.trim(),
       employeeId: employeeId || null,
       cardCategory,
@@ -84,6 +93,7 @@ export default function CardDesignerPanel({
     });
     if (ok) {
       setCardUid("");
+      setRawTappedUid("");
       setDisplayName("");
       setEmployeeId("");
       setDescription("");
@@ -111,19 +121,43 @@ export default function CardDesignerPanel({
               {localError && <Alert tone="danger">{localError}</Alert>}
 
               <div className="grid gap-4 sm:grid-cols-2">
-                <FieldLabel label="UID Kartu NFC (Hex 8–20 karakter)" required>
+                <FieldLabel label="UID Kartu NFC (Hex atau Desimal 10-Digit Reader)" required>
                   <input
                     type="text"
                     required
                     value={cardUid}
                     onChange={(e) => setCardUid(e.target.value)}
-                    placeholder="Contoh: 04A1B2C3"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        // Prevent BioFinger reader's trailing Enter from prematurely submitting the form
+                        e.preventDefault();
+                        const rawVal = e.currentTarget.value.trim();
+                        const parsed = parsePhysicalReaderInput(rawVal, "auto");
+                        if (parsed.ok && parsed.normalizedUid) {
+                          setLocalError("");
+                          setRawTappedUid(rawVal);
+                          setCardUid(parsed.normalizedUid);
+                          displayNameInputRef.current?.focus();
+                        } else if (rawVal) {
+                          setLocalError(
+                            parsed.errorMessage ?? "Format UID tidak valid.",
+                          );
+                        }
+                      }
+                    }}
+                    placeholder="Tap kartu atau ketik UID (mis. 04A1B2C3 / 10 digit)"
                     className={`${controlBaseClass} min-h-11 font-mono uppercase`}
                   />
+                  {rawTappedUid && rawTappedUid !== cardUid && (
+                    <p className="mt-1 font-mono text-[11px] text-emerald-700">
+                      Reader raw: {rawTappedUid} → Hex: {formatCardUidColon(cardUid)}
+                    </p>
+                  )}
                 </FieldLabel>
 
                 <FieldLabel label="Nama Tampilan Kartu" required>
                   <input
+                    ref={displayNameInputRef}
                     type="text"
                     required
                     value={displayName}
