@@ -1,11 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
+  ClipboardCopy,
   Cpu,
   Plug,
   PlugZap,
+  Radio,
   ShieldAlert,
   Usb,
 } from "lucide-react";
@@ -21,6 +25,7 @@ import type {
   NfcAdapterKind,
   NfcBrowserCapabilities,
   NfcConnectionState,
+  NfcHidRawReport,
   NfcReaderDeviceRecord,
   NfcReaderInfo,
 } from "@/lib/nfc/types";
@@ -35,6 +40,9 @@ interface ReaderManagerPanelProps {
   onConnect: () => void;
   onDisconnect: () => void;
   savedReaders: NfcReaderDeviceRecord[];
+  rawHidReports: NfcHidRawReport[];
+  onCopyDiagnostics: () => Promise<boolean>;
+  onGoToScanner: () => void;
 }
 
 export default function ReaderManagerPanel({
@@ -47,9 +55,21 @@ export default function ReaderManagerPanel({
   onConnect,
   onDisconnect,
   savedReaders,
+  rawHidReports,
+  onCopyDiagnostics,
+  onGoToScanner,
 }: ReaderManagerPanelProps) {
+  const [copiedDiag, setCopiedDiag] = useState(false);
   const isConnected = connectionState === "connected" && readerInfo !== null;
   const isConnecting = connectionState === "connecting";
+
+  async function handleCopyDiagClick() {
+    const ok = await onCopyDiagnostics();
+    if (ok) {
+      setCopiedDiag(true);
+      window.setTimeout(() => setCopiedDiag(false), 2500);
+    }
+  }
 
   const adapterOptions: {
     kind: NfcAdapterKind;
@@ -89,6 +109,48 @@ export default function ReaderManagerPanel({
 
   return (
     <div className="space-y-5">
+      {/* Hardware Test Quick Checklist */}
+      <Card className="border-brand-200 bg-brand-50/40">
+        <CardContent className="flex flex-col gap-3 py-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-1">
+            <p className="text-xs font-bold uppercase tracking-wide text-brand-800">
+              Panduan Uji Coba Hardware Fisik (BioFinger NFC Reader + Kartu 13.56 MHz)
+            </p>
+            <ol className="list-decimal space-y-0.5 pl-4 text-xs text-slate-700">
+              <li>
+                Colokkan reader BioFinger via USB / USB-C OTG (tunggu lampu indikator reader menyala).
+              </li>
+              <li>
+                <strong>Uji 1 (Tercepat — Plug &amp; Play Keyboard Wedge):</strong> buka tab{" "}
+                <strong>Card Scanner</strong> lalu langsung tap kartu. Jika reader mengetikkan UID otomatis, hasil langsung tertangkap &amp; siap didaftarkan.
+              </li>
+              <li>
+                <strong>Uji 2 (Inspeksi Descriptor USB / HID):</strong> pilih{" "}
+                <strong>WebUSB</strong> (Chrome Android/Desktop) atau{" "}
+                <strong>WebHID</strong> (Chrome Desktop) di bawah, klik Hubungkan untuk mencatat VID, PID, interface, &amp; endpoint aktual.
+              </li>
+              <li>
+                Klik <strong>Salin Diagnostik JSON</strong> untuk menyimpan atau mengirim laporan hardware aktual ke tim Developer.
+              </li>
+            </ol>
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <Button variant="primary" size="md" onClick={onGoToScanner}>
+              <Radio size={15} />
+              Uji Tap Kartu Sekarang
+            </Button>
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => void handleCopyDiagClick()}
+            >
+              {copiedDiag ? <Check size={15} /> : <ClipboardCopy size={15} />}
+              {copiedDiag ? "Diagnostik Tersalin!" : "Salin Diagnostik JSON"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
       {connectionError && (
         <Alert tone="danger" title="Kesalahan Koneksi Reader">
           {connectionError}
@@ -243,14 +305,42 @@ export default function ReaderManagerPanel({
                 {readerInfo.interfaces && readerInfo.interfaces.length > 0 && (
                   <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 sm:col-span-2">
                     <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                      USB Interface Descriptors Aktual
+                      USB Interface &amp; Endpoint Descriptors Aktual
                     </dt>
-                    <dd className="mt-1.5 space-y-1 font-mono text-xs text-slate-700">
+                    <dd className="mt-1.5 space-y-1.5 font-mono text-xs text-slate-700">
                       {readerInfo.interfaces.map((iface) => (
-                        <div key={iface.interfaceNumber}>
-                          IF #{iface.interfaceNumber}: {iface.interfaceClassLabel} (sub 0x
-                          {iface.interfaceSubclass.toString(16)}, proto 0x
-                          {iface.interfaceProtocol.toString(16)})
+                        <div key={iface.interfaceNumber} className="space-y-0.5">
+                          <div>
+                            IF #{iface.interfaceNumber}: {iface.interfaceClassLabel} (sub 0x
+                            {iface.interfaceSubclass.toString(16)}, proto 0x
+                            {iface.interfaceProtocol.toString(16)})
+                          </div>
+                          {iface.endpoints && iface.endpoints.length > 0 && (
+                            <div className="pl-3 text-[11px] text-slate-500">
+                              {iface.endpoints
+                                .map(
+                                  (ep) =>
+                                    `EP${ep.endpointNumber} ${ep.direction.toUpperCase()} ${ep.type} (${ep.packetSize}B)`,
+                                )
+                                .join(" · ")}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </dd>
+                  </div>
+                )}
+                {readerInfo.hidCollections && readerInfo.hidCollections.length > 0 && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 sm:col-span-2">
+                    <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                      HID Collections Terdeteksi ({readerInfo.hidCollections.length})
+                    </dt>
+                    <dd className="mt-1.5 space-y-1 font-mono text-[11px] text-slate-700">
+                      {readerInfo.hidCollections.map((col, idx) => (
+                        <div key={idx}>
+                          UsagePage {col.usagePageHex} · Usage {col.usageHex} · IN[
+                          {col.inputReportIds.join(",") || "—"}] · OUT[
+                          {col.outputReportIds.join(",") || "—"}]
                         </div>
                       ))}
                     </dd>
@@ -272,6 +362,41 @@ export default function ReaderManagerPanel({
           </CardContent>
         </Card>
       </div>
+
+      {/* Passive Read-Only WebHID Input Report Monitor */}
+      {readerInfo?.adapterKind === "webhid" && (
+        <Card>
+          <CardHeader
+            title="Monitor Paket Mentah WebHID (Pasif / Read-Only)"
+            description="Menampilkan byte mentah jika reader mengirim HID inputreport saat kartu di-tap. Tidak mengirim perintah tulis apa pun."
+            action={
+              <Badge tone={rawHidReports.length > 0 ? "success" : "info"} dot>
+                {rawHidReports.length} paket diterima
+              </Badge>
+            }
+          />
+          <CardContent>
+            {rawHidReports.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
+                Belum ada paket HID masuk. Coba tap kartu 13.56 MHz ke reader sekarang (jika kosong, kemungkinan reader berjalan sebagai Keyboard Wedge standar — uji di tab Card Scanner).
+              </p>
+            ) : (
+              <div className="max-h-52 overflow-y-auto rounded-lg border border-slate-200 bg-slate-950 p-3 font-mono text-xs text-emerald-300">
+                {rawHidReports.map((rep, idx) => (
+                  <div key={`${rep.receivedAt}-${idx}`} className="py-0.5">
+                    <span className="text-slate-500">
+                      [{new Date(rep.receivedAt).toLocaleTimeString("id-ID")}]
+                    </span>{" "}
+                    <span className="text-amber-300">ID=0x{rep.reportId.toString(16).padStart(2, "0")}</span>{" "}
+                    <span className="text-slate-400">({rep.byteLength}B):</span>{" "}
+                    {rep.hexBytes}
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Browser Capability Detection Matrix */}
       <Card>

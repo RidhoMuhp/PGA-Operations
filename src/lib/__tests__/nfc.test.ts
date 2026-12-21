@@ -11,6 +11,8 @@ import {
   createNfcAdapter,
   formatCardUidColon,
   normalizeCardUid,
+  parsePhysicalReaderInput,
+  reverseUidByteOrder,
 } from "@/lib/nfc/adapter";
 import { guardNfcApiRequest } from "@/lib/nfc/apiAccess";
 import {
@@ -44,6 +46,57 @@ describe("NFC UID formatting, capability helpers & Simulator Adapter", () => {
     expect(describeUsbInterfaceClass(0x03)).toContain("HID");
     expect(describeUsbInterfaceClass(0x0b)).toContain("CCID");
     expect(describeUsbInterfaceClass(0xff)).toContain("Vendor-Specific");
+  });
+
+  it("parses physical BioFinger reader outputs (Hex 4B/7B, 10-digit decimal 8H10D, forced modes, and endianness reverse)", () => {
+    expect(reverseUidByteOrder("04A1B2C3")).toBe("C3B2A104");
+
+    // BioFinger 8H10D 10-digit decimal (e.g. 3892104512 = 0xE7FCCD40 -> reversed 40:CD:FC:E7)
+    const dec10 = parsePhysicalReaderInput("3892104512", "auto");
+    expect(dec10.ok).toBe(true);
+    expect(dec10.detectedFormat).toBe("decimal_10digit_u32");
+    expect(dec10.normalizedUid).toBe("E7FCCD40");
+    expect(dec10.formattedUid).toBe("E7:FC:CD:40");
+    expect(dec10.alternateByteOrderUid).toBe("40:CD:FC:E7");
+
+    // 10-digit zero-padded decimal (0012345678 = 0x00BC614E)
+    const decPadded = parsePhysicalReaderInput("0012345678", "auto");
+    expect(decPadded.ok).toBe(true);
+    expect(decPadded.normalizedUid).toBe("00BC614E");
+
+    // 9-digit decimal (stripped leading zero, e.g. 123456789 = 0x075BCD15)
+    const dec9 = parsePhysicalReaderInput("123456789", "auto");
+    expect(dec9.ok).toBe(true);
+    expect(dec9.detectedFormat).toBe("decimal_u32");
+    expect(dec9.normalizedUid).toBe("075BCD15");
+
+    // 4-byte hex with letters
+    const hex4 = parsePhysicalReaderInput("04a1b2c3", "auto");
+    expect(hex4.ok).toBe(true);
+    expect(hex4.detectedFormat).toBe("hex_4byte");
+    expect(hex4.normalizedUid).toBe("04A1B2C3");
+
+    // 7-byte hex UID
+    const hex7 = parsePhysicalReaderInput("04E8917A2B4C80", "auto");
+    expect(hex7.ok).toBe(true);
+    expect(hex7.detectedFormat).toBe("hex_7byte");
+    expect(hex7.normalizedUid).toBe("04E8917A2B4C80");
+
+    // Forced decimal on 8-digit pure numbers
+    const forcedDec = parsePhysicalReaderInput("12345678", "decimal");
+    expect(forcedDec.ok).toBe(true);
+    expect(forcedDec.normalizedUid).toBe("00BC614E");
+
+    // Forced hex on 10-digit pure numbers (5-byte hex)
+    const forcedHex = parsePhysicalReaderInput("0012345678", "hex");
+    expect(forcedHex.ok).toBe(true);
+    expect(forcedHex.normalizedUid).toBe("0012345678");
+
+    // Invalid raw string rejected cleanly with rawInput preserved
+    const bad = parsePhysicalReaderInput("NOT-A-UID", "auto");
+    expect(bad.ok).toBe(false);
+    expect(bad.rawInput).toBe("NOT-A-UID");
+    expect(bad.normalizedUid).toBeNull();
   });
 
   it("connects, scans preset/custom/unsupported cards, and clearly labels Simulator Adapter", async () => {

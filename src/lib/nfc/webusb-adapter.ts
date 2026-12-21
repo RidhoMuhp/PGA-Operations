@@ -8,13 +8,22 @@ import type {
   NfcReaderAdapter,
   NfcReaderInfo,
   NfcScanResult,
+  NfcUsbEndpointSummary,
   NfcUsbInterfaceSummary,
 } from "@/lib/nfc/types";
+
+interface MinimalUsbEndpoint {
+  endpointNumber: number;
+  direction: string;
+  type: string;
+  packetSize: number;
+}
 
 interface MinimalUsbInterfaceAlternate {
   interfaceClass: number;
   interfaceSubclass: number;
   interfaceProtocol: number;
+  endpoints?: readonly MinimalUsbEndpoint[];
 }
 
 interface MinimalUsbInterface {
@@ -26,6 +35,12 @@ interface MinimalUsbInterface {
 interface MinimalUsbDevice {
   vendorId: number;
   productId: number;
+  deviceClass?: number;
+  deviceSubclass?: number;
+  deviceProtocol?: number;
+  usbVersionMajor?: number;
+  usbVersionMinor?: number;
+  usbVersionSubminor?: number;
   productName?: string;
   manufacturerName?: string;
   serialNumber?: string;
@@ -109,22 +124,50 @@ export class WebUsbNfcAdapter implements NfcReaderAdapter {
       ).map((iface) => {
         const alt = iface.alternate ?? iface.alternates?.[0];
         const cls = alt?.interfaceClass ?? 0;
+        const endpoints: NfcUsbEndpointSummary[] = (alt?.endpoints ?? []).map(
+          (ep) => ({
+            endpointNumber: ep.endpointNumber,
+            direction: ep.direction,
+            type: ep.type,
+            packetSize: ep.packetSize,
+          }),
+        );
         return {
           interfaceNumber: iface.interfaceNumber,
           interfaceClass: cls,
           interfaceClassLabel: describeUsbInterfaceClass(cls),
           interfaceSubclass: alt?.interfaceSubclass ?? 0,
           interfaceProtocol: alt?.interfaceProtocol ?? 0,
+          endpoints,
         };
       });
 
       const vidHex = formatUsbHexId(device.vendorId);
       const pidHex = formatUsbHexId(device.productId);
+      const usbVersion =
+        typeof device.usbVersionMajor === "number"
+          ? `${device.usbVersionMajor}.${device.usbVersionMinor ?? 0}.${device.usbVersionSubminor ?? 0}`
+          : null;
+      const deviceClassHex =
+        typeof device.deviceClass === "number"
+          ? `0x${device.deviceClass.toString(16).toUpperCase().padStart(2, "0")}`
+          : null;
       const fingerprint = `webusb:${vidHex ?? "unknown"}:${pidHex ?? "unknown"}:${device.serialNumber || device.productName || "unnamed"}`;
 
       const interfaceSummary = interfaces.length
         ? interfaces.map((i) => i.interfaceClassLabel).join(", ")
         : "Interface USB belum teridentifikasi";
+
+      const hasHid = interfaces.some((i) => i.interfaceClass === 0x03);
+      const hasCcid = interfaces.some((i) => i.interfaceClass === 0x0b);
+      const hasVendor = interfaces.some((i) => i.interfaceClass === 0xff);
+      const nextHint = hasHid
+        ? "Interface HID (0x03) terdeteksi — coba tap kartu langsung di tab Card Scanner (Mode Keyboard Wedge) atau inspeksi WebHID di Chrome Desktop."
+        : hasCcid
+          ? "Interface CCID Smart Card (0x0B) terdeteksi — salin laporan diagnostik JSON untuk aktivasi protokol APDU Phase 5."
+          : hasVendor
+            ? "Interface Vendor-Specific (0xFF) terdeteksi — kandidat utama WebUSB; salin laporan diagnostik JSON untuk verifikasi endpoint."
+            : "Salin laporan diagnostik JSON agar protokol reader dapat diverifikasi untuk Phase 5.";
 
       const info: NfcReaderInfo = {
         adapterKind: "webusb",
@@ -135,8 +178,10 @@ export class WebUsbNfcAdapter implements NfcReaderAdapter {
         serialNumber: device.serialNumber?.trim() || null,
         vendorIdHex: vidHex,
         productIdHex: pidHex,
+        usbVersion,
+        deviceClassHex,
         protocol: "webusb",
-        protocolDetail: `Descriptor terdeteksi: ${interfaceSummary}. Protokol perintah kartu belum diaktifkan (menunggu verifikasi Phase 5).`,
+        protocolDetail: `Descriptor terdeteksi: ${interfaceSummary}. ${nextHint}`,
         interfaces,
         supportsUidRead: false,
         supportsPhysicalMemoryReadWrite: false,

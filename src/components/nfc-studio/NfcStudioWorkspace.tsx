@@ -17,7 +17,9 @@ import {
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import CardDesignerPanel from "@/components/nfc-studio/CardDesignerPanel";
 import CardRegistryPanel from "@/components/nfc-studio/CardRegistryPanel";
-import CardScannerPanel from "@/components/nfc-studio/CardScannerPanel";
+import CardScannerPanel, {
+  type KeyboardWedgeTapEvent,
+} from "@/components/nfc-studio/CardScannerPanel";
 import MemoryInspectorPanel from "@/components/nfc-studio/MemoryInspectorPanel";
 import ReaderManagerPanel from "@/components/nfc-studio/ReaderManagerPanel";
 import {
@@ -46,7 +48,10 @@ import {
   type NfcCardRecord,
   type NfcCardStatus,
   type NfcConnectionState,
+  type NfcHidRawReport,
+  type NfcInputParseMode,
   type NfcMemoryOperationResult,
+  type NfcPhysicalTapLog,
   type NfcReaderAdapter,
   type NfcReaderDeviceRecord,
   type NfcReaderInfo,
@@ -98,11 +103,15 @@ export default function NfcStudioWorkspace() {
   // Scanner & Designer state
   const [scanState, setScanState] = useState<NfcScanState>("idle");
   const [lastScan, setLastScan] = useState<NfcScanResult | null>(null);
+  const [inputParseMode, setInputParseMode] = useState<NfcInputParseMode>("auto");
+  const [rawHidReports, setRawHidReports] = useState<NfcHidRawReport[]>([]);
+  const [physicalTapLogs, setPhysicalTapLogs] = useState<NfcPhysicalTapLog[]>([]);
   const [designerSeed, setDesignerSeed] = useState<{
     uid: string;
     cardType: string;
+    sourceMode: "simulation" | "hardware";
     key: number;
-  }>({ uid: "", cardType: "unverified", key: 0 });
+  }>({ uid: "", cardType: "unverified", sourceMode: "simulation", key: 0 });
 
   // Database state
   const [cards, setCards] = useState<NfcCardRecord[]>([]);
@@ -234,11 +243,16 @@ export default function NfcStudioWorkspace() {
 
     const adapter = createNfcAdapter(selectedAdapter);
     adapterRef.current = adapter;
+    setRawHidReports([]);
 
     adapter.onDisconnect(() => {
       setConnectionState("disconnected");
       setReaderInfo(null);
       setScanState("idle");
+    });
+
+    adapter.onRawReport?.((report) => {
+      setRawHidReports((prev) => [report, ...prev].slice(0, 30));
     });
 
     try {
@@ -346,39 +360,146 @@ export default function NfcStudioWorkspace() {
     });
   }
 
-  function handleKeyboardWedgeUid(normalizedUid: string) {
+  function handleKeyboardWedgeTap(event: KeyboardWedgeTapEvent) {
+    const { parsed, captureSource, durationMs, terminator } = event;
+    const nowIso = new Date().toISOString();
+    const matched = parsed.normalizedUid
+      ? cards.find((c) => c.cardUid === parsed.normalizedUid) ?? null
+      : null;
+
+    const tapLog: NfcPhysicalTapLog = {
+      id: `tap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      rawInput: parsed.rawInput,
+      normalizedUid: parsed.normalizedUid,
+      formattedUid: parsed.formattedUid,
+      alternateByteOrderUid: parsed.alternateByteOrderUid,
+      detectedFormat: parsed.detectedFormat,
+      formatLabel: parsed.formatLabel,
+      captureSource,
+      durationMs,
+      terminator,
+      matchedCardName: matched?.displayName ?? null,
+      matchedEmployeeLabel: matched?.employeeName
+        ? `${matched.employeeName} (${matched.employeeId})`
+        : null,
+      capturedAt: nowIso,
+    };
+    setPhysicalTapLogs((prev) => [tapLog, ...prev].slice(0, 10));
+
+    if (!parsed.ok || !parsed.normalizedUid) {
+      setLastScan({
+        supported: false,
+        isSimulated: false,
+        cardUid: null,
+        formattedUid: null,
+        rawInput: parsed.rawInput,
+        detectedFormatLabel: parsed.formatLabel,
+        alternateByteOrderUid: null,
+        technology: "USB HID Keyboard Wedge",
+        chipModel: null,
+        memoryBytes: null,
+        memoryVerified: false,
+        scannedAt: nowIso,
+        errorMessage:
+          parsed.errorMessage ?? "Output reader belum dapat di-parse sebagai UID.",
+      });
+      setScanState("unsupported");
+      return;
+    }
+
     const scan: NfcScanResult = {
       supported: true,
       isSimulated: false,
-      cardUid: normalizedUid,
-      formattedUid: formatCardUidColon(normalizedUid),
-      technology: "USB HID Keyboard Wedge (UID Only — Chip Belum Diverifikasi)",
+      cardUid: parsed.normalizedUid,
+      formattedUid: parsed.formattedUid ?? formatCardUidColon(parsed.normalizedUid),
+      rawInput: parsed.rawInput,
+      detectedFormatLabel: parsed.formatLabel,
+      alternateByteOrderUid: parsed.alternateByteOrderUid,
+      technology: `USB HID Keyboard Wedge · ${parsed.formatLabel}`,
       chipModel: null,
       memoryBytes: null,
       memoryVerified: false,
-      scannedAt: new Date().toISOString(),
+      scannedAt: nowIso,
       warning:
-        "UID ditangkap lewat mode Keyboard Wedge. Jenis chip & memori tidak diverifikasi melalui mode keyboard.",
+        "UID ditangkap langsung dari reader fisik (Keyboard Wedge). Jenis chip & kapasitas memori fisik hanya dapat diverifikasi pada protokol APDU/CCID.",
     };
     setLastScan(scan);
     setScanState("detected");
 
-    const matched = cards.find((c) => c.cardUid === normalizedUid);
     void logServerEvent({
       cardId: matched?.id ?? null,
-      cardUid: normalizedUid,
+      cardUid: parsed.normalizedUid,
       employeeId: matched?.employeeId ?? null,
+      readerDeviceId: activeReaderDeviceId,
       eventType: "scan",
       sourceMode: "hardware",
-      summary: `Scan UID Keyboard Wedge ${scan.formattedUid}${matched ? ` (${matched.displayName})` : " (belum terdaftar)"}`,
-      metadata: { protocol: "keyboard_wedge" },
+      summary: `Scan Reader Fisik ${scan.formattedUid} (raw: ${parsed.rawInput})${matched ? ` · ${matched.displayName}` : " · belum terdaftar"}`,
+      metadata: {
+        protocol: "keyboard_wedge",
+        rawInput: parsed.rawInput,
+        detectedFormat: parsed.detectedFormat,
+        alternateByteOrderUid: parsed.alternateByteOrderUid,
+        durationMs,
+        terminator,
+      },
     });
+  }
+
+  async function handleCopyHardwareDiagnostics(): Promise<boolean> {
+    const payload = {
+      capturedAt: new Date().toISOString(),
+      environment: {
+        userAgent: typeof navigator !== "undefined" ? navigator.userAgent : null,
+        isSecureContext: capabilities.isSecureContext,
+        isAndroid: capabilities.isAndroid,
+        isChrome: capabilities.isChrome,
+        webUsbSupported: capabilities.webUsbSupported,
+        webHidSupported: capabilities.webHidSupported,
+        webNfcSupported: capabilities.webNfcSupported,
+      },
+      connectedReader: readerInfo
+        ? {
+            adapterKind: readerInfo.adapterKind,
+            isSimulated: readerInfo.isSimulated,
+            deviceName: readerInfo.deviceName,
+            manufacturerName: readerInfo.manufacturerName,
+            vendorIdHex: readerInfo.vendorIdHex,
+            productIdHex: readerInfo.productIdHex,
+            usbVersion: readerInfo.usbVersion ?? null,
+            deviceClassHex: readerInfo.deviceClassHex ?? null,
+            protocol: readerInfo.protocol,
+            interfaces: readerInfo.interfaces ?? [],
+            hidCollections: readerInfo.hidCollections ?? [],
+          }
+        : null,
+      inputParseMode,
+      recentRawHidReports: rawHidReports.slice(0, 10),
+      recentPhysicalTaps: physicalTapLogs.map((t) => ({
+        rawInput: t.rawInput,
+        length: t.rawInput.length,
+        detectedFormat: t.detectedFormat,
+        normalizedUid: t.normalizedUid,
+        alternateByteOrderUid: t.alternateByteOrderUid,
+        durationMs: t.durationMs,
+        terminator: t.terminator,
+        captureSource: t.captureSource,
+      })),
+    };
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+      setFeedback("Laporan diagnostik hardware (JSON) berhasil disalin ke clipboard.");
+      return true;
+    } catch {
+      setDbError("Gagal menyalin ke clipboard browser. Pastikan izin clipboard aktif.");
+      return false;
+    }
   }
 
   function handleUseUidInDesigner(scan: NfcScanResult) {
     setDesignerSeed({
       uid: scan.cardUid ?? "",
       cardType: scan.technology ?? "unverified",
+      sourceMode: scan.isSimulated ? "simulation" : "hardware",
       key: Date.now(),
     });
     setActiveTab("designer");
@@ -844,6 +965,9 @@ export default function NfcStudioWorkspace() {
           onConnect={() => void handleConnectReader()}
           onDisconnect={() => void handleDisconnectReader()}
           savedReaders={savedReaders}
+          rawHidReports={rawHidReports}
+          onCopyDiagnostics={handleCopyHardwareDiagnostics}
+          onGoToScanner={() => setActiveTab("scanner")}
         />
       )}
 
@@ -855,9 +979,14 @@ export default function NfcStudioWorkspace() {
           scanState={scanState}
           lastScan={lastScan}
           matchedCard={matchedScannedCard}
+          inputParseMode={inputParseMode}
+          onChangeInputParseMode={setInputParseMode}
+          physicalTapLogs={physicalTapLogs}
+          onClearPhysicalTapLogs={() => setPhysicalTapLogs([])}
           onScanSimulated={(opts) => void handleScanSimulated(opts)}
-          onKeyboardWedgeUid={handleKeyboardWedgeUid}
+          onKeyboardWedgeTap={handleKeyboardWedgeTap}
           onUseUidInDesigner={handleUseUidInDesigner}
+          onCopyDiagnostics={handleCopyHardwareDiagnostics}
         />
       )}
 
@@ -868,7 +997,11 @@ export default function NfcStudioWorkspace() {
           initialUid={designerSeed.uid}
           initialCardType={designerSeed.cardType}
           sourceMode={
-            readerInfo && !readerInfo.isSimulated ? "hardware" : "simulation"
+            designerSeed.uid
+              ? designerSeed.sourceMode
+              : readerInfo && !readerInfo.isSimulated
+                ? "hardware"
+                : "simulation"
           }
           employees={employees}
           submitting={submitting}

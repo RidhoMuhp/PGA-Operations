@@ -1,19 +1,47 @@
 import { formatUsbHexId } from "@/lib/nfc/capabilities";
 import type {
   NfcConnectionState,
+  NfcHidCollectionSummary,
+  NfcHidRawReport,
   NfcMemoryOperationResult,
   NfcReaderAdapter,
   NfcReaderInfo,
   NfcScanResult,
 } from "@/lib/nfc/types";
 
+interface MinimalHidReportInfo {
+  reportId?: number;
+}
+
+interface MinimalHidCollection {
+  usagePage?: number;
+  usage?: number;
+  inputReports?: readonly MinimalHidReportInfo[];
+  outputReports?: readonly MinimalHidReportInfo[];
+  featureReports?: readonly MinimalHidReportInfo[];
+}
+
+interface MinimalHidInputReportEvent {
+  reportId: number;
+  data: DataView;
+}
+
 interface MinimalHidDevice {
   vendorId: number;
   productId: number;
   productName?: string;
   opened: boolean;
+  collections?: readonly MinimalHidCollection[];
   open(): Promise<void>;
   close(): Promise<void>;
+  addEventListener?(
+    type: "inputreport",
+    listener: (event: MinimalHidInputReportEvent) => void,
+  ): void;
+  removeEventListener?(
+    type: "inputreport",
+    listener: (event: MinimalHidInputReportEvent) => void,
+  ): void;
 }
 
 interface MinimalNavigatorHid {
@@ -50,7 +78,10 @@ export class UsbHidNfcAdapter implements NfcReaderAdapter {
   private device: MinimalHidDevice | null = null;
   private readerInfo: NfcReaderInfo | null = null;
   private disconnectListeners = new Set<() => void>();
+  private rawReportListeners = new Set<(report: NfcHidRawReport) => void>();
   private boundHidDisconnect: ((event: { device?: MinimalHidDevice }) => void) | null =
+    null;
+  private boundInputReport: ((event: MinimalHidInputReportEvent) => void) | null =
     null;
 
   isAvailable(): boolean {
@@ -88,6 +119,21 @@ export class UsbHidNfcAdapter implements NfcReaderAdapter {
 
       const vidHex = formatUsbHexId(selected.vendorId);
       const pidHex = formatUsbHexId(selected.productId);
+      const hidCollections: NfcHidCollectionSummary[] = (
+        selected.collections ?? []
+      ).map((col) => ({
+        usagePageHex: formatUsbHexId(col.usagePage) ?? "0x0000",
+        usageHex: formatUsbHexId(col.usage) ?? "0x0000",
+        inputReportIds: (col.inputReports ?? [])
+          .map((r) => r.reportId ?? 0)
+          .filter((v, idx, arr) => arr.indexOf(v) === idx),
+        outputReportIds: (col.outputReports ?? [])
+          .map((r) => r.reportId ?? 0)
+          .filter((v, idx, arr) => arr.indexOf(v) === idx),
+        featureReportIds: (col.featureReports ?? [])
+          .map((r) => r.reportId ?? 0)
+          .filter((v, idx, arr) => arr.indexOf(v) === idx),
+      }));
 
       const info: NfcReaderInfo = {
         adapterKind: "webhid",
@@ -100,7 +146,8 @@ export class UsbHidNfcAdapter implements NfcReaderAdapter {
         productIdHex: pidHex,
         protocol: "webhid",
         protocolDetail:
-          "Perangkat HID terdeteksi untuk inspeksi descriptor. Pengiriman laporan HID ditunda hingga protokol BioFinger diverifikasi (Phase 5).",
+          `Perangkat HID terdeteksi (${hidCollections.length} collection). Listener inputreport pasif (read-only) aktif — tap kartu untuk melihat paket mentah tanpa mengirim perintah tulis.`,
+        hidCollections,
         supportsUidRead: false,
         supportsPhysicalMemoryReadWrite: false,
         connectedAt: new Date().toISOString(),
@@ -109,6 +156,29 @@ export class UsbHidNfcAdapter implements NfcReaderAdapter {
       this.device = selected;
       this.readerInfo = info;
       this.connectionState = "connected";
+
+      if (selected.addEventListener) {
+        this.boundInputReport = (event: MinimalHidInputReportEvent) => {
+          const bytes = new Uint8Array(
+            event.data.buffer,
+            event.data.byteOffset,
+            event.data.byteLength,
+          );
+          const hexBytes = Array.from(bytes)
+            .map((b) => b.toString(16).toUpperCase().padStart(2, "0"))
+            .join(" ");
+          const report: NfcHidRawReport = {
+            reportId: event.reportId,
+            hexBytes,
+            byteLength: bytes.byteLength,
+            receivedAt: new Date().toISOString(),
+          };
+          for (const listener of this.rawReportListeners) {
+            listener(report);
+          }
+        };
+        selected.addEventListener("inputreport", this.boundInputReport);
+      }
 
       this.boundHidDisconnect = (event) => {
         if (event.device && this.device && event.device === this.device) {
@@ -139,11 +209,17 @@ export class UsbHidNfcAdapter implements NfcReaderAdapter {
       hid.removeEventListener("disconnect", this.boundHidDisconnect);
       this.boundHidDisconnect = null;
     }
-    if (this.device && this.device.opened) {
-      try {
-        await this.device.close();
-      } catch {
-        // Ignore close error if unplugged
+    if (this.device) {
+      if (this.device.removeEventListener && this.boundInputReport) {
+        this.device.removeEventListener("inputreport", this.boundInputReport);
+        this.boundInputReport = null;
+      }
+      if (this.device.opened) {
+        try {
+          await this.device.close();
+        } catch {
+          // Ignore close error if unplugged
+        }
       }
     }
     this.device = null;
@@ -204,6 +280,13 @@ export class UsbHidNfcAdapter implements NfcReaderAdapter {
     this.disconnectListeners.add(listener);
     return () => {
       this.disconnectListeners.delete(listener);
+    };
+  }
+
+  onRawReport(listener: (report: NfcHidRawReport) => void): () => void {
+    this.rawReportListeners.add(listener);
+    return () => {
+      this.rawReportListeners.delete(listener);
     };
   }
 }

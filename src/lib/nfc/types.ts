@@ -58,12 +58,63 @@ export interface NfcBrowserCapabilities {
   warnings: string[];
 }
 
+export interface NfcUsbEndpointSummary {
+  endpointNumber: number;
+  direction: string;
+  type: string;
+  packetSize: number;
+}
+
 export interface NfcUsbInterfaceSummary {
   interfaceNumber: number;
   interfaceClass: number;
   interfaceClassLabel: string;
   interfaceSubclass: number;
   interfaceProtocol: number;
+  endpoints?: NfcUsbEndpointSummary[];
+}
+
+export interface NfcHidCollectionSummary {
+  usagePageHex: string;
+  usageHex: string;
+  inputReportIds: number[];
+  outputReportIds: number[];
+  featureReportIds: number[];
+}
+
+export interface NfcHidRawReport {
+  reportId: number;
+  hexBytes: string;
+  byteLength: number;
+  receivedAt: string;
+}
+
+export type NfcInputParseMode = "auto" | "hex" | "decimal";
+
+export type NfcDetectedInputFormat =
+  | "hex_delimited"
+  | "hex_4byte"
+  | "hex_7byte"
+  | "hex_10byte"
+  | "hex_other"
+  | "decimal_10digit_u32"
+  | "decimal_u32"
+  | "invalid";
+
+export interface NfcPhysicalTapLog {
+  id: string;
+  rawInput: string;
+  normalizedUid: string | null;
+  formattedUid: string | null;
+  alternateByteOrderUid: string | null;
+  detectedFormat: NfcDetectedInputFormat;
+  formatLabel: string;
+  captureSource: "input_box" | "global_wedge" | "hid_report";
+  durationMs: number | null;
+  terminator: "Enter" | "Tab" | "Manual" | "HID";
+  matchedCardName: string | null;
+  matchedEmployeeLabel: string | null;
+  capturedAt: string;
 }
 
 export interface NfcReaderInfo {
@@ -75,9 +126,12 @@ export interface NfcReaderInfo {
   serialNumber: string | null;
   vendorIdHex: string | null;
   productIdHex: string | null;
+  usbVersion?: string | null;
+  deviceClassHex?: string | null;
   protocol: NfcReaderProtocol;
   protocolDetail: string;
   interfaces?: NfcUsbInterfaceSummary[];
+  hidCollections?: NfcHidCollectionSummary[];
   supportsUidRead: boolean;
   supportsPhysicalMemoryReadWrite: boolean;
   connectedAt: string;
@@ -88,6 +142,9 @@ export interface NfcScanResult {
   isSimulated: boolean;
   cardUid: string | null;
   formattedUid: string | null;
+  rawInput?: string | null;
+  detectedFormatLabel?: string | null;
+  alternateByteOrderUid?: string | null;
   technology: string | null;
   chipModel: string | null;
   memoryBytes: number | null;
@@ -141,6 +198,7 @@ export interface NfcReaderAdapter {
     hexData: string,
   ): Promise<NfcMemoryOperationResult>;
   onDisconnect(listener: () => void): () => void;
+  onRawReport?(listener: (report: NfcHidRawReport) => void): () => void;
 }
 
 // -----------------------------------------------------------------------------
