@@ -560,3 +560,207 @@ describe("Internal staff chat API (/api/operations/chat)", () => {
     expect(managerOk.status).toBe(200);
   });
 });
+
+describe("Developer-only manual terminal attendance (POST /api/operations/attendance/manual)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockCurrentRole = "developer";
+  });
+
+  it("rejects non-developer roles and allows developer to insert terminal attendance with check-in/check-out", async () => {
+    const { POST } = await import("@/app/api/operations/attendance/manual/route");
+    const payload = {
+      employeeId: "EMP-001",
+      terminalId: "TERM-TAPIOKA-1KG-01",
+      workDate: "2026-12-11",
+      checkInAt: "2026-12-11T01:00:00.000Z",
+      checkOutAt: "2026-12-11T10:00:00.000Z",
+      attendanceRole: "production_staff",
+      notes: "Input manual Dev",
+    };
+
+    for (const blockedRole of ["production_spv", "hrd", "manager", "admin_staff", "it"] as const) {
+      mockCurrentRole = blockedRole;
+      const res = await POST(
+        new Request("http://localhost/api/operations/attendance/manual", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }),
+      );
+      expect(res.status).toBe(403);
+    }
+
+    mockCurrentRole = "developer";
+    // 1. Blocked when employee has NO Absensi Awal on workDate
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [{ employee_id: "EMP-001", full_name: "Asrianti", role: "Staff Produksi" }],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "TERM-TAPIOKA-1KG-01",
+            division_id: "production",
+            production_type_id: "tapioka-1kg",
+            location: "Area Produksi Tapioka 1 kg",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const blockedNoMorning = await POST(
+      new Request("http://localhost/api/operations/attendance/manual", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }),
+    );
+    expect(blockedNoMorning.status).toBe(400);
+    const blockedJson = await blockedNoMorning.json();
+    expect(blockedJson.error).toContain("Absensi Awal");
+
+    // 2. Allowed once employee HAS open Absensi Awal on workDate (auto-closes AWAL on entry)
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [{ employee_id: "EMP-001", full_name: "Asrianti", role: "Staff Produksi" }],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "TERM-TAPIOKA-1KG-01",
+            division_id: "production",
+            production_type_id: "tapioka-1kg",
+            location: "Area Produksi Tapioka 1 kg",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "att-awal-1",
+            employee_id: "EMP-001",
+            division_id: "operations",
+            production_type_id: null,
+            terminal_id: "TERM-GENERAL-01",
+            attendance_role: null,
+            attendance_status: "present",
+            notes: null,
+            work_date: "2026-12-11",
+            scanned_at: "2026-12-11T00:00:00.000Z",
+            check_in_at: "2026-12-11T00:00:00.000Z",
+            check_out_at: null,
+            work_duration_minutes: null,
+            method: "manual",
+            session_id: null,
+            reviewed_at: null,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "att-awal-1",
+            employee_id: "EMP-001",
+            division_id: "operations",
+            production_type_id: null,
+            terminal_id: "TERM-GENERAL-01",
+            attendance_role: null,
+            attendance_status: "present",
+            notes: "Masuk lini TP-1K",
+            work_date: "2026-12-11",
+            scanned_at: "2026-12-11T00:00:00.000Z",
+            check_in_at: "2026-12-11T00:00:00.000Z",
+            check_out_at: "2026-12-11T01:00:00.000Z",
+            work_duration_minutes: 60,
+            method: "manual",
+            session_id: null,
+            reviewed_at: null,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "att-dev-1",
+            employee_id: "EMP-001",
+            division_id: "production",
+            production_type_id: "tapioka-1kg",
+            terminal_id: "TERM-TAPIOKA-1KG-01",
+            attendance_role: "production_staff",
+            attendance_status: "present",
+            notes: "Dari Absensi Awal · Input manual Dev",
+            work_date: "2026-12-11",
+            scanned_at: "2026-12-11T01:00:00.000Z",
+            check_in_at: "2026-12-11T01:00:00.000Z",
+            check_out_at: "2026-12-11T10:00:00.000Z",
+            work_duration_minutes: 540,
+            method: "manual",
+            session_id: null,
+            reviewed_at: null,
+          },
+        ],
+      });
+
+    const devOk = await POST(
+      new Request("http://localhost/api/operations/attendance/manual", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }),
+    );
+    expect(devOk.status).toBe(200);
+    const json = await devOk.json();
+    expect(json.success).toBe(true);
+    expect(json.record.method).toBe("manual");
+    expect(json.record.terminalId).toBe("TERM-TAPIOKA-1KG-01");
+    expect(json.record.workDurationMinutes).toBe(540);
+  });
+
+  it("blocks barcode production check-in when employee has not recorded Absensi Awal today", async () => {
+    const { POST } = await import("@/app/api/operations/attendance/route");
+    mockCurrentRole = "production_spv";
+
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            employee_id: "EMP-001",
+            full_name: "Asrianti",
+            role: "Staff Produksi",
+            barcode: "PGA-EMP-001",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "TERM-TAPIOKA-1KG-01",
+            division_id: "production",
+            production_type_id: "tapioka-1kg",
+            location: "Area Produksi Tapioka 1 kg",
+            is_active: true,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const res = await POST(
+      new Request("http://localhost/api/operations/attendance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          barcode: "PGA-EMP-001",
+          terminalId: "TERM-TAPIOKA-1KG-01",
+          workDate: "2026-12-11",
+          attendanceRole: "production_staff",
+          attendanceType: "check_in",
+        }),
+      }),
+    );
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.success).toBe(false);
+    expect(json.error).toContain("Absensi Awal");
+  });
+});

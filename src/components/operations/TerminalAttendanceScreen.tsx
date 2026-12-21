@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Clock3, Pencil, Trash2, Users } from "lucide-react";
+import { ArrowLeft, Clock3, Pencil, Trash2, UserPlus, Users } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import AttendanceBarcodeScanner from "@/components/operations/AttendanceBarcodeScanner";
 import AttendanceRecordDialog from "@/components/operations/AttendanceRecordDialog";
+import DevManualAttendanceModal from "@/components/operations/DevManualAttendanceModal";
 import ExportActionBar from "@/components/operations/ExportActionBar";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { canRoleAccessPath, OPERATIONAL_ROLES } from "@/lib/authRoles";
@@ -23,6 +24,7 @@ import {
 import {
   Alert,
   Badge,
+  Button,
   Card,
   CardContent,
   controlBaseClass,
@@ -84,6 +86,8 @@ export default function TerminalAttendanceScreen({
     useOperations();
   const { authEnforced, authenticated, role } = useAuthSession();
   const activeRole = authenticated ? role : null;
+  const isDeveloper = authenticated && role === "developer";
+  const [devManualOpen, setDevManualOpen] = useState(false);
   const canManageRecords =
     !authEnforced ||
     (authenticated && Boolean(role && OPERATIONAL_ROLES.includes(role)));
@@ -366,21 +370,33 @@ export default function TerminalAttendanceScreen({
             </h2>
             <p className="mt-1 text-sm text-slate-300">
               {isGeneralTerminal
-                ? "Absensi datang seluruh pegawai sebelum jam 08:00 WIB (toleransi 15 menit s/d 08:15) sebelum pembagian kerja · 1× scan pulang menutup semua sesi aktif."
+                ? "Absensi datang seluruh pegawai sebelum jam 08:00 WITA (toleransi 15 menit s/d 08:15) sebelum pembagian kerja · 1× scan pulang menutup semua sesi aktif."
                 : `${terminal.location}${
                     isWorkUnitTerminal
-                      ? " · Jam kerja 08:00–17:00 WIB (toleransi s/d 08:15 · pindah unit otomatis Check-Out sesi lama · 1× scan pulang menutup semua sesi aktif)"
+                      ? " · Jam kerja 08:00–17:00 WITA (toleransi s/d 08:15 · pindah unit otomatis Check-Out sesi lama · 1× scan pulang menutup semua sesi aktif)"
                       : ""
                   }`}
             </p>
           </div>
-          <p
-            aria-live="off"
-            className="tabular inline-flex items-center gap-2 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium text-slate-100"
-          >
-            <Clock3 size={14} className="text-slate-300" aria-hidden="true" />
-            {now ? formatDateTime(now) : "Memuat waktu..."}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {isDeveloper && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setDevManualOpen(true)}
+              >
+                <UserPlus size={14} />
+                Input Manual (Dev)
+              </Button>
+            )}
+            <p
+              aria-live="off"
+              className="tabular inline-flex items-center gap-2 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium text-slate-100"
+            >
+              <Clock3 size={14} className="text-slate-300" aria-hidden="true" />
+              {now ? formatDateTime(now) : "Memuat waktu..."}
+            </p>
+          </div>
         </div>
       </header>
 
@@ -388,7 +404,7 @@ export default function TerminalAttendanceScreen({
         <AttendanceBarcodeScanner
           key={terminal.id}
           terminal={terminal}
-          testEmployee={testEmployee}
+          testEmployee={isDeveloper ? testEmployee : undefined}
         />
 
         <div className="space-y-4">
@@ -941,6 +957,21 @@ export default function TerminalAttendanceScreen({
           onClose={() => setEditingRecord(null)}
           onSave={updateAttendanceRecord}
           onDelete={deleteAttendanceRecord}
+        />
+      )}
+
+      {isDeveloper && devManualOpen && (
+        <DevManualAttendanceModal
+          open
+          onClose={() => setDevManualOpen(false)}
+          defaultTerminalId={terminal.id}
+          defaultWorkDate={summaryDate}
+          onSaved={() =>
+            setActionFeedback({
+              success: true,
+              message: "Absensi manual (Dev) berhasil disimpan.",
+            })
+          }
         />
       )}
     </div>

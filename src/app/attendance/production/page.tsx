@@ -2,15 +2,18 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Clock3, Pencil, Trash2, Users } from "lucide-react";
+import { ArrowLeft, Clock3, Pencil, Trash2, UserPlus, Users } from "lucide-react";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import AttendanceBarcodeScanner, {
   type ScannerPositionOption,
 } from "@/components/operations/AttendanceBarcodeScanner";
 import AttendanceRecordDialog from "@/components/operations/AttendanceRecordDialog";
+import DevManualAttendanceModal from "@/components/operations/DevManualAttendanceModal";
 import ExportActionBar from "@/components/operations/ExportActionBar";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import {
   buildEmployeeAttendanceChecklist,
+  extractWorkMachineFromNotes,
   formatWorkClock,
   formatWorkDuration,
   getAttendanceCheckInAt,
@@ -24,6 +27,7 @@ import {
 import {
   Alert,
   Badge,
+  Button,
   Card,
   CardContent,
   controlBaseClass,
@@ -40,7 +44,6 @@ import {
   getLocalDateString,
   HELPER_GUDANG_TERMINAL_ID,
   HELPER_TECHNICIAN_TERMINAL_ID,
-  PALLET_MATERIAL_TERMINAL_ID,
   PLASTIC_PRESS_TERMINAL_ID,
   SACK_FOLDING_TERMINAL_ID,
   SIFTING_TERMINAL_ID,
@@ -184,18 +187,6 @@ const WORK_POSITION_ORDER: WorkPositionDefinition[] = [
     },
   },
   {
-    terminalId: PALLET_MATERIAL_TERMINAL_ID,
-    productionTypeId: null,
-    label: "Pallet Bahan Baku",
-    group: "Pekerjaan Lainnya",
-    fallbackTerminal: {
-      id: PALLET_MATERIAL_TERMINAL_ID,
-      divisionId: "operations",
-      productionTypeId: null,
-      location: "Pallet Bahan Baku",
-    },
-  },
-  {
     terminalId: HELPER_TECHNICIAN_TERMINAL_ID,
     productionTypeId: null,
     label: "Helper Teknisi",
@@ -298,6 +289,9 @@ export default function ProductionAttendanceCenterPage() {
     updateAttendanceRecord,
     deleteAttendanceRecord,
   } = useOperations();
+  const { authenticated, role } = useAuthSession();
+  const isDeveloper = authenticated && role === "developer";
+  const [devManualOpen, setDevManualOpen] = useState(false);
   const [selectedTerminalId, setSelectedTerminalId] = useState(
     HELPER_GUDANG_TERMINAL_ID,
   );
@@ -565,16 +559,28 @@ export default function ProductionAttendanceCenterPage() {
               Absen Produksi
             </h2>
             <p className="mt-1 text-sm text-slate-300">
-              Pilih posisi lini produksi atau pekerjaan lain di dropdown untuk scan masuk, pindah kerja, dan pulang.
+              Pilih posisi lini produksi atau pekerjaan lain di dropdown untuk scan masuk, pindah kerja, dan pulang. Pegawai wajib sudah melakukan Absensi Awal terlebih dahulu.
             </p>
           </div>
-          <p
-            aria-live="off"
-            className="tabular inline-flex items-center gap-2 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium text-slate-100"
-          >
-            <Clock3 size={14} className="text-slate-300" aria-hidden="true" />
-            {now ? formatDateTime(now) : "Memuat waktu..."}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {isDeveloper && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setDevManualOpen(true)}
+              >
+                <UserPlus size={14} />
+                Input Manual (Dev)
+              </Button>
+            )}
+            <p
+              aria-live="off"
+              className="tabular inline-flex items-center gap-2 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium text-slate-100"
+            >
+              <Clock3 size={14} className="text-slate-300" aria-hidden="true" />
+              {now ? formatDateTime(now) : "Memuat waktu..."}
+            </p>
+          </div>
         </div>
       </header>
 
@@ -592,7 +598,7 @@ export default function ProductionAttendanceCenterPage() {
       <section className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(290px,0.65fr)]">
         <AttendanceBarcodeScanner
           terminal={activePosition.terminal}
-          testEmployee={testEmployee}
+          testEmployee={isDeveloper ? testEmployee : undefined}
           positionOptions={positionOptions}
           onSelectTerminal={setSelectedTerminalId}
         />
@@ -864,7 +870,7 @@ export default function ProductionAttendanceCenterPage() {
                       <td className="tabular px-4 py-3 text-xs text-slate-700">
                         {item.morningCheckInAt ? (
                           <span className="font-semibold text-emerald-700">
-                            {formatWorkClock(item.morningCheckInAt)} WIB
+                            {formatWorkClock(item.morningCheckInAt)} WITA
                           </span>
                         ) : (
                           <span className="text-slate-400">Belum scan</span>
@@ -938,7 +944,14 @@ export default function ProductionAttendanceCenterPage() {
                         <Badge tone="brand">{unitCode}</Badge>
                       </td>
                       <td className="px-4 py-3 text-slate-600">
-                        {getAttendanceRoleLabel(record.attendanceRole)}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{getAttendanceRoleLabel(record.attendanceRole)}</span>
+                          {extractWorkMachineFromNotes(record.notes) && (
+                            <span className="inline-flex items-center rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-700">
+                              {extractWorkMachineFromNotes(record.notes)}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="tabular px-4 py-3 font-medium text-slate-800">
                         {formatTime(checkInAt)}
@@ -1036,6 +1049,21 @@ export default function ProductionAttendanceCenterPage() {
           onClose={() => setEditingRecord(null)}
           onSave={updateAttendanceRecord}
           onDelete={deleteAttendanceRecord}
+        />
+      )}
+
+      {isDeveloper && devManualOpen && (
+        <DevManualAttendanceModal
+          open
+          onClose={() => setDevManualOpen(false)}
+          defaultTerminalId={activePosition.terminal.id}
+          defaultWorkDate={summaryDate}
+          onSaved={() =>
+            setActionFeedback({
+              success: true,
+              message: "Absensi manual (Dev) berhasil disimpan.",
+            })
+          }
         />
       )}
     </div>

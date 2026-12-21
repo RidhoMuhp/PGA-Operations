@@ -2,6 +2,10 @@ import "server-only";
 
 import type { PoolClient, QueryResultRow } from "pg";
 import { PAYROLL_APPROVE_ROLES } from "@/lib/authRoles";
+import {
+  buildDailyEmployeeAttendanceSummaries,
+  isMorningAttendanceRecord,
+} from "@/lib/attendance";
 import { mapAttendanceRow, mapEmployeeRow, mapOperationsReportRow } from "@/lib/operationsMappers";
 import {
   PayrollDomainError,
@@ -9,10 +13,16 @@ import {
 } from "@/lib/payroll/apiAccess";
 import {
   calculatePayrollPeriod,
+  describeAttendanceActivity,
   resolveEffectiveRate,
   type ManualPieceworkBatchInput,
 } from "@/lib/payroll/engine";
-import { addMoney, multiplyQuantityByRate, sumMoney } from "@/lib/payroll/money";
+import {
+  addMoney,
+  multiplyQuantityByRate,
+  sumHighPrecisionMoney,
+  sumMoney,
+} from "@/lib/payroll/money";
 import { resolvePieceworkAllocationStrategy } from "@/lib/payroll/allocation";
 import type {
   CreateAdjustmentPayload,
@@ -39,6 +49,10 @@ import type {
   PayrollDivisionRecap,
   PayrollEmployeeDetailResponse,
   PayrollEmployeeSummary,
+  PayrollEmployeeWorkSummary,
+  PayrollLiveEmployeeEstimate,
+  PayrollLiveEmployeeStatus,
+  PayrollLiveEstimateResponse,
   PayrollPeriod,
   PayrollPeriodDetailResponse,
   PayrollPeriodStatus,
@@ -1251,6 +1265,62 @@ const DIVISION_RECAP_LABELS: Record<DivisionId, string> = {
   cleaning: "Kebersihan",
 };
 
+function buildPayrollWorkSummariesFromAttendance(
+  attendanceRows: readonly AttendanceRow[],
+): Record<string, PayrollEmployeeWorkSummary> {
+  const mappedRecords = attendanceRows.map(mapAttendanceRow);
+  const dailySummaries = buildDailyEmployeeAttendanceSummaries(mappedRecords);
+
+  const byEmployee = new Map<
+    string,
+    {
+      jobs: Set<string>;
+      totalTransferCount: number;
+      dailyRoutes: PayrollEmployeeWorkSummary["dailyRoutes"];
+    }
+  >();
+
+  for (const day of dailySummaries) {
+    if (!day.present) continue;
+    const bucket = byEmployee.get(day.employeeId) ?? {
+      jobs: new Set<string>(),
+      totalTransferCount: 0,
+      dailyRoutes: [],
+    };
+
+    const dayJobs: string[] = [];
+    for (const seg of day.segments) {
+      if (isMorningAttendanceRecord(seg.record)) continue;
+      const jobLabel = describeAttendanceActivity(seg.record);
+      if (jobLabel) {
+        bucket.jobs.add(jobLabel);
+        if (!dayJobs.includes(jobLabel)) dayJobs.push(jobLabel);
+      }
+    }
+
+    bucket.totalTransferCount += day.transferCount;
+    bucket.dailyRoutes.push({
+      workDate: day.workDate,
+      routeShort: day.routeShort,
+      routeDetailed: day.routeDetailed,
+      transferCount: day.transferCount,
+      jobs: dayJobs,
+    });
+    byEmployee.set(day.employeeId, bucket);
+  }
+
+  const result: Record<string, PayrollEmployeeWorkSummary> = {};
+  for (const [employeeId, bucket] of byEmployee.entries()) {
+    result[employeeId] = {
+      employeeId,
+      actualJobs: Array.from(bucket.jobs),
+      totalTransferCount: bucket.totalTransferCount,
+      dailyRoutes: bucket.dailyRoutes,
+    };
+  }
+  return result;
+}
+
 export async function getPayrollPeriodDetail(
   periodId: string,
 ): Promise<PayrollPeriodDetailResponse> {
@@ -1263,8 +1333,15 @@ export async function getPayrollPeriodDetail(
   }
   const period = mapPeriod(periodRes.rows[0]);
 
-  const [summariesRes, dailyRes, batchesRes, participantsRes, adjRes, unapprovedReportsRes] =
-    await Promise.all([
+  const [
+    summariesRes,
+    dailyRes,
+    batchesRes,
+    participantsRes,
+    adjRes,
+    unapprovedReportsRes,
+    attendanceRes,
+  ] = await Promise.all([
       query<EmployeeSummaryRow>(
         `select
            s.*,
@@ -1327,6 +1404,12 @@ export async function getPayrollPeriodDetail(
            and payload ? 'tapiocaProduction'
            and status not in ('approved', 'collected')
          order by report_date desc`,
+        [period.startDate, period.endDate],
+      ),
+      query<AttendanceRow>(
+        `select * from public.operations_attendance_records
+         where work_date between $1 and $2
+         order by work_date asc, coalesce(check_in_at, scanned_at) asc`,
         [period.startDate, period.endDate],
       ),
     ]);
@@ -1461,6 +1544,10 @@ export async function getPayrollPeriodDetail(
     }),
   );
 
+  const attendanceRoutesByEmployee = buildPayrollWorkSummariesFromAttendance(
+    attendanceRes.rows,
+  );
+
   return {
     period: enrichedPeriod,
     summaries,
@@ -1469,6 +1556,7 @@ export async function getPayrollPeriodDetail(
     divisionRecap,
     adjustments,
     warnings,
+    attendanceRoutesByEmployee,
   };
 }
 
@@ -1572,9 +1660,21 @@ export async function getPayrollEmployeeDetail(
     }),
   );
 
+  const mappedPeriod = mapPeriod(periodRes.rows[0]);
+  const empAttendanceRes = await query<AttendanceRow>(
+    `select * from public.operations_attendance_records
+     where employee_id = $1
+       and work_date between $2 and $3
+     order by work_date asc, coalesce(check_in_at, scanned_at) asc`,
+    [employeeId, mappedPeriod.startDate, mappedPeriod.endDate],
+  );
+  const workSummaries = buildPayrollWorkSummariesFromAttendance(
+    empAttendanceRes.rows,
+  );
+
   const emp = mapEmployeeRow(empRes.rows[0]);
   return {
-    period: mapPeriod(periodRes.rows[0]),
+    period: mappedPeriod,
     employee: {
       id: emp.id,
       barcode: emp.barcode,
@@ -1585,6 +1685,7 @@ export async function getPayrollEmployeeDetail(
     dailyEntries: dailyRes.rows.map(mapDailyEntry),
     pieceworkBatches,
     adjustments: adjRes.rows.map(mapAdjustment),
+    workSummary: workSummaries[employeeId] ?? null,
   };
 }
 
@@ -2007,4 +2108,259 @@ export async function listPayrollAuditLogs(limit = 150): Promise<PayrollAuditLog
     [safeLimit],
   );
   return res.rows.map(mapAuditLog);
+}
+
+// -----------------------------------------------------------------------------
+// Live Payroll Estimation (Today Default / Arbitrary Date Range — Read-Only)
+// -----------------------------------------------------------------------------
+
+export function getTodayWorkDateWita(referenceDate: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Makassar",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(referenceDate);
+}
+
+function countInclusiveDays(startDate: string, endDate: string): number {
+  const startMs = Date.parse(`${startDate}T00:00:00Z`);
+  const endMs = Date.parse(`${endDate}T00:00:00Z`);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
+    return 1;
+  }
+  return Math.round((endMs - startMs) / 86_400_000) + 1;
+}
+
+export async function getLivePayrollEstimate(params: {
+  startDate: string;
+  endDate: string;
+}): Promise<PayrollLiveEstimateResponse> {
+  const { startDate, endDate } = params;
+  const todayDate = getTodayWorkDateWita();
+
+  const [
+    employeesRes,
+    attendanceRes,
+    reportsRes,
+    ratesRes,
+    rulesRes,
+    manualBatchesRes,
+  ] = await Promise.all([
+    query<EmployeeRow>(
+      `select * from public.operations_employees
+       where coalesce(is_test_record, false) = false
+       order by employee_id asc`,
+    ),
+    query<AttendanceRow>(
+      `select * from public.operations_attendance_records
+       where work_date between $1 and $2
+       order by work_date asc, coalesce(check_in_at, scanned_at) asc`,
+      [startDate, endDate],
+    ),
+    query<OperationsReportRow>(
+      `select * from public.operations_reports
+       where report_date between $1 and $2
+       order by report_date asc, created_at asc`,
+      [startDate, endDate],
+    ),
+    query<RateConfigRow>(
+      `select * from public.payroll_rate_configs order by effective_from desc`,
+    ),
+    query<ActivityRuleRow>(
+      `select * from public.payroll_activity_rules order by priority asc, rule_code asc`,
+    ),
+    query<PieceworkBatchRow & { participant_ids: string[] | null }>(
+      `select
+         b.*,
+         coalesce(
+           array_agg(p.employee_id) filter (where p.employee_id is not null),
+           array[]::text[]
+         ) as participant_ids
+       from public.payroll_piecework_batches b
+       left join public.payroll_piecework_participants p on p.batch_id = b.id
+       where b.source_type = 'manual_verified'
+         and b.work_date between $1 and $2
+       group by b.id`,
+      [startDate, endDate],
+    ),
+  ]);
+
+  const employees = employeesRes.rows.map(mapEmployeeRow);
+  const attendanceRecords = attendanceRes.rows.map(mapAttendanceRow);
+  const operationsReports = reportsRes.rows.map(mapOperationsReportRow);
+  const rateConfigs = ratesRes.rows.map(mapRateConfig);
+  const activityRules = rulesRes.rows.map(mapActivityRule);
+
+  const manualInputs: ManualPieceworkBatchInput[] = manualBatchesRes.rows.map(
+    (row) => ({
+      id: row.id,
+      workDate: row.work_date,
+      payrollScheme: row.payroll_scheme,
+      productVariant: row.product_variant,
+      productLabel: row.product_label,
+      outputQuantity: Number(row.output_quantity),
+      outputUnit: row.output_unit,
+      participantEmployeeIds: Array.isArray(row.participant_ids)
+        ? row.participant_ids
+        : [],
+      createdBy: row.created_by,
+    }),
+  );
+
+  const calc = calculatePayrollPeriod({
+    startDate,
+    endDate,
+    employees,
+    attendanceRecords,
+    operationsReports,
+    manualPieceworkBatches: manualInputs,
+    rateConfigs,
+    activityRules,
+    calculatedBy: "Estimasi Live",
+    includeOngoingAttendanceEstimate: true,
+  });
+
+  const workSummaries = buildPayrollWorkSummariesFromAttendance(attendanceRes.rows);
+  const summaryByEmployee = new Map(
+    calc.employeeSummaries.map((item) => [item.employeeId, item]),
+  );
+
+  const ongoingCountByEmployee = new Map<string, number>();
+  const validationReasonsByEmployee = new Map<string, Set<string>>();
+
+  for (const entry of calc.dailyEntries) {
+    if (entry.isOngoingEstimate) {
+      ongoingCountByEmployee.set(
+        entry.employeeId,
+        (ongoingCountByEmployee.get(entry.employeeId) ?? 0) + 1,
+      );
+    }
+    if (
+      entry.validationStatus !== "valid" &&
+      entry.validationStatus !== "same_day_secondary_segment" &&
+      entry.validationNote
+    ) {
+      const reasons =
+        validationReasonsByEmployee.get(entry.employeeId) ?? new Set<string>();
+      reasons.add(entry.validationNote);
+      validationReasonsByEmployee.set(entry.employeeId, reasons);
+    }
+  }
+
+  for (const batch of calc.pieceworkBatches) {
+    if (!batch.validationNote) continue;
+    for (const participant of batch.participants) {
+      if (participant.status !== "allocated") {
+        const reasons =
+          validationReasonsByEmployee.get(participant.employeeId) ?? new Set<string>();
+        reasons.add(batch.validationNote);
+        validationReasonsByEmployee.set(participant.employeeId, reasons);
+      }
+    }
+  }
+
+  const employeeEstimates: PayrollLiveEmployeeEstimate[] = employees.map((emp) => {
+    const summary = summaryByEmployee.get(emp.id);
+    const work = workSummaries[emp.id];
+    const dailyRoutes = work?.dailyRoutes ?? [];
+    const actualJobs = work?.actualJobs ?? [];
+    const totalTransferCount = work?.totalTransferCount ?? 0;
+    const ongoingShiftCount = ongoingCountByEmployee.get(emp.id) ?? 0;
+    const validationReasons = Array.from(
+      validationReasonsByEmployee.get(emp.id) ?? [],
+    );
+
+    const hasAttendance = dailyRoutes.length > 0;
+    const hasActivity = Boolean(summary) || hasAttendance;
+
+    let status: PayrollLiveEmployeeStatus = "no_activity";
+    if (summary && summary.pendingValidationCount > 0) {
+      status = "pending_validation";
+    } else if (ongoingShiftCount > 0) {
+      status = "ongoing_estimate";
+    } else if (summary) {
+      status = "ready";
+    } else if (hasAttendance) {
+      status = "morning_only";
+    }
+
+    return {
+      employeeId: emp.id,
+      employeeName: emp.name,
+      employeeBarcode: emp.barcode,
+      employeeRole: emp.role,
+      actualJobs,
+      dailyRoutes,
+      totalTransferCount,
+      dailyStandardDays: summary?.dailyStandardDays ?? 0,
+      dailyStandardAmount: summary?.dailyStandardAmount ?? 0,
+      dailyMachineDays: summary?.dailyMachineDays ?? 0,
+      dailyMachineAmount: summary?.dailyMachineAmount ?? 0,
+      pieceworkBatchCount: summary?.pieceworkBatchCount ?? 0,
+      pieceworkAllocatedAmount: summary?.pieceworkAllocatedAmount ?? 0,
+      estimatedTotalPay: summary?.totalConfirmedPay ?? 0,
+      ongoingShiftCount,
+      pendingValidationCount: summary?.pendingValidationCount ?? 0,
+      validationReasons,
+      hasActivity,
+      status,
+    };
+  });
+
+  employeeEstimates.sort((a, b) => {
+    if (a.hasActivity !== b.hasActivity) return a.hasActivity ? -1 : 1;
+    if (b.estimatedTotalPay !== a.estimatedTotalPay) {
+      return b.estimatedTotalPay - a.estimatedTotalPay;
+    }
+    return a.employeeName.localeCompare(b.employeeName, "id-ID");
+  });
+
+  const dailyStandardAmount = sumMoney(
+    employeeEstimates.map((e) => e.dailyStandardAmount),
+  );
+  const dailyMachineAmount = sumMoney(
+    employeeEstimates.map((e) => e.dailyMachineAmount),
+  );
+  const totalDailyAmount = addMoney(dailyStandardAmount, dailyMachineAmount);
+  const pieceworkGrossValue = sumMoney(
+    calc.pieceworkBatches.map((b) => b.totalProductionValue),
+  );
+  const pieceworkAllocatedAmount = sumHighPrecisionMoney(
+    employeeEstimates.map((e) => e.pieceworkAllocatedAmount),
+  );
+  const estimatedTotalPay = sumMoney(
+    employeeEstimates.map((e) => e.estimatedTotalPay),
+  );
+  const activeEmployeeCount = employeeEstimates.filter((e) => e.hasActivity).length;
+  const ongoingShiftCount = employeeEstimates.reduce(
+    (sum, e) => sum + e.ongoingShiftCount,
+    0,
+  );
+  const pendingValidationCount = employeeEstimates.reduce(
+    (sum, e) => sum + e.pendingValidationCount,
+    0,
+  );
+
+  return {
+    startDate,
+    endDate,
+    todayDate,
+    generatedAt: new Date().toISOString(),
+    isTodayOnly: startDate === todayDate && endDate === todayDate,
+    dayCount: countInclusiveDays(startDate, endDate),
+    employees: employeeEstimates,
+    totals: {
+      activeEmployeeCount,
+      dailyStandardAmount,
+      dailyMachineAmount,
+      totalDailyAmount,
+      pieceworkGrossValue,
+      pieceworkAllocatedAmount,
+      estimatedTotalPay,
+      ongoingShiftCount,
+      pendingValidationCount,
+    },
+    warnings: calc.warnings,
+  };
 }

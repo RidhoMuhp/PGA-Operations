@@ -1,10 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, ShieldCheck, Trash2, Users } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
+import {
+  extractWorkMachineFromNotes,
+  parseMachineNumberFromLabel,
+} from "@/lib/attendance";
 import { getReporterNameForRole } from "@/lib/authRoles";
 import { useUnsavedChangesWarning } from "@/lib/useUnsavedChangesWarning";
 import {
@@ -131,11 +135,15 @@ export default function ProductionReportForm({
   initialReport,
   onCancel,
   onSaved,
+  backHref,
+  backLabel,
 }: {
   type: ProductionType;
   initialReport?: OperationsReport;
   onCancel?: () => void;
   onSaved?: () => void;
+  backHref?: string;
+  backLabel?: string;
 }) {
   const router = useRouter();
   const { role } = useAuthSession();
@@ -287,10 +295,22 @@ export default function ProductionReportForm({
   const attendanceByRole = useMemo(() => {
     const presentByRole: Record<
       AttendanceRole,
-      Map<string, { id: string; name: string }>
+      Map<
+        string,
+        {
+          id: string;
+          name: string;
+          workMachine: string | null;
+          productionTypeId: string | null;
+        }
+      >
     > = {
       machine_operator: new Map(),
       technician: new Map(),
+      packing: new Map(),
+      tumpah: new Map(),
+      pallet_output: new Map(),
+      pallet_material: new Map(),
       production_staff: new Map(),
     };
 
@@ -303,15 +323,21 @@ export default function ProductionReportForm({
         if (
           record.workDate !== reportDate ||
           !matchesLine ||
-          !record.attendanceRole
+          !record.attendanceRole ||
+          (record.attendanceStatus && record.attendanceStatus !== "present")
         ) {
           continue;
         }
         const employee = data.employees.find((item) => item.id === record.employeeId);
-        if (employee) {
+        if (employee && !employee.isTestRecord) {
+          const previous = presentByRole[record.attendanceRole].get(employee.id);
+          const extractedMachine = extractWorkMachineFromNotes(record.notes);
           presentByRole[record.attendanceRole].set(employee.id, {
             id: employee.id,
             name: employee.name,
+            workMachine: extractedMachine ?? previous?.workMachine ?? null,
+            productionTypeId:
+              record.productionTypeId ?? previous?.productionTypeId ?? null,
           });
         }
       }
@@ -324,6 +350,18 @@ export default function ProductionReportForm({
       technician: Array.from(presentByRole.technician.values()).sort((a, b) =>
         a.name.localeCompare(b.name),
       ),
+      packing: Array.from(presentByRole.packing.values()).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      ),
+      tumpah: Array.from(presentByRole.tumpah.values()).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      ),
+      pallet_output: Array.from(presentByRole.pallet_output.values()).sort(
+        (a, b) => a.name.localeCompare(b.name),
+      ),
+      pallet_material: Array.from(presentByRole.pallet_material.values()).sort(
+        (a, b) => a.name.localeCompare(b.name),
+      ),
       production_staff: Array.from(presentByRole.production_staff.values()).sort(
         (a, b) => a.name.localeCompare(b.name),
       ),
@@ -332,6 +370,10 @@ export default function ProductionReportForm({
   const totalAttendedTeamCount =
     attendanceByRole.machine_operator.length +
     attendanceByRole.technician.length +
+    attendanceByRole.packing.length +
+    attendanceByRole.tumpah.length +
+    attendanceByRole.pallet_output.length +
+    attendanceByRole.pallet_material.length +
     attendanceByRole.production_staff.length;
 
   const mergeUniqueNames = (existing: string[], incoming: string[]) => {
@@ -344,10 +386,277 @@ export default function ProductionReportForm({
     return merged.length > 0 ? merged : [""];
   };
 
-  const fillAllTeamFromAttendance = () => {
+  const teamManuallyEditedRef = useRef(false);
+  const lastAutoFilledSignatureRef = useRef("");
+
+  const resolveAttendedMachineNumbers = (
+    entries: readonly { workMachine: string | null }[],
+  ): string[] => {
+    const unique = new Set<string>();
+    for (const entry of entries) {
+      const parsed = parseMachineNumberFromLabel(entry.workMachine);
+      if (parsed.number && parsed.prefix !== "MJ") {
+        unique.add(parsed.number);
+      }
+    }
+    return Array.from(unique).sort((a, b) => Number(a) - Number(b));
+  };
+
+  const mapTapiocaLineToProductType = (
+    productionTypeId: string | null | undefined,
+  ): TapiocaProductType | null => {
+    switch (productionTypeId) {
+      case "tapioka-1kg":
+        return "Tepung Tapioka 1 kg";
+      case "tapioka-500gr":
+        return "Tepung Tapioka 500 gr";
+      case "tapioka-200gr":
+        return "Tepung Tapioka 200 gr";
+      case "tapioka-2kg":
+        return "Tepung Tapioka 2 kg";
+      default:
+        return null;
+    }
+  };
+
+  useEffect(() => {
+    if (initialReport || !ready || teamManuallyEditedRef.current) return;
     const operators = attendanceByRole.machine_operator.map((e) => e.name);
     const technicians = attendanceByRole.technician.map((e) => e.name);
-    const staff = attendanceByRole.production_staff.map((e) => e.name);
+    const packingEntries = attendanceByRole.packing;
+    const tumpahEntries = attendanceByRole.tumpah;
+    const palletOutputEntries = attendanceByRole.pallet_output;
+    const palletMaterialEntries = attendanceByRole.pallet_material;
+    const legacyStaffEntries = attendanceByRole.production_staff;
+    const combinedWorkers = mergeUniqueNames([], [
+      ...packingEntries.map((e) => e.name),
+      ...tumpahEntries.map((e) => e.name),
+      ...palletOutputEntries.map((e) => e.name),
+      ...palletMaterialEntries.map((e) => e.name),
+      ...legacyStaffEntries.map((e) => e.name),
+    ]).filter(Boolean);
+
+    const machineFingerprint = [
+      ...attendanceByRole.machine_operator,
+      ...attendanceByRole.technician,
+      ...packingEntries,
+      ...tumpahEntries,
+      ...palletOutputEntries,
+      ...palletMaterialEntries,
+    ]
+      .map((e) => `${e.name}:${e.workMachine ?? ""}`)
+      .join(",");
+
+    const signature = `${reportDate}|${operators.join(",")}|${technicians.join(",")}|${combinedWorkers.join(",")}|${machineFingerprint}`;
+    if (lastAutoFilledSignatureRef.current === signature) return;
+    if (
+      operators.length === 0 &&
+      technicians.length === 0 &&
+      combinedWorkers.length === 0 &&
+      lastAutoFilledSignatureRef.current === ""
+    ) {
+      return;
+    }
+    lastAutoFilledSignatureRef.current = signature;
+
+    const attendedMachineNumbers = resolveAttendedMachineNumbers([
+      ...attendanceByRole.machine_operator,
+      ...attendanceByRole.technician,
+      ...tumpahEntries,
+    ]);
+
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled || teamManuallyEditedRef.current) return;
+
+      if (type.id === "sagu") {
+        setSagu((current) => {
+          const countersAreEmpty = current.machineCounters.every(
+            (row) => !row.machineNumber.trim() && !row.counter.trim(),
+          );
+          return {
+            ...current,
+            operatorNames: operators.length > 0 ? operators : [""],
+            technicianNames: technicians.length > 0 ? technicians : [""],
+            productionStaffNames: combinedWorkers,
+            machineCounters:
+              countersAreEmpty && attendedMachineNumbers.length > 0
+                ? attendedMachineNumbers.map((machineNumber) => ({
+                    machineNumber,
+                    counter: "",
+                  }))
+                : current.machineCounters,
+          };
+        });
+        return;
+      }
+
+      if (type.id === "maizena-rk") {
+        setMaizena((current) => {
+          const countersAreEmpty = current.machineCounters.every(
+            (row) => !row.machineNumber.trim() && !row.counter.trim(),
+          );
+          return {
+            ...current,
+            operatorName: operators[0] ?? "",
+            technicianName: technicians[0] ?? "",
+            productionStaffNames: combinedWorkers,
+            machineCounters:
+              countersAreEmpty && attendedMachineNumbers.length > 0
+                ? attendedMachineNumbers.map((machineNumber) => ({
+                    machineNumber,
+                    counter: "",
+                  }))
+                : current.machineCounters,
+          };
+        });
+        return;
+      }
+
+      if (type.id.startsWith("tapioka-")) {
+        const attendedTaskRows: {
+          name: string;
+          task: "packing" | "tumpah" | "pallet_output" | "pallet_material";
+          workMachine: string | null;
+        }[] = [];
+        const seenNames = new Set<string>();
+        const pushUnique = (
+          name: string,
+          task: "packing" | "tumpah" | "pallet_output" | "pallet_material",
+          workMachine: string | null,
+        ) => {
+          const key = name.toLocaleLowerCase();
+          if (seenNames.has(key)) return;
+          seenNames.add(key);
+          attendedTaskRows.push({ name, task, workMachine });
+        };
+        for (const entry of packingEntries) {
+          pushUnique(entry.name, "packing", entry.workMachine);
+        }
+        for (const entry of tumpahEntries) {
+          pushUnique(entry.name, "tumpah", entry.workMachine);
+        }
+        for (const entry of palletOutputEntries) {
+          pushUnique(entry.name, "pallet_output", entry.workMachine);
+        }
+        for (const entry of palletMaterialEntries) {
+          pushUnique(entry.name, "pallet_material", entry.workMachine);
+        }
+        for (const entry of legacyStaffEntries) {
+          pushUnique(entry.name, "packing", entry.workMachine);
+        }
+
+        setTapioca((current) => {
+          const countersAreEmpty = current.machineCounters.every(
+            (row) => !row.machineNumber.trim() && !row.counter.trim(),
+          );
+          const autoCounters: TapiocaProductionFormValues["machineCounters"] = [];
+          if (countersAreEmpty) {
+            const seenCounterKeys = new Set<string>();
+            for (const entry of [
+              ...attendanceByRole.machine_operator,
+              ...attendanceByRole.technician,
+              ...tumpahEntries,
+            ]) {
+              const parsed = parseMachineNumberFromLabel(entry.workMachine);
+              if (!parsed.number || parsed.prefix === "MJ") continue;
+              const productType =
+                mapTapiocaLineToProductType(entry.productionTypeId) ??
+                current.selectedProductTypes[0];
+              if (
+                !productType ||
+                !current.selectedProductTypes.includes(productType)
+              ) {
+                continue;
+              }
+              const counterKey = `${productType}:${parsed.number}`;
+              if (seenCounterKeys.has(counterKey)) continue;
+              seenCounterKeys.add(counterKey);
+              autoCounters.push({
+                productType,
+                machineNumber: parsed.number,
+                counter: "",
+              });
+            }
+          }
+
+          return {
+            ...current,
+            operatorNames: operators.length > 0 ? operators : [""],
+            technicianNames: technicians.length > 0 ? technicians : [""],
+            machineCounters:
+              autoCounters.length > 0 ? autoCounters : current.machineCounters,
+            staffAssignments:
+              attendedTaskRows.length > 0
+                ? attendedTaskRows.map(({ name, task, workMachine }) => {
+                    const existing = current.staffAssignments.find(
+                      (row) =>
+                        row.name.trim().toLocaleLowerCase() ===
+                        name.toLocaleLowerCase(),
+                    );
+                    const parsedMachine =
+                      parseMachineNumberFromLabel(workMachine);
+                    const defaultSewingMachine =
+                      task === "packing" && parsedMachine.number
+                        ? parsedMachine.number
+                        : "";
+                    const defaultTumpahMachine =
+                      task === "tumpah" && parsedMachine.number
+                        ? parsedMachine.number
+                        : "";
+                    return existing
+                      ? {
+                          ...existing,
+                          task,
+                          sewingMachineNumber:
+                            existing.sewingMachineNumber ||
+                            defaultSewingMachine,
+                          machineNumber:
+                            existing.machineNumber || defaultTumpahMachine,
+                        }
+                      : {
+                          name,
+                          task,
+                          machineNumber: defaultTumpahMachine,
+                          sewingMachineNumber: defaultSewingMachine,
+                          color: "",
+                        };
+                  })
+                : [
+                    {
+                      name: "",
+                      task: "packing" as const,
+                      machineNumber: "",
+                      sewingMachineNumber: "",
+                      color: "",
+                    },
+                  ],
+          };
+        });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [attendanceByRole, initialReport, ready, reportDate, type.id]);
+
+  const fillAllTeamFromAttendance = () => {
+    teamManuallyEditedRef.current = false;
+    const operators = attendanceByRole.machine_operator.map((e) => e.name);
+    const technicians = attendanceByRole.technician.map((e) => e.name);
+    const packingEntries = attendanceByRole.packing;
+    const tumpahEntries = attendanceByRole.tumpah;
+    const palletOutputEntries = attendanceByRole.pallet_output;
+    const palletMaterialEntries = attendanceByRole.pallet_material;
+    const legacyStaffEntries = attendanceByRole.production_staff;
+    const combinedWorkers = mergeUniqueNames([], [
+      ...packingEntries.map((e) => e.name),
+      ...tumpahEntries.map((e) => e.name),
+      ...palletOutputEntries.map((e) => e.name),
+      ...palletMaterialEntries.map((e) => e.name),
+      ...legacyStaffEntries.map((e) => e.name),
+    ]).filter(Boolean);
 
     if (type.id === "sagu") {
       setSagu((current) => ({
@@ -356,8 +665,8 @@ export default function ProductionReportForm({
         technicianNames: mergeUniqueNames(current.technicianNames, technicians),
         productionStaffNames: mergeUniqueNames(
           current.productionStaffNames,
-          staff,
-        ),
+          combinedWorkers,
+        ).filter(Boolean),
       }));
       return;
     }
@@ -369,8 +678,8 @@ export default function ProductionReportForm({
         technicianName: current.technicianName.trim() || technicians[0] || "",
         productionStaffNames: mergeUniqueNames(
           current.productionStaffNames,
-          staff,
-        ),
+          combinedWorkers,
+        ).filter(Boolean),
       }));
       return;
     }
@@ -385,15 +694,60 @@ export default function ProductionReportForm({
             row.name.trim().toLocaleLowerCase(),
           ),
         );
-        const newAssignments = staff
-          .filter((name) => !existingStaffNames.has(name.toLocaleLowerCase()))
-          .map((name) => ({
-            name,
+        const incomingRows: {
+          name: string;
+          task: "packing" | "tumpah" | "pallet_output" | "pallet_material";
+          workMachine: string | null;
+        }[] = [
+          ...packingEntries.map((e) => ({
+            name: e.name,
             task: "packing" as const,
-            machineNumber: "",
-            sewingMachineNumber: "",
-            color: "",
-          }));
+            workMachine: e.workMachine,
+          })),
+          ...tumpahEntries.map((e) => ({
+            name: e.name,
+            task: "tumpah" as const,
+            workMachine: e.workMachine,
+          })),
+          ...palletOutputEntries.map((e) => ({
+            name: e.name,
+            task: "pallet_output" as const,
+            workMachine: e.workMachine,
+          })),
+          ...palletMaterialEntries.map((e) => ({
+            name: e.name,
+            task: "pallet_material" as const,
+            workMachine: e.workMachine,
+          })),
+          ...legacyStaffEntries.map((e) => ({
+            name: e.name,
+            task: "packing" as const,
+            workMachine: e.workMachine,
+          })),
+        ];
+        const newAssignments = incomingRows
+          .filter(({ name }) => {
+            const key = name.toLocaleLowerCase();
+            if (existingStaffNames.has(key)) return false;
+            existingStaffNames.add(key);
+            return true;
+          })
+          .map(({ name, task, workMachine }) => {
+            const parsedMachine = parseMachineNumberFromLabel(workMachine);
+            return {
+              name,
+              task,
+              machineNumber:
+                task === "tumpah" && parsedMachine.number
+                  ? parsedMachine.number
+                  : "",
+              sewingMachineNumber:
+                task === "packing" && parsedMachine.number
+                  ? parsedMachine.number
+                  : "",
+              color: "",
+            };
+          });
         const nextAssignments = [...cleanedAssignments, ...newAssignments];
         return {
           ...current,
@@ -421,6 +775,9 @@ export default function ProductionReportForm({
     field: "operatorName" | "technicianName" | "maizenaRoll",
     value: string,
   ) => {
+    if (field === "operatorName" || field === "technicianName") {
+      teamManuallyEditedRef.current = true;
+    }
     setMaizena((current) => ({ ...current, [field]: value }));
   };
 
@@ -466,48 +823,6 @@ export default function ProductionReportForm({
     }));
   };
 
-  const updateMaizenaStaff = (index: number, value: string) => {
-    setMaizena((current) => ({
-      ...current,
-      productionStaffNames: current.productionStaffNames.map((name, staffIndex) =>
-        staffIndex === index ? value : name,
-      ),
-    }));
-  };
-
-  const addMaizenaStaff = () => {
-    setMaizena((current) => ({
-      ...current,
-      productionStaffNames: [...current.productionStaffNames, ""],
-    }));
-  };
-
-  const addAttendedMaizenaStaff = () => {
-    const presentNames = attendanceByRole.production_staff.map((employee) => employee.name);
-    setMaizena((current) => {
-      const currentNames = current.productionStaffNames
-        .map((name) => name.trim())
-        .filter(Boolean);
-      const existingNames = new Set(currentNames.map((name) => name.toLocaleLowerCase()));
-      const newNames = presentNames.filter(
-        (name) => !existingNames.has(name.toLocaleLowerCase()),
-      );
-      return {
-        ...current,
-        productionStaffNames: [...currentNames, ...newNames],
-      };
-    });
-  };
-
-  const removeMaizenaStaff = (index: number) => {
-    setMaizena((current) => ({
-      ...current,
-      productionStaffNames: current.productionStaffNames.filter(
-        (_, staffIndex) => staffIndex !== index,
-      ),
-    }));
-  };
-
   const updateMaizenaProduct = (
     index: number,
     field: "kilograms" | "dus",
@@ -539,6 +854,7 @@ export default function ProductionReportForm({
     index: number,
     value: string,
   ) => {
+    teamManuallyEditedRef.current = true;
     setSagu((current) => ({
       ...current,
       [field]: current[field].map((name, rowIndex) =>
@@ -550,6 +866,7 @@ export default function ProductionReportForm({
   const addSaguName = (
     field: "operatorNames" | "technicianNames" | "productionStaffNames",
   ) => {
+    teamManuallyEditedRef.current = true;
     setSagu((current) => ({
       ...current,
       [field]: [...current[field], ""],
@@ -560,6 +877,7 @@ export default function ProductionReportForm({
     field: "operatorNames" | "technicianNames" | "productionStaffNames",
     index: number,
   ) => {
+    teamManuallyEditedRef.current = true;
     setSagu((current) => ({
       ...current,
       [field]: current[field].filter((_, rowIndex) => rowIndex !== index),
@@ -769,7 +1087,6 @@ export default function ProductionReportForm({
           maizenaProduction.machineCounters.some(
             (row) => row.machineNumber === null || row.counter === null,
           ) ||
-          !maizenaProduction.productionStaffNames.length ||
           maizenaProduction.maizenaRoll === null ||
           !maizenaProduction.products.some(
             (product) =>
@@ -781,7 +1098,7 @@ export default function ProductionReportForm({
           ))
       ) {
         setError(
-          "Untuk submit, isi operator, teknisi, minimal satu staf produksi dan counter mesin, roll, minimal satu quantity hasil produksi, serta minimal satu quantity bahan baku.",
+          "Untuk submit, isi operator, teknisi, minimal satu counter mesin, roll, minimal satu quantity hasil produksi, serta minimal satu quantity bahan baku.",
         );
         return;
       }
@@ -875,7 +1192,6 @@ export default function ProductionReportForm({
           saguProduction.machineCounters.some(
             (row) => row.machineNumber === null || row.counter === null,
           ) ||
-          !saguProduction.productionStaffNames.length ||
           !saguProduction.rollCounts.length ||
           !saguProduction.responsibleName ||
           !saguProduction.products.some((product) => (product.dus ?? 0) > 0) ||
@@ -885,7 +1201,7 @@ export default function ProductionReportForm({
           ))
       ) {
         setError(
-          "Untuk submit, isi operator, teknisi, staf produksi, counter mesin, roll, penanggung jawab, minimal satu quantity hasil produksi, dan minimal satu quantity bahan baku.",
+          "Untuk submit, isi operator, teknisi, counter mesin, roll, penanggung jawab, minimal satu quantity hasil produksi, dan minimal satu quantity bahan baku.",
         );
         return;
       }
@@ -1141,6 +1457,10 @@ export default function ProductionReportForm({
     for (const employee of [
       ...attendanceByRole.machine_operator,
       ...attendanceByRole.technician,
+      ...attendanceByRole.packing,
+      ...attendanceByRole.tumpah,
+      ...attendanceByRole.pallet_output,
+      ...attendanceByRole.pallet_material,
       ...attendanceByRole.production_staff,
     ]) {
       merged.set(employee.id, employee);
@@ -1239,7 +1559,7 @@ export default function ProductionReportForm({
             : `Pencatatan operasional harian khusus untuk ${type.product}.`
         }
         backHref={
-          initialReport ? undefined : `/divisions/production/${type.id}/reports`
+          initialReport ? undefined : (backHref ?? "/divisions/production")
         }
         onBack={
           initialReport
@@ -1247,7 +1567,10 @@ export default function ProductionReportForm({
               (() => router.push(`/divisions/production/${type.id}/reports`)))
             : undefined
         }
-        backLabel="Kembali ke riwayat"
+        backLabel={
+          backLabel ??
+          (initialReport ? "Kembali ke riwayat" : "Kembali ke Produksi")
+        }
       />
 
       {error && <Alert tone="danger">{error}</Alert>}
@@ -1275,15 +1598,25 @@ export default function ProductionReportForm({
             </div>
           </div>
           {totalAttendedTeamCount > 0 && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={saving}
-              onClick={fillAllTeamFromAttendance}
-            >
-              <Users size={14} /> Isi Semua Tim dari Absensi ({totalAttendedTeamCount})
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {!initialReport && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800">
+                  Terisi otomatis dari Absensi ({attendanceByRole.machine_operator.length} operator · {attendanceByRole.technician.length} teknisi · {attendanceByRole.packing.length} packing · {attendanceByRole.tumpah.length} tumpah · {attendanceByRole.pallet_output.length} pallet hasil · {attendanceByRole.pallet_material.length} pallet bahan baku)
+                </span>
+              )}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={saving}
+                onClick={fillAllTeamFromAttendance}
+              >
+                <Users size={14} />{" "}
+                {initialReport
+                  ? `Isi Semua Tim dari Absensi (${totalAttendedTeamCount})`
+                  : `Sinkron Ulang Absensi (${totalAttendedTeamCount})`}
+              </Button>
+            </div>
           )}
         </div>
 
@@ -1376,7 +1709,19 @@ export default function ProductionReportForm({
         {type.id.startsWith("tapioka-") && (
           <TapiocaProductionFields
             value={tapioca}
-            onChange={(nextValue) => setTapioca(nextValue)}
+            onChange={(nextValue) => {
+              const teamChanged =
+                nextValue.operatorNames.join("|") !==
+                  tapioca.operatorNames.join("|") ||
+                nextValue.technicianNames.join("|") !==
+                  tapioca.technicianNames.join("|") ||
+                nextValue.staffAssignments.map((r) => r.name).join("|") !==
+                  tapioca.staffAssignments.map((r) => r.name).join("|");
+              if (teamChanged) {
+                teamManuallyEditedRef.current = true;
+              }
+              setTapioca(nextValue);
+            }}
             attendanceByRole={attendanceByRole}
             reportDate={reportDate}
             ready={ready}
@@ -1560,12 +1905,6 @@ export default function ProductionReportForm({
                     ))}
                   </div>
                 </section>
-
-                {renderSaguNames(
-                  "productionStaffNames",
-                  "Staf produksi",
-                  "production_staff",
-                )}
               </div>
             </section>
 
@@ -1838,85 +2177,6 @@ export default function ProductionReportForm({
                           onClick={() => removeMaizenaCounter(index)}
                           className="self-end min-h-9"
                           aria-label={`Hapus mesin ${index + 1}`}
-                        >
-                          <Trash2 size={13} />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-
-                <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4 sm:col-span-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-sm font-semibold text-slate-900">
-                        Staf Produksi
-                      </h4>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        Tambahkan semua staf yang terlibat.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        variant="secondary"
-                        size="xs"
-                        onClick={addMaizenaStaff}
-                      >
-                        <Plus size={13} /> Tambah Staf
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="xs"
-                        disabled={!attendanceByRole.production_staff.length}
-                        onClick={addAttendedMaizenaStaff}
-                        className="border-brand-200 bg-brand-50/60 text-brand-700 hover:bg-brand-50"
-                      >
-                        <Users size={13} /> Tambahkan Staf Hadir
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
-                    <p className="tabular">
-                      Referensi absensi <strong>{reportDate}</strong>: operator{" "}
-                      <strong>
-                        {ready ? attendanceByRole.machine_operator.length : "—"}
-                      </strong>
-                      , teknisi{" "}
-                      <strong>
-                        {ready ? attendanceByRole.technician.length : "—"}
-                      </strong>
-                      , staf produksi{" "}
-                      <strong>
-                        {ready ? attendanceByRole.production_staff.length : "—"}
-                      </strong>
-                      .
-                    </p>
-                    <p className="mt-0.5 text-blue-700">
-                      Nama yang sudah scan otomatis tampil sebagai pilihan dropdown. Pilih &ldquo;+ Input manual...&rdquo; jika perlu memasukkan nama lain.
-                    </p>
-                  </div>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    {maizena.productionStaffNames.map((name, index) => (
-                      <div key={index} className="flex items-end gap-2">
-                        <FieldLabel
-                          label={`Nama staf ${index + 1}`}
-                          className="flex-1"
-                        >
-                          <AttendanceNameInput
-                            value={name}
-                            onChange={(nextName) =>
-                              updateMaizenaStaff(index, nextName)
-                            }
-                            attendedEmployees={attendanceByRole.production_staff}
-                            placeholder="Masukkan nama staf"
-                          />
-                        </FieldLabel>
-                        <Button
-                          variant="danger-outline"
-                          size="xs"
-                          onClick={() => removeMaizenaStaff(index)}
-                          className="min-h-9"
-                          aria-label={`Hapus staf ${index + 1}`}
                         >
                           <Trash2 size={13} />
                         </Button>

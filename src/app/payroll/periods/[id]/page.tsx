@@ -608,6 +608,7 @@ export default function PayrollPeriodDetailPage() {
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
                     <th className="px-4 py-3">Karyawan</th>
+                    <th className="px-4 py-3">Pekerjaan &amp; Alur Pindah</th>
                     <th className="px-4 py-3 text-right">Harian Biasa</th>
                     <th className="px-4 py-3 text-right">Harian Mesin</th>
                     <th className="px-4 py-3 text-center">Upah Borongan</th>
@@ -620,11 +621,13 @@ export default function PayrollPeriodDetailPage() {
                 <tbody className="divide-y divide-slate-100">
                   {filteredSummaries.length === 0 ? (
                     <TableEmptyRow
-                      colSpan={8}
+                      colSpan={9}
                       title="Belum ada data rekap. Klik 'Hitung Gaji' di atas untuk membaca data dari Absensi Produksi & Laporan Produksi."
                     />
                   ) : (
-                    filteredSummaries.map((item) => (
+                    filteredSummaries.map((item) => {
+                      const work = detail.attendanceRoutesByEmployee?.[item.employeeId];
+                      return (
                       <tr key={item.id} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3">
                           <Link
@@ -637,6 +640,38 @@ export default function PayrollPeriodDetailPage() {
                             {item.employeeId}
                             {item.employeeRole ? ` · ${item.employeeRole}` : ""}
                           </p>
+                        </td>
+                        <td className="px-4 py-3">
+                          {work && (work.actualJobs.length > 0 || work.dailyRoutes.length > 0) ? (
+                            <div className="space-y-1">
+                              {work.actualJobs.length > 0 && (
+                                <p className="text-xs font-medium text-slate-900">
+                                  {work.actualJobs.join(", ")}
+                                </p>
+                              )}
+                              <div className="flex flex-wrap items-center gap-1">
+                                {work.dailyRoutes.slice(0, 2).map((route) => (
+                                  <span
+                                    key={route.workDate}
+                                    title={`${route.workDate}: ${route.routeDetailed}`}
+                                    className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] text-slate-700"
+                                  >
+                                    {work.dailyRoutes.length > 1
+                                      ? `${route.workDate.slice(5)}: `
+                                      : ""}
+                                    {route.routeShort}
+                                  </span>
+                                ))}
+                                {work.totalTransferCount > 0 && (
+                                  <Badge tone="info">
+                                    {work.totalTransferCount}× pindah
+                                  </Badge>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
                         </td>
                         <td className="tabular px-4 py-3 text-right">
                           <p className="font-medium text-slate-900">
@@ -698,7 +733,8 @@ export default function PayrollPeriodDetailPage() {
                           </Link>
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>

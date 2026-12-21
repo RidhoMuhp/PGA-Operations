@@ -36,7 +36,7 @@ function formatAuditTimestamp(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.valueOf())) return iso;
   return new Intl.DateTimeFormat("id-ID", {
-    timeZone: "Asia/Jakarta",
+    timeZone: "Asia/Makassar",
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -322,7 +322,7 @@ export default function LoginAuditLogCard() {
         </div>
 
         <p className="tabular text-xs text-slate-500">
-          Menampilkan {logs.length} catatan terbaru (maks. 150) · Waktu WIB
+          Menampilkan {logs.length} catatan terbaru (maks. 150) · Waktu WITA
         </p>
       </div>
 
@@ -331,7 +331,7 @@ export default function LoginAuditLogCard() {
         <table className="w-full min-w-[720px] text-left text-sm">
           <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             <tr>
-              <th className="px-5 py-3">Waktu (WIB)</th>
+              <th className="px-5 py-3">Waktu (WITA)</th>
               <th className="px-4 py-3">Akun / Level</th>
               <th className="px-4 py-3">Aktivitas</th>
               <th className="px-4 py-3">Perangkat & Browser</th>

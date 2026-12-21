@@ -32,9 +32,16 @@ import {
   TableEmptyRow,
   TableLoadingRow,
 } from "@/components/ui";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
+import { canRoleAccessPath } from "@/lib/authRoles";
 import { formatRupiah } from "@/lib/payroll/money";
 import {
+  formatSyncClockWita,
+  usePayrollRealtimeSync,
+} from "@/lib/payroll/usePayrollLiveSync";
+import {
   payrollPeriodStatusMeta,
+  type PayrollLiveEstimateResponse,
   type PayrollPeriod,
   type PayrollPeriodStatus,
 } from "@/types/payroll";
@@ -78,9 +85,39 @@ function getMondaySaturdayRange(weekOffset: number): {
   };
 }
 
+function addDaysToIso(isoDate: string, deltaDays: number): string {
+  const baseMs = Date.parse(`${isoDate}T00:00:00Z`);
+  if (!Number.isFinite(baseMs)) return isoDate;
+  const next = new Date(baseMs + deltaDays * 86_400_000);
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}-${String(next.getUTCDate()).padStart(2, "0")}`;
+}
+
+function getMondaySaturdayFromIso(
+  baseIso: string,
+  weekOffset: number,
+): { startDate: string; endDate: string } {
+  const baseMs = Date.parse(`${baseIso}T00:00:00Z`);
+  if (!Number.isFinite(baseMs)) return { startDate: baseIso, endDate: baseIso };
+  const day = new Date(baseMs).getUTCDay();
+  const diffToMonday = (day === 0 ? -6 : 1 - day) + weekOffset * 7;
+  const startDate = addDaysToIso(baseIso, diffToMonday);
+  return { startDate, endDate: addDaysToIso(startDate, 5) };
+}
+
 export default function PayrollDashboardPage() {
+  const { authenticated, role } = useAuthSession();
+  const canAccessManualTest = canRoleAccessPath(
+    authenticated ? role : null,
+    "/payroll/manual-test",
+  );
   const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
   const [loading, setLoading] = useState(true);
+  const [liveEstimate, setLiveEstimate] =
+    useState<PayrollLiveEstimateResponse | null>(null);
+  const [loadingEstimate, setLoadingEstimate] = useState(true);
+  const [estimateStartDate, setEstimateStartDate] = useState("");
+  const [estimateEndDate, setEstimateEndDate] = useState("");
+  const [todayDate, setTodayDate] = useState("");
   const [error, setError] = useState("");
   const [migrationRequired, setMigrationRequired] = useState(false);
   const [statusFilter, setStatusFilter] = useState<"all" | PayrollPeriodStatus>("all");
@@ -99,55 +136,161 @@ export default function PayrollDashboardPage() {
   const [calculatingId, setCalculatingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
 
-  const loadPeriods = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const loadEstimate = useCallback(
+    async (
+      nextStart?: string,
+      nextEnd?: string,
+      options?: { silent?: boolean },
+    ) => {
+      const silent = Boolean(options?.silent);
+      if (!silent) setLoadingEstimate(true);
+      try {
+        const params = new URLSearchParams();
+        if (nextStart) params.set("startDate", nextStart);
+        if (nextEnd) params.set("endDate", nextEnd);
+        const qs = params.toString();
+        const response = await fetch(
+          qs ? `/api/payroll/estimate?${qs}` : "/api/payroll/estimate",
+          { cache: "no-store" },
+        );
+        const data = await response.json();
+        if (!response.ok) {
+          if (!silent && data?.code === "PAYROLL_MIGRATION_REQUIRED") {
+            setMigrationRequired(true);
+          }
+          return;
+        }
+        const estimate = data as PayrollLiveEstimateResponse;
+        setLiveEstimate(estimate);
+        setTodayDate(estimate.todayDate);
+        setEstimateStartDate(estimate.startDate);
+        setEstimateEndDate(estimate.endDate);
+      } catch {
+        // Keep period error handling clean
+      } finally {
+        if (!silent) setLoadingEstimate(false);
+      }
+    },
+    [],
+  );
+
+  const loadPeriods = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
     try {
       const response = await fetch("/api/payroll/periods", { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) {
-        if (data?.code === "PAYROLL_MIGRATION_REQUIRED") {
-          setMigrationRequired(true);
+        if (!silent) {
+          if (data?.code === "PAYROLL_MIGRATION_REQUIRED") {
+            setMigrationRequired(true);
+          }
+          setError(data?.error ?? "Gagal memuat data penggajian.");
         }
-        setError(data?.error ?? "Gagal memuat data penggajian.");
         return;
       }
       setMigrationRequired(false);
       setPeriods(data.periods ?? []);
     } catch {
-      setError("Tidak dapat terhubung ke server penggajian.");
+      if (!silent) setError("Tidak dapat terhubung ke server penggajian.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
+  // Realtime sync on Absensi Produksi / Laporan changes + auto-update every 30 minutes
+  usePayrollRealtimeSync(() => {
+    void loadEstimate(
+      estimateStartDate || undefined,
+      estimateEndDate || undefined,
+      { silent: true },
+    );
+    void loadPeriods({ silent: true });
+  }, !migrationRequired);
+
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/payroll/periods", { cache: "no-store" })
-      .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
-      .then(({ ok, data }) => {
+    Promise.all([
+      fetch("/api/payroll/periods", { cache: "no-store" }).then((res) =>
+        res.json().then((data) => ({ ok: res.ok, data })),
+      ),
+      fetch("/api/payroll/estimate", { cache: "no-store" })
+        .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
+        .catch(() => ({ ok: false, data: null })),
+    ])
+      .then(([periodsRes, estimateRes]) => {
         if (cancelled) return;
-        if (!ok) {
-          if (data?.code === "PAYROLL_MIGRATION_REQUIRED") {
+        if (!periodsRes.ok) {
+          if (periodsRes.data?.code === "PAYROLL_MIGRATION_REQUIRED") {
             setMigrationRequired(true);
           }
-          setError(data?.error ?? "Gagal memuat data penggajian.");
+          setError(periodsRes.data?.error ?? "Gagal memuat data penggajian.");
         } else {
           setMigrationRequired(false);
           setError("");
-          setPeriods(data.periods ?? []);
+          setPeriods(periodsRes.data.periods ?? []);
+        }
+
+        if (estimateRes.ok && estimateRes.data) {
+          const estimate = estimateRes.data as PayrollLiveEstimateResponse;
+          setLiveEstimate(estimate);
+          setTodayDate(estimate.todayDate);
+          setEstimateStartDate(estimate.startDate);
+          setEstimateEndDate(estimate.endDate);
         }
       })
       .catch(() => {
         if (!cancelled) setError("Tidak dapat terhubung ke server penggajian.");
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setLoadingEstimate(false);
+        }
       });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  function handleEstimateStartChange(nextStart: string) {
+    setEstimateStartDate(nextStart);
+    if (!nextStart) return;
+    const adjustedEnd =
+      !estimateEndDate || estimateEndDate < nextStart
+        ? nextStart
+        : estimateEndDate;
+    setEstimateEndDate(adjustedEnd);
+    void loadEstimate(nextStart, adjustedEnd);
+  }
+
+  function handleEstimateEndChange(nextEnd: string) {
+    setEstimateEndDate(nextEnd);
+    if (!nextEnd) return;
+    const adjustedStart =
+      !estimateStartDate || estimateStartDate > nextEnd
+        ? nextEnd
+        : estimateStartDate;
+    setEstimateStartDate(adjustedStart);
+    void loadEstimate(adjustedStart, nextEnd);
+  }
+
+  function applyEstimatePreset(preset: "today" | "this_week") {
+    if (!todayDate) return;
+    if (preset === "today") {
+      setEstimateStartDate(todayDate);
+      setEstimateEndDate(todayDate);
+      void loadEstimate(todayDate, todayDate);
+      return;
+    }
+    const range = getMondaySaturdayFromIso(todayDate, 0);
+    setEstimateStartDate(range.startDate);
+    setEstimateEndDate(range.endDate);
+    void loadEstimate(range.startDate, range.endDate);
+  }
 
   const filteredPeriods = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -285,12 +428,14 @@ export default function PayrollDashboardPage() {
                 Gaji Karyawan
               </Button>
             </Link>
-            <Link href="/payroll/manual-test">
-              <Button variant="secondary" size="md">
-                <FlaskConical size={15} />
-                Uji Manual
-              </Button>
-            </Link>
+            {canAccessManualTest && (
+              <Link href="/payroll/manual-test">
+                <Button variant="secondary" size="md">
+                  <FlaskConical size={15} />
+                  Uji Manual
+                </Button>
+              </Link>
+            )}
             <Link href="/payroll/rates">
               <Button variant="secondary" size="md">
                 <SlidersHorizontal size={15} />
@@ -318,55 +463,162 @@ export default function PayrollDashboardPage() {
 
       {migrationRequired && (
         <Alert tone="warning" title="Migrasi Database Penggajian Diperlukan">
-          <p className="text-sm">
-            Tabel modul Penggajian belum terpasang di PostgreSQL. Jalankan migrasi
-            aman berikut melalui PowerShell sebagai admin database (<code>postgres</code>):
-          </p>
-          <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">
-            psql -U postgres -d pga_development -v ON_ERROR_STOP=1 -f .\supabase\migrations\20261214_payroll_module.sql
-          </pre>
+          {authenticated && role === "developer" ? (
+            <>
+              <p className="text-sm">
+                Tabel modul Penggajian belum terpasang di PostgreSQL. Jalankan migrasi
+                aman berikut melalui PowerShell sebagai admin database (<code>postgres</code>):
+              </p>
+              <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">
+                psql -U postgres -d &lt;nama_database&gt; -v ON_ERROR_STOP=1 -f .\supabase\migrations\20261214_payroll_module.sql
+              </pre>
+            </>
+          ) : (
+            <p className="text-sm">
+              Modul Penggajian belum diinisialisasi di database server. Hubungi Developer atau tim IT.
+            </p>
+          )}
         </Alert>
       )}
 
       {error && !migrationRequired && <Alert tone="danger">{error}</Alert>}
       {feedback && <Alert tone="success">{feedback}</Alert>}
 
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-xs lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone={liveEstimate?.isTodayOnly ? "info" : "brand"} dot>
+            {liveEstimate
+              ? liveEstimate.isTodayOnly
+                ? `Estimasi Hari Ini · ${liveEstimate.startDate}`
+                : `Total Rentang · ${liveEstimate.startDate} s/d ${liveEstimate.endDate} (${liveEstimate.dayCount} hari)`
+              : "Memuat Estimasi Hari Ini..."}
+          </Badge>
+          {liveEstimate && liveEstimate.totals.ongoingShiftCount > 0 && (
+            <span className="text-xs text-slate-500">
+              Termasuk {liveEstimate.totals.ongoingShiftCount} shift aktif berjalan
+            </span>
+          )}
+          {liveEstimate && (
+            <span className="text-xs text-slate-500">
+              · Sync {formatSyncClockWita(liveEstimate.generatedAt)} · Auto-update 30 menit
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="date"
+            aria-label="Estimasi dari tanggal"
+            value={estimateStartDate}
+            onChange={(e) => handleEstimateStartChange(e.target.value)}
+            className={`${controlBaseClass} min-h-9 w-36 text-xs`}
+          />
+          <span className="text-xs text-slate-500">s/d</span>
+          <input
+            type="date"
+            aria-label="Estimasi sampai tanggal"
+            value={estimateEndDate}
+            min={estimateStartDate || undefined}
+            onChange={(e) => handleEstimateEndChange(e.target.value)}
+            className={`${controlBaseClass} min-h-9 w-36 text-xs`}
+          />
+          <Button
+            type="button"
+            variant={liveEstimate?.isTodayOnly ? "primary" : "secondary"}
+            size="sm"
+            onClick={() => applyEstimatePreset("today")}
+            disabled={!todayDate || loadingEstimate}
+          >
+            Hari Ini
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => applyEstimatePreset("this_week")}
+            disabled={!todayDate || loadingEstimate}
+          >
+            Minggu Ini
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              void loadEstimate(
+                estimateStartDate || undefined,
+                estimateEndDate || undefined,
+              )
+            }
+            disabled={loadingEstimate}
+          >
+            <RefreshCw
+              size={13}
+              className={loadingEstimate ? "animate-spin" : ""}
+            />
+          </Button>
+        </div>
+      </div>
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
-          label="Total Gaji Karyawan (Harian + Borongan)"
-          value={formatRupiah(kpi.totalConfirmed)}
-          note={`Harian ${formatRupiah(kpi.totalDaily)} · Borongan Bruto ${formatRupiah(kpi.totalPieceworkGross)}`}
+          label={
+            liveEstimate?.isTodayOnly
+              ? "Estimasi Gaji Hari Ini"
+              : "Total Estimasi Rentang Tanggal"
+          }
+          value={formatRupiah(
+            liveEstimate?.totals.estimatedTotalPay ?? kpi.totalConfirmed,
+          )}
+          note={`Harian ${formatRupiah(liveEstimate?.totals.totalDailyAmount ?? kpi.totalDaily)} · Borongan ${formatRupiah(liveEstimate?.totals.pieceworkAllocatedAmount ?? kpi.totalPieceworkGross)}`}
           icon={<Wallet size={18} />}
           tone="brand"
         />
         <StatCard
-          label="Total Upah Harian"
-          value={formatRupiah(kpi.totalDaily)}
-          note={`Biasa ${formatRupiah(kpi.totalDailyStandard)} · Mesin ${formatRupiah(kpi.totalDailyMachine)}`}
+          label={
+            liveEstimate?.isTodayOnly
+              ? "Upah Harian Hari Ini"
+              : "Upah Harian (Rentang)"
+          }
+          value={formatRupiah(
+            liveEstimate?.totals.totalDailyAmount ?? kpi.totalDaily,
+          )}
+          note={`Biasa ${formatRupiah(liveEstimate?.totals.dailyStandardAmount ?? kpi.totalDailyStandard)} · Mesin ${formatRupiah(liveEstimate?.totals.dailyMachineAmount ?? kpi.totalDailyMachine)}`}
           icon={<Calculator size={18} />}
           tone="info"
         />
         <StatCard
-          label="Pekerja Beraktivitas (Maks/Periode)"
-          value={kpi.activeEmployees}
+          label={
+            liveEstimate?.isTodayOnly
+              ? "Pekerja Beraktivitas Hari Ini"
+              : "Pekerja Beraktivitas (Rentang)"
+          }
+          value={liveEstimate?.totals.activeEmployeeCount ?? kpi.activeEmployees}
           unit="orang"
-          note={`${filteredPeriods.length} periode · ${kpi.paidCount} sudah dibayarkan`}
+          note={`${filteredPeriods.length} periode tersimpan · ${kpi.paidCount} sudah dibayarkan`}
           icon={<Users size={18} />}
           tone="info"
         />
         <StatCard
-          label="Menunggu Validasi & Persetujuan"
-          value={kpi.pendingValidation}
+          label="Perlu Cek & Persetujuan"
+          value={
+            liveEstimate?.totals.pendingValidationCount ?? kpi.pendingValidation
+          }
           unit="item"
           note={`${kpi.awaitingApproval} periode menunggu approval Manajer`}
           icon={
-            kpi.pendingValidation > 0 ? (
+            (liveEstimate?.totals.pendingValidationCount ??
+              kpi.pendingValidation) > 0 ? (
               <AlertTriangle size={18} />
             ) : (
               <CheckCircle2 size={18} />
             )
           }
-          tone={kpi.pendingValidation > 0 ? "warning" : "success"}
+          tone={
+            (liveEstimate?.totals.pendingValidationCount ??
+              kpi.pendingValidation) > 0
+              ? "warning"
+              : "success"
+          }
         />
       </div>
 

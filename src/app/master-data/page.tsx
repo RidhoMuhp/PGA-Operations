@@ -69,6 +69,7 @@ export default function MasterDataPage() {
   const canDeleteEmployee = Boolean(
     authenticated && role && MASTER_DATA_ROLES.includes(role),
   );
+  const isDeveloper = authenticated && role === "developer";
   const { data, ready, registerEmployee, updateEmployee, deleteEmployee } =
     useOperations();
 
@@ -274,7 +275,7 @@ export default function MasterDataPage() {
         </Card>
       </div>
 
-      {testEmployee && (
+      {isDeveloper && testEmployee && (
         <Card className="border-brand-200 bg-brand-50/35">
           <CardContent className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">

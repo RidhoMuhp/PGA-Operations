@@ -1097,4 +1097,335 @@ describe("Payroll RBAC (HRD, Manager, Developer) & Server Validation", () => {
     const andiHighest = holdRes.employees.find((e) => e.employeeId === "TEST-ANDI")!;
     expect(andiHighest.totalRoundedPay).toBe(150_000);
   });
+
+  it("restricts /payroll/manual-test exclusively to developer role", () => {
+    expect(canRoleAccessPath("developer", "/payroll/manual-test")).toBe(true);
+    expect(canRoleAccessPath("manager", "/payroll/manual-test")).toBe(false);
+    expect(canRoleAccessPath("hrd", "/payroll/manual-test")).toBe(false);
+    expect(canRoleAccessPath("admin_staff", "/payroll/manual-test")).toBe(false);
+    expect(canRoleAccessPath("production_spv", "/payroll/manual-test")).toBe(false);
+    expect(canRoleAccessPath("it", "/payroll/manual-test")).toBe(false);
+    expect(canRoleAccessPath(null, "/payroll/manual-test")).toBe(false);
+  });
+
+  it("estimates ongoing today shift pay in live mode while keeping official calculation strict", () => {
+    const attendance: AttendanceRecord[] = [
+      {
+        id: "att-live-awal",
+        employeeId: "EMP-003",
+        divisionId: "operations",
+        terminalId: "TERM-GENERAL-01",
+        workDate: "2026-12-19",
+        scannedAt: "2026-12-19T00:00:00Z",
+        checkInAt: "2026-12-19T00:00:00Z",
+        method: "barcode",
+      },
+      {
+        id: "att-live-kbr",
+        employeeId: "EMP-003",
+        divisionId: "operations",
+        terminalId: "TERM-CLEANING-OPS-01",
+        workDate: "2026-12-19",
+        scannedAt: "2026-12-19T00:10:00Z",
+        checkInAt: "2026-12-19T00:10:00Z",
+        // Still working today (checkOutAt not yet recorded)
+        method: "barcode",
+      },
+      {
+        id: "att-prev-day-kbr",
+        employeeId: "EMP-003",
+        divisionId: "operations",
+        terminalId: "TERM-CLEANING-OPS-01",
+        workDate: "2026-12-18",
+        scannedAt: "2026-12-18T00:10:00Z",
+        checkInAt: "2026-12-18T00:10:00Z",
+        checkOutAt: "2026-12-18T09:00:00Z",
+        workDurationMinutes: 530,
+        method: "barcode",
+      },
+    ];
+
+    // 1. Official mode (today only): ongoing shift without check-out remains Rp0 (incomplete_attendance)
+    const officialToday = calculatePayrollPeriod({
+      startDate: "2026-12-19",
+      endDate: "2026-12-19",
+      employees: EMPLOYEES,
+      attendanceRecords: attendance,
+      operationsReports: [],
+      rateConfigs: BASE_RATES,
+      activityRules: BASE_RULES,
+      calculatedBy: "HRD",
+    });
+    expect(officialToday.employeeSummaries[0].totalConfirmedPay).toBe(0);
+    expect(officialToday.dailyEntries[0].validationStatus).toBe(
+      "incomplete_attendance",
+    );
+
+    // 2. Live estimate mode (today only): immediately estimates Rp131.000 and marks isOngoingEstimate
+    const liveToday = calculatePayrollPeriod({
+      startDate: "2026-12-19",
+      endDate: "2026-12-19",
+      employees: EMPLOYEES,
+      attendanceRecords: attendance,
+      operationsReports: [],
+      rateConfigs: BASE_RATES,
+      activityRules: BASE_RULES,
+      calculatedBy: "Estimasi Live",
+      includeOngoingAttendanceEstimate: true,
+    });
+    expect(liveToday.employeeSummaries[0].totalConfirmedPay).toBe(131000);
+    expect(liveToday.dailyEntries[0].isOngoingEstimate).toBe(true);
+
+    // 3. Live estimate mode (date range 18-19 Des): totals both days (Rp262.000)
+    const liveRange = calculatePayrollPeriod({
+      startDate: "2026-12-18",
+      endDate: "2026-12-19",
+      employees: EMPLOYEES,
+      attendanceRecords: attendance,
+      operationsReports: [],
+      rateConfigs: BASE_RATES,
+      activityRules: BASE_RULES,
+      calculatedBy: "Estimasi Live",
+      includeOngoingAttendanceEstimate: true,
+    });
+    expect(liveRange.employeeSummaries[0].dailyStandardDays).toBe(2);
+    expect(liveRange.employeeSummaries[0].totalConfirmedPay).toBe(262000);
+  });
+
+  it("calculates Packing, Tumpah, and Pallet Hasil roles on Tapioka lines as Borongan Kanji (piecework_kanji)", () => {
+    const packingAndTumpahRules: PayrollActivityRule[] = [
+      ...BASE_RULES,
+      {
+        id: "rule-tapioka-1kg-packing",
+        ruleCode: "RULE-TAPIOKA-1KG-PACKING",
+        label: "Packing Tapioka 1 kg",
+        divisionId: "production",
+        terminalId: null,
+        productionTypeId: "tapioka-1kg",
+        attendanceRole: "packing",
+        payrollScheme: "piecework_kanji",
+        priority: 50,
+        isActive: true,
+        notes: null,
+        updatedBy: "Sistem",
+        updatedAt: "2026-12-19T00:00:00Z",
+      },
+      {
+        id: "rule-tapioka-1kg-tumpah",
+        ruleCode: "RULE-TAPIOKA-1KG-TUMPAH",
+        label: "Tumpah Tapioka 1 kg",
+        divisionId: "production",
+        terminalId: null,
+        productionTypeId: "tapioka-1kg",
+        attendanceRole: "tumpah",
+        payrollScheme: "piecework_kanji",
+        priority: 50,
+        isActive: true,
+        notes: null,
+        updatedBy: "Sistem",
+        updatedAt: "2026-12-19T00:00:00Z",
+      },
+      {
+        id: "rule-tapioka-1kg-pallet-output",
+        ruleCode: "RULE-TAPIOKA-1KG-PALLET-OUTPUT",
+        label: "Pallet Hasil Tapioka 1 kg",
+        divisionId: "production",
+        terminalId: null,
+        productionTypeId: "tapioka-1kg",
+        attendanceRole: "pallet_output",
+        payrollScheme: "piecework_kanji",
+        priority: 50,
+        isActive: true,
+        notes: null,
+        updatedBy: "Sistem",
+        updatedAt: "2026-12-19T00:00:00Z",
+      },
+    ];
+
+    const attendance: AttendanceRecord[] = [
+      {
+        id: "att-pack-1",
+        employeeId: "EMP-001",
+        divisionId: "production",
+        productionTypeId: "tapioka-1kg",
+        terminalId: "TERM-TAPIOKA-1KG-01",
+        attendanceRole: "packing",
+        workDate: "2026-12-19",
+        scannedAt: "2026-12-19T00:00:00Z",
+        checkInAt: "2026-12-19T00:00:00Z",
+        checkOutAt: "2026-12-19T09:00:00Z",
+        workDurationMinutes: 540,
+        method: "barcode",
+      },
+      {
+        id: "att-tumpah-1",
+        employeeId: "EMP-002",
+        divisionId: "production",
+        productionTypeId: "tapioka-1kg",
+        terminalId: "TERM-TAPIOKA-1KG-01",
+        attendanceRole: "tumpah",
+        workDate: "2026-12-19",
+        scannedAt: "2026-12-19T00:00:00Z",
+        checkInAt: "2026-12-19T00:00:00Z",
+        checkOutAt: "2026-12-19T09:00:00Z",
+        workDurationMinutes: 540,
+        method: "barcode",
+      },
+      {
+        id: "att-pallet-out-1",
+        employeeId: "EMP-003",
+        divisionId: "production",
+        productionTypeId: "tapioka-1kg",
+        terminalId: "TERM-TAPIOKA-1KG-01",
+        attendanceRole: "pallet_output",
+        workDate: "2026-12-19",
+        scannedAt: "2026-12-19T00:00:00Z",
+        checkInAt: "2026-12-19T00:00:00Z",
+        checkOutAt: "2026-12-19T09:00:00Z",
+        workDurationMinutes: 540,
+        method: "barcode",
+      },
+    ];
+
+    const tapiocaReport: OperationsReport = {
+      id: "rep-tapioka-pt-1",
+      reportNumber: "PRD-20261219-001",
+      reportName: "Produksi Tepung Tapioka 1 kg",
+      department: "Produksi",
+      divisionId: "production",
+      productionTypeId: "tapioka-1kg",
+      reportDate: "2026-12-19",
+      submittedBy: "SPV",
+      status: "approved",
+      createdAt: "2026-12-19T10:00:00Z",
+      tapiocaProduction: {
+        selectedProductTypes: ["Tepung Tapioka 1 kg"],
+        operatorNames: [],
+        technicianNames: [],
+        machineCounters: [],
+        staffAssignments: [
+          { name: "Andi", task: "packing", machineNumber: null, sewingMachineNumber: 1, color: "merah" },
+          { name: "Budi", task: "tumpah", machineNumber: 1, sewingMachineNumber: null, color: null },
+          { name: "Candra", task: "pallet_output", machineNumber: null, sewingMachineNumber: null, color: null },
+        ],
+        conveyorCounter: null,
+        counterDifference: null,
+        plasticRollKilograms: null,
+        wasteTotals: {
+          rejectSheets: null,
+          wastePeKg: null,
+          wasteCoverRollKg: null,
+          wasteCardboardRollKg: null,
+        },
+        wasteRecords: [],
+        products: [{ productType: "Tepung Tapioka 1 kg", sacks: 600 }], // 600 * 455 = 273.000 / 3 = 91.000
+        rawMaterials: [],
+      },
+    };
+
+    const result = calculatePayrollPeriod({
+      startDate: "2026-12-19",
+      endDate: "2026-12-19",
+      employees: EMPLOYEES,
+      attendanceRecords: attendance,
+      operationsReports: [tapiocaReport],
+      rateConfigs: BASE_RATES,
+      activityRules: packingAndTumpahRules,
+      calculatedBy: "HRD",
+    });
+
+    expect(result.pieceworkBatches).toHaveLength(1);
+    expect(result.pieceworkBatches[0].totalProductionValue).toBe(273000);
+    expect(result.pieceworkBatches[0].participants).toHaveLength(3);
+    const emp1 = result.employeeSummaries.find((s) => s.employeeId === "EMP-001")!;
+    const emp2 = result.employeeSummaries.find((s) => s.employeeId === "EMP-002")!;
+    const emp3 = result.employeeSummaries.find((s) => s.employeeId === "EMP-003")!;
+    expect(emp1.pieceworkAllocatedAmount).toBe(91000);
+    expect(emp2.pieceworkAllocatedAmount).toBe(91000);
+    expect(emp3.pieceworkAllocatedAmount).toBe(91000);
+    expect(emp3.totalConfirmedPay).toBe(91000);
+
+    // Verify Pallet Bahan Baku & Sagu Packing on production lines are Harian Biasa (daily_standard = Rp131.000), NOT Borongan
+    const palletMaterialRules: PayrollActivityRule[] = [
+      ...packingAndTumpahRules,
+      {
+        id: "rule-prod-pallet-material",
+        ruleCode: "RULE-PROD-PALLET-MATERIAL",
+        label: "Pallet Bahan Baku (Produksi)",
+        divisionId: "production",
+        terminalId: null,
+        productionTypeId: null,
+        attendanceRole: "pallet_material",
+        payrollScheme: "daily_standard",
+        priority: 40,
+        isActive: true,
+        notes: null,
+        updatedBy: "Sistem",
+        updatedAt: "2026-12-19T00:00:00Z",
+      },
+      {
+        id: "rule-sagu-packing",
+        ruleCode: "RULE-SAGU-PACKING",
+        label: "Packing Sagu",
+        divisionId: "production",
+        terminalId: null,
+        productionTypeId: "sagu",
+        attendanceRole: "packing",
+        payrollScheme: "daily_standard",
+        priority: 50,
+        isActive: true,
+        notes: null,
+        updatedBy: "Sistem",
+        updatedAt: "2026-12-19T00:00:00Z",
+      },
+    ];
+    const palletMaterialResult = calculatePayrollPeriod({
+      startDate: "2026-12-19",
+      endDate: "2026-12-19",
+      employees: EMPLOYEES,
+      attendanceRecords: [
+        {
+          id: "att-pallet-mat-1",
+          employeeId: "EMP-001",
+          divisionId: "production",
+          productionTypeId: "tapioka-1kg",
+          terminalId: "TERM-TAPIOKA-1KG-01",
+          attendanceRole: "pallet_material",
+          workDate: "2026-12-19",
+          scannedAt: "2026-12-19T00:00:00Z",
+          checkInAt: "2026-12-19T00:00:00Z",
+          checkOutAt: "2026-12-19T04:00:00Z",
+          workDurationMinutes: 240,
+          method: "barcode",
+        },
+        {
+          id: "att-sagu-pack-1",
+          employeeId: "EMP-001",
+          divisionId: "production",
+          productionTypeId: "sagu",
+          terminalId: "TERM-SAGU-01",
+          attendanceRole: "packing",
+          workDate: "2026-12-19",
+          scannedAt: "2026-12-19T04:05:00Z",
+          checkInAt: "2026-12-19T04:05:00Z",
+          checkOutAt: "2026-12-19T09:00:00Z",
+          workDurationMinutes: 295,
+          method: "barcode",
+        },
+      ],
+      operationsReports: [],
+      rateConfigs: BASE_RATES,
+      activityRules: palletMaterialRules,
+      calculatedBy: "HRD",
+    });
+    const emp1Daily = palletMaterialResult.employeeSummaries.find(
+      (s) => s.employeeId === "EMP-001",
+    )!;
+    // Same-day transfer between Pallet Bahan Baku & Packing Sagu (both daily_standard) -> 1 day Rp131.000, status ready
+    expect(emp1Daily.dailyStandardDays).toBe(1);
+    expect(emp1Daily.dailyStandardAmount).toBe(131000);
+    expect(emp1Daily.pieceworkAllocatedAmount).toBe(0);
+    expect(emp1Daily.totalConfirmedPay).toBe(131000);
+    expect(emp1Daily.status).toBe("ready");
+  });
 });

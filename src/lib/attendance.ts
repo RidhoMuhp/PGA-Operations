@@ -8,7 +8,7 @@ import {
 } from "@/types/operations";
 
 /**
- * Standard operational work hours (WIB / Asia/Jakarta):
+ * Standard operational work hours (WITA / Asia/Makassar, UTC+8):
  * - Work start: 08:00
  * - Late scan tolerance: 15 minutes (up to 08:15 is On Time; 08:16+ is Late)
  * - Work end: 17:00
@@ -23,8 +23,8 @@ export const WORK_SCHEDULE_RULE = {
   endMinute: 0,
   endMinutes: 17 * 60,
   overtimeThresholdMinutes: 17 * 60 + 15,
-  timeZone: "Asia/Jakarta",
-  label: "08:00 – 17:00 WIB (toleransi terlambat 15 menit s/d 08:15)",
+  timeZone: "Asia/Makassar",
+  label: "08:00 – 17:00 WITA (toleransi terlambat 15 menit s/d 08:15)",
 } as const;
 
 export const productionLineShortCodes: Record<ProductionTypeId, string> = {
@@ -108,7 +108,7 @@ export function getAttendanceUnitShortCode(
 }
 
 /**
- * Extracts minutes since midnight (0..1439) in Asia/Jakarta (WIB) timezone.
+ * Extracts minutes since midnight (0..1439) in Asia/Makassar (WITA) timezone.
  */
 export function getMinutesInWorkTimezone(isoTimestamp: string): number | null {
   const date = new Date(isoTimestamp);
@@ -253,6 +253,15 @@ export function isContinuationAttendanceNote(
   return /(?:^|·\s*)(?:Dari Absensi Awal|Pindah dari\s+)/i.test(notes.trim());
 }
 
+export function isMorningAttendanceRecord(
+  record: Pick<AttendanceRecord, "divisionId" | "terminalId">,
+): boolean {
+  return (
+    record.terminalId === "TERM-GENERAL-01" ||
+    (record.divisionId === "operations" && !record.terminalId)
+  );
+}
+
 /**
  * Groups attendance records into one chronological daily summary per employee,
  * preserving line transfer routes (e.g. `AWAL (07:50–09:00) → SG (09:00–17:00)`),
@@ -282,13 +291,20 @@ export function buildDailyEmployeeAttendanceSummaries(
       if (!isAttendancePresent(record)) continue;
       const key = `${record.employeeId}::${record.workDate}`;
       const existing = earliestContextByKey.get(key);
-      if (
-        !existing ||
-        getAttendanceCheckInAt(record).localeCompare(
-          getAttendanceCheckInAt(existing),
-        ) < 0
-      ) {
+      if (!existing) {
         earliestContextByKey.set(key, record);
+      } else {
+        const cmp = getAttendanceCheckInAt(record).localeCompare(
+          getAttendanceCheckInAt(existing),
+        );
+        if (
+          cmp < 0 ||
+          (cmp === 0 &&
+            isMorningAttendanceRecord(record) &&
+            !isMorningAttendanceRecord(existing))
+        ) {
+          earliestContextByKey.set(key, record);
+        }
       }
     }
   }
@@ -296,9 +312,19 @@ export function buildDailyEmployeeAttendanceSummaries(
   const summaries: DailyEmployeeAttendanceSummary[] = [];
 
   for (const [key, groupRecords] of grouped.entries()) {
-    const sorted = [...groupRecords].sort((a, b) =>
-      getAttendanceCheckInAt(a).localeCompare(getAttendanceCheckInAt(b)),
-    );
+    const sorted = [...groupRecords].sort((a, b) => {
+      // Absensi Awal (AWAL) selalu berada di posisi paling awal dalam rute harian
+      const aMorning = isMorningAttendanceRecord(a);
+      const bMorning = isMorningAttendanceRecord(b);
+      if (aMorning !== bMorning) return aMorning ? -1 : 1;
+
+      const checkInCmp = getAttendanceCheckInAt(a).localeCompare(
+        getAttendanceCheckInAt(b),
+      );
+      if (checkInCmp !== 0) return checkInCmp;
+
+      return (a.checkOutAt ?? "9999").localeCompare(b.checkOutAt ?? "9999");
+    });
     const first = sorted[0];
     const presentRecords = sorted.filter((record) => isAttendancePresent(record));
     const present = presentRecords.length > 0;
@@ -449,11 +475,11 @@ export function isProductionStaffRole(role: string): boolean {
 }
 
 /**
- * Returns the ISO timestamp (WIB / +07:00) for scheduled work start (08:00 WIB)
+ * Returns the ISO timestamp (WITA / +08:00) for scheduled work start (08:00 WITA)
  * on the given YYYY-MM-DD workDate.
  */
 export function getScheduledWorkStartIso(workDate: string): string {
-  return `${workDate.slice(0, 10)}T08:00:00+07:00`;
+  return `${workDate.slice(0, 10)}T08:00:00+08:00`;
 }
 
 /**
@@ -818,4 +844,88 @@ export function buildEmployeeAttendanceChecklist(
       };
     })
     .sort((a, b) => a.employee.name.localeCompare(b.employee.name, "id-ID"));
+}
+
+// -----------------------------------------------------------------------------
+// Flexible Work Machine Assignment Helpers (stored cleanly inside attendance notes)
+// -----------------------------------------------------------------------------
+
+const WORK_MACHINE_SEGMENT_RE = /^Mesin:\s*(.+)$/i;
+
+export function extractWorkMachineFromNotes(
+  notes: string | null | undefined,
+): string | null {
+  if (!notes) return null;
+  const segments = notes
+    .split("·")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  for (const segment of segments) {
+    const match = segment.match(WORK_MACHINE_SEGMENT_RE);
+    if (match?.[1]?.trim()) {
+      return match[1].trim();
+    }
+  }
+  return null;
+}
+
+export function setWorkMachineInNotes(
+  notes: string | null | undefined,
+  workMachine: string | null | undefined,
+): string | null {
+  const existingSegments = (notes ?? "")
+    .split("·")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && !WORK_MACHINE_SEGMENT_RE.test(part));
+
+  const cleanedMachine = workMachine?.trim().replace(/\s+/g, " ") ?? "";
+  if (cleanedMachine) {
+    existingSegments.push(`Mesin: ${cleanedMachine.slice(0, 40)}`);
+  }
+
+  return existingSegments.length > 0 ? existingSegments.join(" · ") : null;
+}
+
+export function stripWorkMachineFromNotes(
+  notes: string | null | undefined,
+): string {
+  return setWorkMachineInNotes(notes, "") ?? "";
+}
+
+export function parseMachineNumberFromLabel(
+  machineLabel: string | null | undefined,
+): { prefix: "MJ" | "M" | null; number: string | null } {
+  if (!machineLabel) return { prefix: null, number: null };
+  const trimmed = machineLabel.trim().toUpperCase();
+  const mjMatch = trimmed.match(/^MJ\s*(\d{1,2})$/);
+  if (mjMatch) {
+    const num = Number(mjMatch[1]);
+    if (num >= 1 && num <= 12) return { prefix: "MJ", number: String(num) };
+  }
+  const mMatch = trimmed.match(/^M\s*(\d{1,2})$/);
+  if (mMatch) {
+    const num = Number(mMatch[1]);
+    if (num >= 1 && num <= 12) return { prefix: "M", number: String(num) };
+  }
+  const numOnly = trimmed.match(/^(\d{1,2})$/);
+  if (numOnly) {
+    const num = Number(numOnly[1]);
+    if (num >= 1 && num <= 12) return { prefix: null, number: String(num) };
+  }
+  return { prefix: null, number: null };
+}
+
+export function workMachineOptionsForRole(
+  role: AttendanceRecord["attendanceRole"] | "" | undefined,
+): { value: string; label: string }[] {
+  if (role === "packing") {
+    return Array.from({ length: 12 }, (_, idx) => ({
+      value: `MJ${idx + 1}`,
+      label: `MJ${idx + 1} (Mesin Jahit ${idx + 1})`,
+    }));
+  }
+  return Array.from({ length: 12 }, (_, idx) => ({
+    value: `M${idx + 1}`,
+    label: `M${idx + 1} (Mesin ${idx + 1})`,
+  }));
 }

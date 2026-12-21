@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
@@ -9,14 +9,17 @@ import {
   Factory,
   Sprout,
   UserCheck,
+  UserPlus,
   UserX,
   Users,
   Warehouse,
 } from "lucide-react";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import DashboardAttendanceOverview from "@/components/operations/DashboardAttendanceOverview";
+import DevManualAttendanceModal from "@/components/operations/DevManualAttendanceModal";
 import ExportActionBar from "@/components/operations/ExportActionBar";
 import { useOperations } from "@/components/operations/OperationsProvider";
-import { Badge, PageHeader, StatCard } from "@/components/ui";
+import { Badge, Button, PageHeader, StatCard } from "@/components/ui";
 import {
   CLEANING_WORK_UNIT_TERMINAL_ID,
   FORKLIFT_TERMINAL_ID,
@@ -63,6 +66,9 @@ interface AttendanceCardItem {
 
 export default function AttendanceCenterPage() {
   const { data, ready } = useOperations();
+  const { authenticated, role } = useAuthSession();
+  const isDeveloper = authenticated && role === "developer";
+  const [devManualOpen, setDevManualOpen] = useState(false);
   const today = getLocalDateString();
 
   const registeredTerminalIds = useMemo(
@@ -233,7 +239,21 @@ export default function AttendanceCenterPage() {
         description="Pilih jenis absensi untuk scan kehadiran, pembagian, perpindahan kerja, dan pulang."
         backHref="/dashboard"
         backLabel="Kembali ke dashboard"
-        actions={<ExportActionBar module="attendance" filters={{ date: today }} />}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {isDeveloper && (
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() => setDevManualOpen(true)}
+              >
+                <UserPlus size={15} />
+                Input Manual (Dev)
+              </Button>
+            )}
+            <ExportActionBar module="attendance" filters={{ date: today }} />
+          </div>
+        }
       />
 
       <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
@@ -332,6 +352,14 @@ export default function AttendanceCenterPage() {
         today={today}
         ready={ready}
       />
+
+      {isDeveloper && devManualOpen && (
+        <DevManualAttendanceModal
+          open
+          onClose={() => setDevManualOpen(false)}
+          defaultWorkDate={today}
+        />
+      )}
     </div>
   );
 }

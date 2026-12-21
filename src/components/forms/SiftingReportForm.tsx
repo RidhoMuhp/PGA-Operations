@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Plus, Trash2, UserCheck, X } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import {
@@ -95,7 +95,7 @@ export default function SiftingReportForm({
   onCancel?: () => void;
   initialReport?: OperationsReport;
 }) {
-  const { data } = useOperations();
+  const { data, ready } = useOperations();
   const [reportDate, setReportDate] = useState(
     () => initialReport?.reportDate ?? getLocalDateString(),
   );
@@ -177,7 +177,8 @@ export default function SiftingReportForm({
     for (const record of data.attendance) {
       if (
         record.workDate !== reportDate ||
-        record.terminalId !== SIFTING_TERMINAL_ID
+        record.terminalId !== SIFTING_TERMINAL_ID ||
+        (record.attendanceStatus && record.attendanceStatus !== "present")
       ) {
         continue;
       }
@@ -188,12 +189,38 @@ export default function SiftingReportForm({
       seen.add(key);
       names.push(emp.name);
     }
-    return names;
+    return names.sort((a, b) => a.localeCompare(b, "id-ID"));
   }, [data.attendance, data.employees, reportDate]);
+
+  const staffManuallyEditedRef = useRef(false);
+  const lastAutoFilledSignatureRef = useRef("");
+
+  useEffect(() => {
+    if (initialReport || !ready || staffManuallyEditedRef.current) return;
+    const signature = `${reportDate}|${siftingAttendanceStaffNames.join(",")}`;
+    if (lastAutoFilledSignatureRef.current === signature) return;
+    if (
+      siftingAttendanceStaffNames.length === 0 &&
+      lastAutoFilledSignatureRef.current === ""
+    ) {
+      return;
+    }
+    lastAutoFilledSignatureRef.current = signature;
+
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled || staffManuallyEditedRef.current) return;
+      setStaffNames(siftingAttendanceStaffNames);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialReport, ready, reportDate, siftingAttendanceStaffNames]);
 
   const addStaffName = (rawName: string) => {
     const trimmed = rawName.trim();
     if (!trimmed) return;
+    staffManuallyEditedRef.current = true;
     setDirty(true);
     setStaffNames((current) => {
       if (
@@ -210,11 +237,14 @@ export default function SiftingReportForm({
   };
 
   const removeStaffName = (target: string) => {
+    staffManuallyEditedRef.current = true;
+    setDirty(true);
     setStaffNames((current) => current.filter((name) => name !== target));
   };
 
   const fillFromSiftingAttendance = () => {
     if (siftingAttendanceStaffNames.length === 0) return;
+    staffManuallyEditedRef.current = false;
     setStaffNames((current) => {
       const next = [...current];
       const existingLower = new Set(
@@ -386,17 +416,26 @@ export default function SiftingReportForm({
                   {siftingAttendanceStaffNames.length > 0 && (
                     <Button
                       type="button"
-                      variant="primary"
+                      variant="secondary"
                       size="sm"
                       disabled={saving}
                       onClick={fillFromSiftingAttendance}
                     >
-                      <UserCheck size={14} /> Isi dari Absensi Ayak (
-                      {siftingAttendanceStaffNames.length})
+                      <UserCheck size={14} />{" "}
+                      {initialReport
+                        ? `Isi dari Absensi Ayak (${siftingAttendanceStaffNames.length})`
+                        : `Sinkron Ulang Absensi Ayak (${siftingAttendanceStaffNames.length})`}
                     </Button>
                   )}
                 </div>
               </FieldLabel>
+              {!initialReport && siftingAttendanceStaffNames.length > 0 && (
+                <p className="mt-1.5 text-xs font-medium text-emerald-700">
+                  Terisi otomatis dari Absensi Produksi bagian Ayak tanggal{" "}
+                  <span className="tabular">{reportDate}</span> (
+                  {siftingAttendanceStaffNames.length} orang).
+                </p>
+              )}
               <datalist id="sifting-staff-employees">
                 {data.employees
                   .filter((employee) => !employee.isTestRecord)

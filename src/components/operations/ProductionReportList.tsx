@@ -139,7 +139,7 @@ export default function ProductionReportList({ type }: { type: ProductionType })
               }}
             />
             <Link
-              href={`/divisions/production/${type.id}/reports/new`}
+              href={`/divisions/production/${type.id}/reports/new?from=history`}
               className={buttonClasses({ variant: "primary", size: "md" })}
             >
               <FilePlus2 size={16} /> Buat Laporan Harian

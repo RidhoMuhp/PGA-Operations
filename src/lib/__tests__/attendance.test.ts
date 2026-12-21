@@ -6,6 +6,7 @@ import {
   calculateWorkDurationMinutes,
   evaluateCheckInPunctuality,
   evaluateCheckOutTiming,
+  extractWorkMachineFromNotes,
   formatWorkDuration,
   getAttendanceCheckInAt,
   getAttendanceDurationMinutes,
@@ -15,6 +16,8 @@ import {
   getProductionLineShortCode,
   isAttendancePresent,
   isProductionStaffRole,
+  parseMachineNumberFromLabel,
+  setWorkMachineInNotes,
 } from "@/lib/attendance";
 import { mapAttendanceRow } from "@/lib/operationsMappers";
 import type { AttendanceRow } from "@/lib/postgres/database.types";
@@ -135,7 +138,7 @@ describe("attendance domain helpers", () => {
     expect(isProductionStaffRole("Cleaning Service")).toBe(false);
   });
 
-  it("maps short production line codes and enforces 08:00-17:00 WIB (+15m tolerance) punctuality rules", () => {
+  it("maps short production line codes and enforces 08:00-17:00 WITA (+15m tolerance) punctuality rules", () => {
     expect(getProductionLineShortCode("sagu")).toBe("SG");
     expect(getProductionLineShortCode("tapioka-1kg")).toBe("TP-1K");
     expect(getProductionLineShortCode("tapioka-500gr")).toBe("TP-500");
@@ -144,42 +147,42 @@ describe("attendance domain helpers", () => {
     expect(getProductionLineShortCode("maizena")).toBe("MZ");
     expect(getProductionLineShortCode("maizena-rk")).toBe("MZ-RK");
 
-    // 08:00 WIB (01:00 UTC) & 08:15 WIB (01:15 UTC) -> Tepat Waktu
-    expect(evaluateCheckInPunctuality("2026-12-05T01:00:00.000Z")).toEqual({
+    // 08:00 WITA (00:00 UTC) & 08:15 WITA (00:15 UTC) -> Tepat Waktu
+    expect(evaluateCheckInPunctuality("2026-12-05T00:00:00.000Z")).toEqual({
       status: "on_time",
       lateMinutes: 0,
       label: "Tepat Waktu",
     });
-    expect(evaluateCheckInPunctuality("2026-12-05T01:15:00.000Z")).toEqual({
+    expect(evaluateCheckInPunctuality("2026-12-05T00:15:00.000Z")).toEqual({
       status: "on_time",
       lateMinutes: 0,
       label: "Tepat Waktu",
     });
-    // 08:16 WIB (01:16 UTC) -> Terlambat 16 menit
-    expect(evaluateCheckInPunctuality("2026-12-05T01:16:00.000Z")).toEqual({
+    // 08:16 WITA (00:16 UTC) -> Terlambat 16 menit
+    expect(evaluateCheckInPunctuality("2026-12-05T00:16:00.000Z")).toEqual({
       status: "late",
       lateMinutes: 16,
       label: "Terlambat 16 menit",
     });
-    // 09:05 WIB (02:05 UTC) -> Terlambat 1 jam 5 menit
-    expect(evaluateCheckInPunctuality("2026-12-05T02:05:00.000Z")).toEqual({
+    // 09:05 WITA (01:05 UTC) -> Terlambat 1 jam 5 menit
+    expect(evaluateCheckInPunctuality("2026-12-05T01:05:00.000Z")).toEqual({
       status: "late",
       lateMinutes: 65,
       label: "Terlambat 1 jam 5 menit",
     });
 
-    // Check-out vs 17:00 WIB (10:00 UTC)
-    expect(evaluateCheckOutTiming("2026-12-05T09:30:00.000Z")).toEqual({
+    // Check-out vs 17:00 WITA (09:00 UTC)
+    expect(evaluateCheckOutTiming("2026-12-05T08:30:00.000Z")).toEqual({
       status: "early",
       diffMinutes: 30,
       label: "Pulang Awal (-30 menit)",
     });
-    expect(evaluateCheckOutTiming("2026-12-05T10:00:00.000Z")).toEqual({
+    expect(evaluateCheckOutTiming("2026-12-05T09:00:00.000Z")).toEqual({
       status: "on_time",
       diffMinutes: 0,
       label: "Selesai Tepat Waktu",
     });
-    expect(evaluateCheckOutTiming("2026-12-05T10:30:00.000Z")).toEqual({
+    expect(evaluateCheckOutTiming("2026-12-05T09:30:00.000Z")).toEqual({
       status: "overtime",
       diffMinutes: 30,
       label: "Lembur (+30 menit)",
@@ -195,9 +198,9 @@ describe("attendance domain helpers", () => {
         productionTypeId: "sagu",
         terminalId: "TERM-SAGU-01",
         workDate: "2026-12-05",
-        scannedAt: "2026-12-05T01:05:00.000Z", // 08:05 WIB
-        checkInAt: "2026-12-05T01:05:00.000Z",
-        checkOutAt: "2026-12-05T03:30:00.000Z", // 10:30 WIB
+        scannedAt: "2026-12-05T00:05:00.000Z", // 08:05 WITA
+        checkInAt: "2026-12-05T00:05:00.000Z",
+        checkOutAt: "2026-12-05T02:30:00.000Z", // 10:30 WITA
         workDurationMinutes: 145,
         notes: "Pindah ke TP-1K",
         method: "barcode",
@@ -209,9 +212,9 @@ describe("attendance domain helpers", () => {
         productionTypeId: "tapioka-1kg",
         terminalId: "TERM-TAPIOKA-1KG-01",
         workDate: "2026-12-05",
-        scannedAt: "2026-12-05T03:30:00.000Z", // 10:30 WIB
-        checkInAt: "2026-12-05T03:30:00.000Z",
-        checkOutAt: "2026-12-05T06:30:00.000Z", // 13:30 WIB
+        scannedAt: "2026-12-05T02:30:00.000Z", // 10:30 WITA
+        checkInAt: "2026-12-05T02:30:00.000Z",
+        checkOutAt: "2026-12-05T05:30:00.000Z", // 13:30 WITA
         workDurationMinutes: 180,
         notes: "Pindah dari SG · Pindah ke SG",
         method: "barcode",
@@ -223,9 +226,9 @@ describe("attendance domain helpers", () => {
         productionTypeId: "sagu",
         terminalId: "TERM-SAGU-01",
         workDate: "2026-12-05",
-        scannedAt: "2026-12-05T06:30:00.000Z", // 13:30 WIB
-        checkInAt: "2026-12-05T06:30:00.000Z",
-        checkOutAt: "2026-12-05T10:00:00.000Z", // 17:00 WIB
+        scannedAt: "2026-12-05T05:30:00.000Z", // 13:30 WITA
+        checkInAt: "2026-12-05T05:30:00.000Z",
+        checkOutAt: "2026-12-05T09:00:00.000Z", // 17:00 WITA
         workDurationMinutes: 210,
         notes: "Pindah dari TP-1K",
         method: "barcode",
@@ -243,6 +246,42 @@ describe("attendance domain helpers", () => {
     expect(day.punctuality?.status).toBe("on_time");
     expect(day.checkOutTiming?.status).toBe("on_time");
     expect(day.hasOpenProductionSession).toBe(false);
+  });
+
+  it("always places AWAL first in daily route (AWAL -> KBR) even on identical 08:00 WITA timestamps", () => {
+    const [summary] = buildDailyEmployeeAttendanceSummaries([
+      // KBR appears BEFORE AWAL in input array with the exact same 08:00 WITA check-in
+      {
+        id: "kbr-1",
+        employeeId: "EMP-001",
+        divisionId: "operations",
+        terminalId: "TERM-CLEANING-OPS-01",
+        workDate: "2026-12-19",
+        scannedAt: "2026-12-19T00:00:00.000Z", // 08:00 WITA
+        checkInAt: "2026-12-19T00:00:00.000Z",
+        checkOutAt: "2026-12-19T09:00:00.000Z", // 17:00 WITA
+        workDurationMinutes: 540,
+        method: "manual",
+      },
+      {
+        id: "awal-1",
+        employeeId: "EMP-001",
+        divisionId: "operations",
+        terminalId: "TERM-GENERAL-01",
+        workDate: "2026-12-19",
+        scannedAt: "2026-12-19T00:00:00.000Z", // 08:00 WITA
+        checkInAt: "2026-12-19T00:00:00.000Z",
+        checkOutAt: "2026-12-19T09:00:00.000Z", // 17:00 WITA
+        workDurationMinutes: 540,
+        method: "manual",
+      },
+    ]);
+
+    expect(summary.routeShort).toBe("AWAL → KBR");
+    expect(summary.routeDetailed).toBe(
+      "AWAL (08:00–17:00) → KBR (08:00–17:00)",
+    );
+    expect(summary.punctuality?.status).toBe("on_time");
   });
 
   it("separates Hadir vs Tidak Hadir status from Keterangan (Sakit, Izin, Cuti, Alpa, Belum Lengkap, Sudah Pulang)", () => {
@@ -377,7 +416,33 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     );
   }
 
-  it("records Production CHECK IN as HADIR with check_in_at", async () => {
+  it("records Production CHECK IN as HADIR with check_in_at after Absensi Awal", async () => {
+    const morningRow: AttendanceRow = {
+      id: "00000000-aaaa-4aaa-8aaa-000000000001",
+      employee_id: "EMP-001",
+      division_id: "operations",
+      production_type_id: null,
+      terminal_id: "TERM-GENERAL-01",
+      attendance_role: null,
+      attendance_status: "present",
+      notes: null,
+      session_id: "TERM-GENERAL-01:2026-11-30",
+      work_date: "2026-11-30",
+      scanned_at: "2026-11-30T00:50:00.000Z",
+      check_in_at: "2026-11-30T00:50:00.000Z",
+      check_out_at: null,
+      work_duration_minutes: null,
+      method: "barcode",
+      reviewed_at: null,
+    };
+
+    const closedMorningRow: AttendanceRow = {
+      ...morningRow,
+      check_out_at: "2026-11-30T01:00:00.000Z",
+      work_duration_minutes: 0,
+      notes: "Masuk lini SG",
+    };
+
     const insertedRow: AttendanceRow = {
       id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
       employee_id: "EMP-001",
@@ -386,11 +451,11 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       terminal_id: "TERM-SAGU-01",
       attendance_role: "machine_operator",
       attendance_status: "present",
-      notes: null,
+      notes: "Dari Absensi Awal",
       session_id: "TERM-SAGU-01:2026-11-30",
       work_date: "2026-11-30",
-      scanned_at: "2026-11-30T00:00:00.000Z",
-      check_in_at: "2026-11-30T00:00:00.000Z",
+      scanned_at: "2026-11-30T01:00:00.000Z",
+      check_in_at: "2026-11-30T01:00:00.000Z",
       check_out_at: null,
       work_duration_minutes: null,
       method: "barcode",
@@ -400,7 +465,8 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [employeeRow] })
       .mockResolvedValueOnce({ rows: [saguTerminal] })
-      .mockResolvedValueOnce({ rows: [] }) // todayProductionRows
+      .mockResolvedValueOnce({ rows: [morningRow] }) // todayShiftRows (open Absensi Awal)
+      .mockResolvedValueOnce({ rows: [closedMorningRow] }) // auto-close AWAL
       .mockResolvedValueOnce({ rows: [insertedRow] });
 
     const response = await postAttendance({
@@ -414,16 +480,43 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
-    expect(body.message).toContain("HADIR (Masuk)");
-    expect(body.record.checkInAt).toBe("2026-11-30T00:00:00.000Z");
+    expect(body.message).toContain("MASUK SG");
+    expect(body.record.checkInAt).toBe("2026-11-30T01:00:00.000Z");
     expect(body.record.attendanceStatus).toBe("present");
   });
 
   it("rejects duplicate CHECK IN for the same session with 409", async () => {
+    const morningRow: AttendanceRow = {
+      id: "00000000-aaaa-4aaa-8aaa-000000000002",
+      employee_id: "EMP-001",
+      division_id: "operations",
+      production_type_id: null,
+      terminal_id: "TERM-GENERAL-01",
+      attendance_role: null,
+      attendance_status: "present",
+      notes: null,
+      session_id: "TERM-GENERAL-01:2026-11-30",
+      work_date: "2026-11-30",
+      scanned_at: "2026-11-30T00:50:00.000Z",
+      check_in_at: "2026-11-30T00:50:00.000Z",
+      check_out_at: null,
+      work_duration_minutes: null,
+      method: "barcode",
+      reviewed_at: null,
+    };
+
+    const closedMorningRow: AttendanceRow = {
+      ...morningRow,
+      check_out_at: "2026-11-30T01:00:00.000Z",
+      work_duration_minutes: 0,
+      notes: "Masuk lini SG",
+    };
+
     mockQuery
       .mockResolvedValueOnce({ rows: [employeeRow] })
       .mockResolvedValueOnce({ rows: [saguTerminal] })
-      .mockResolvedValueOnce({ rows: [] }) // todayProductionRows
+      .mockResolvedValueOnce({ rows: [morningRow] }) // todayShiftRows (open Absensi Awal)
+      .mockResolvedValueOnce({ rows: [closedMorningRow] }) // auto-close AWAL
       .mockRejectedValueOnce({ code: "23505" });
 
     const response = await postAttendance({
@@ -438,6 +531,64 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     expect(response.status).toBe(409);
     expect(body.success).toBe(false);
     expect(body.message).toContain("sudah melakukan absen masuk");
+  });
+
+  it("blocks CHECK IN / line transfer after employee has already completed Absen Pulang (Check Out) today", async () => {
+    const closedMorningRow: AttendanceRow = {
+      id: "00000000-aaaa-4aaa-8aaa-000000000099",
+      employee_id: "EMP-001",
+      division_id: "operations",
+      production_type_id: null,
+      terminal_id: "TERM-GENERAL-01",
+      attendance_role: null,
+      attendance_status: "present",
+      notes: "Masuk lini SG",
+      session_id: "TERM-GENERAL-01:2026-12-21",
+      work_date: "2026-12-21",
+      scanned_at: "2026-12-21T00:00:00.000Z",
+      check_in_at: "2026-12-21T00:00:00.000Z",
+      check_out_at: "2026-12-21T00:10:00.000Z",
+      work_duration_minutes: 10,
+      method: "barcode",
+      reviewed_at: null,
+    };
+
+    const checkedOutSaguRow: AttendanceRow = {
+      id: "00000000-aaaa-4aaa-8aaa-000000000098",
+      employee_id: "EMP-001",
+      division_id: "production",
+      production_type_id: "sagu",
+      terminal_id: "TERM-SAGU-01",
+      attendance_role: "machine_operator",
+      attendance_status: "present",
+      notes: "Dari Absensi Awal",
+      session_id: "TERM-SAGU-01:2026-12-21",
+      work_date: "2026-12-21",
+      scanned_at: "2026-12-21T00:10:00.000Z",
+      check_in_at: "2026-12-21T00:10:00.000Z",
+      check_out_at: "2026-12-21T09:00:00.000Z",
+      work_duration_minutes: 530,
+      method: "barcode",
+      reviewed_at: null,
+    };
+
+    mockQuery
+      .mockResolvedValueOnce({ rows: [employeeRow] })
+      .mockResolvedValueOnce({ rows: [saguTerminal] })
+      .mockResolvedValueOnce({ rows: [closedMorningRow, checkedOutSaguRow] });
+
+    const response = await postAttendance({
+      barcode: "PGA-0001",
+      terminalId: "TERM-SAGU-01",
+      attendanceRole: "technician",
+      attendanceType: "check_in",
+      workDate: "2026-12-21",
+    });
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.success).toBe(false);
+    expect(body.error).toContain("sudah melakukan absen pulang");
   });
 
   it("rejects CHECK OUT when no matching CHECK IN exists for employee/date/category/terminal", async () => {
@@ -640,10 +791,37 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       reviewed_at: null,
     };
 
+    const morningTapiokaRow: AttendanceRow = {
+      id: "00000000-cccc-4ccc-8ccc-000000000003",
+      employee_id: "EMP-001",
+      division_id: "operations",
+      production_type_id: null,
+      terminal_id: "TERM-GENERAL-01",
+      attendance_role: null,
+      attendance_status: "present",
+      notes: null,
+      session_id: "TERM-GENERAL-01:2026-11-30",
+      work_date: "2026-11-30",
+      scanned_at: "2026-11-30T00:50:00.000Z",
+      check_in_at: "2026-11-30T00:50:00.000Z",
+      check_out_at: null,
+      work_duration_minutes: null,
+      method: "barcode",
+      reviewed_at: null,
+    };
+
+    const closedMorningTapiokaRow: AttendanceRow = {
+      ...morningTapiokaRow,
+      check_out_at: "2026-11-30T01:00:00.000Z",
+      work_duration_minutes: 0,
+      notes: "Masuk lini TP-1K",
+    };
+
     mockQuery
       .mockResolvedValueOnce({ rows: [employeeRow] })
       .mockResolvedValueOnce({ rows: [tapiokaTerminal] })
-      .mockResolvedValueOnce({ rows: [] }) // todayProductionRows
+      .mockResolvedValueOnce({ rows: [morningTapiokaRow] }) // todayShiftRows (open Absensi Awal)
+      .mockResolvedValueOnce({ rows: [closedMorningTapiokaRow] }) // auto-close AWAL
       .mockResolvedValueOnce({ rows: [insertedTapiokaRow] });
 
     const validResponse = await postAttendance({
@@ -713,10 +891,29 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       reviewed_at: null,
     };
 
+    const closedMorningRow: AttendanceRow = {
+      id: "00000000-dddd-4ddd-8ddd-000000000004",
+      employee_id: "EMP-001",
+      division_id: "operations",
+      production_type_id: null,
+      terminal_id: "TERM-GENERAL-01",
+      attendance_role: null,
+      attendance_status: "present",
+      notes: "Masuk lini SG",
+      session_id: "TERM-GENERAL-01:2026-12-05",
+      work_date: "2026-12-05",
+      scanned_at: "2026-12-05T00:50:00.000Z",
+      check_in_at: "2026-12-05T00:50:00.000Z",
+      check_out_at: "2026-12-05T01:00:00.000Z",
+      work_duration_minutes: 0,
+      method: "barcode",
+      reviewed_at: null,
+    };
+
     mockQuery
       .mockResolvedValueOnce({ rows: [employeeRow] })
       .mockResolvedValueOnce({ rows: [tapiokaTerminal] })
-      .mockResolvedValueOnce({ rows: [openSaguRow] }) // todayProductionRows
+      .mockResolvedValueOnce({ rows: [closedMorningRow, openSaguRow] }) // todayShiftRows
       .mockResolvedValueOnce({ rows: [closedSaguRow] }) // auto-close SG
       .mockResolvedValueOnce({ rows: [newTapiokaRow] }); // insert TP-1K
 
@@ -877,15 +1074,15 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       notes: null,
       session_id: "TERM-GENERAL-01:2026-12-10",
       work_date: "2026-12-10",
-      scanned_at: "2026-12-10T00:50:00.000Z", // 07:50 WIB (Tepat Waktu)
-      check_in_at: "2026-12-10T00:50:00.000Z",
+      scanned_at: "2026-12-09T23:50:00.000Z", // 07:50 WITA (Tepat Waktu)
+      check_in_at: "2026-12-09T23:50:00.000Z",
       check_out_at: null,
       work_duration_minutes: null,
       method: "barcode",
       reviewed_at: null,
     };
 
-    // 1. Scan Absensi Awal at 07:50 WIB (no role needed)
+    // 1. Scan Absensi Awal at 07:50 WITA (no role needed)
     mockQuery
       .mockResolvedValueOnce({ rows: [employeeRow] })
       .mockResolvedValueOnce({ rows: [generalTerminal] })
@@ -904,10 +1101,10 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     expect(morningBody.message).toContain("Absensi Awal");
     expect(morningBody.message).toContain("Tepat Waktu");
 
-    // 2. Assigned to Sagu at 08:25 WIB -> auto-closes Absensi Awal, preserves 07:50 punctuality!
+    // 2. Assigned to Sagu at 08:25 WITA -> auto-closes Absensi Awal, preserves 07:50 punctuality!
     const morningClosedRow: AttendanceRow = {
       ...morningOpenRow,
-      check_out_at: "2026-12-10T01:25:00.000Z", // 08:25 WIB
+      check_out_at: "2026-12-10T00:25:00.000Z", // 08:25 WITA
       work_duration_minutes: 35,
       notes: "Masuk lini SG",
     };
@@ -922,8 +1119,8 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       notes: "Dari Absensi Awal",
       session_id: "TERM-SAGU-01:2026-12-10",
       work_date: "2026-12-10",
-      scanned_at: "2026-12-10T01:25:00.000Z",
-      check_in_at: "2026-12-10T01:25:00.000Z",
+      scanned_at: "2026-12-10T00:25:00.000Z",
+      check_in_at: "2026-12-10T00:25:00.000Z",
       check_out_at: null,
       work_duration_minutes: null,
       method: "barcode",
@@ -956,7 +1153,7 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     // 3. Daily summary computes AWAL -> SG route, 07:50 on-time punctuality, 0 production transfers, full duration
     const saguClosedAt17: AttendanceRow = {
       ...saguAssignedRow,
-      check_out_at: "2026-12-10T10:00:00.000Z", // 17:00 WIB
+      check_out_at: "2026-12-10T09:00:00.000Z", // 17:00 WITA
       work_duration_minutes: 515,
     };
     const [daily] = buildDailyEmployeeAttendanceSummaries([
@@ -998,8 +1195,8 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       notes: null,
       session_id: "TERM-GENERAL-01:2026-12-12",
       work_date: "2026-12-12",
-      scanned_at: "2026-12-12T00:55:00.000Z", // 07:55 WIB
-      check_in_at: "2026-12-12T00:55:00.000Z",
+      scanned_at: "2026-12-11T23:55:00.000Z", // 07:55 WITA
+      check_in_at: "2026-12-11T23:55:00.000Z",
       check_out_at: null,
       work_duration_minutes: null,
       method: "barcode",
@@ -1008,7 +1205,7 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
 
     const morningClosedRow: AttendanceRow = {
       ...morningOpenRow,
-      check_out_at: "2026-12-12T01:15:00.000Z", // 08:15 WIB
+      check_out_at: "2026-12-12T00:15:00.000Z", // 08:15 WITA
       work_duration_minutes: 20,
       notes: "Masuk unit PRS",
     };
@@ -1024,8 +1221,8 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       notes: "Dari Absensi Awal",
       session_id: "TERM-PLASTIC-PRESS-01:2026-12-12",
       work_date: "2026-12-12",
-      scanned_at: "2026-12-12T01:15:00.000Z",
-      check_in_at: "2026-12-12T01:15:00.000Z",
+      scanned_at: "2026-12-12T00:15:00.000Z",
+      check_in_at: "2026-12-12T00:15:00.000Z",
       check_out_at: null,
       work_duration_minutes: null,
       method: "barcode",
@@ -1054,7 +1251,7 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     // 2. Transfer from Press Plastik to Helper Gudang
     const pressClosedRow: AttendanceRow = {
       ...pressOpenRow,
-      check_out_at: "2026-12-12T06:00:00.000Z", // 13:00 WIB
+      check_out_at: "2026-12-12T05:00:00.000Z", // 13:00 WITA
       work_duration_minutes: 285,
       notes: "Dari Absensi Awal · Pindah ke HLP-GDG",
     };
@@ -1069,8 +1266,8 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       notes: "Pindah dari PRS",
       session_id: "TERM-HELPER-GUDANG-01:2026-12-12",
       work_date: "2026-12-12",
-      scanned_at: "2026-12-12T06:00:00.000Z",
-      check_in_at: "2026-12-12T06:00:00.000Z",
+      scanned_at: "2026-12-12T05:00:00.000Z",
+      check_in_at: "2026-12-12T05:00:00.000Z",
       check_out_at: null,
       work_duration_minutes: null,
       method: "barcode",
@@ -1098,7 +1295,7 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     // 3. Daily summary route shows AWAL -> PRS -> HLP-GDG with 1 transfer
     const helperClosedAt17: AttendanceRow = {
       ...helperOpenRow,
-      check_out_at: "2026-12-12T10:00:00.000Z", // 17:00 WIB
+      check_out_at: "2026-12-12T09:00:00.000Z", // 17:00 WITA
       work_duration_minutes: 240,
     };
     const [daily] = buildDailyEmployeeAttendanceSummaries([
@@ -1127,10 +1324,10 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       notes: "Masuk lini SG",
       session_id: "TERM-GENERAL-01:2026-12-12",
       work_date: "2026-12-12",
-      scanned_at: "2026-12-12T00:50:00.000Z", // 07:50 WIB
-      check_in_at: "2026-12-12T00:50:00.000Z",
-      check_out_at: "2026-12-12T02:00:00.000Z", // 09:00 WIB
-      work_duration_minutes: 70,
+      scanned_at: "2026-12-12T00:00:00.000Z", // 08:00 WITA
+      check_in_at: "2026-12-12T00:00:00.000Z",
+      check_out_at: "2026-12-12T01:00:00.000Z", // 09:00 WITA
+      work_duration_minutes: 60,
       method: "barcode",
       reviewed_at: null,
     });
@@ -1146,30 +1343,30 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       notes: "Dari Absensi Awal",
       session_id: "TERM-SAGU-01:2026-12-12",
       work_date: "2026-12-12",
-      scanned_at: "2026-12-12T02:00:00.000Z", // 09:00 WIB
-      check_in_at: "2026-12-12T02:00:00.000Z",
-      check_out_at: "2026-12-12T10:00:00.000Z", // 17:00 WIB
+      scanned_at: "2026-12-12T01:00:00.000Z", // 09:00 WITA
+      check_in_at: "2026-12-12T01:00:00.000Z",
+      check_out_at: "2026-12-12T09:00:00.000Z", // 17:00 WITA
       work_duration_minutes: 480,
       method: "barcode",
       reviewed_at: null,
     });
 
-    // 1. Unfiltered view: on_time from 07:50 and total duration includes Absensi Awal (70 + 480 = 550m)
+    // 1. Unfiltered view: on_time from 08:00 and total duration includes Absensi Awal (60 + 480 = 540m)
     const [fullDay] = buildDailyEmployeeAttendanceSummaries([
       morningRecord,
       lateLineEntryRecord,
     ]);
     expect(fullDay.punctuality?.status).toBe("on_time");
-    expect(fullDay.firstCheckInAt).toBe("2026-12-12T00:50:00.000Z");
-    expect(fullDay.totalDurationMinutes).toBe(550);
+    expect(fullDay.firstCheckInAt).toBe("2026-12-12T00:00:00.000Z");
+    expect(fullDay.totalDurationMinutes).toBe(540);
 
-    // 2. Filtered to Production only WITH context: still on_time from 07:50 AWAL (NOT late!)
+    // 2. Filtered to Production only WITH context: still on_time from 08:00 AWAL (NOT late!)
     const [filteredWithContext] = buildDailyEmployeeAttendanceSummaries(
       [lateLineEntryRecord],
       [morningRecord, lateLineEntryRecord],
     );
     expect(filteredWithContext.punctuality?.status).toBe("on_time");
-    expect(filteredWithContext.firstCheckInAt).toBe("2026-12-12T00:50:00.000Z");
+    expect(filteredWithContext.firstCheckInAt).toBe("2026-12-12T00:00:00.000Z");
 
     // 3. Filtered to Production only WITHOUT context: recognized as continuation, NEVER falsely marked late
     const [filteredAlone] = buildDailyEmployeeAttendanceSummaries([
@@ -1178,30 +1375,30 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     expect(filteredAlone.punctuality).toBeNull();
   });
 
-  it("counts Absensi Awal work duration starting from 08:00 WIB (07:40 -> 09:00 = 60 min) and uses exact scan times on unit transfers", () => {
-    // Scanned Absensi Awal at 07:40 WIB, assigned to line at 09:00 WIB -> 08:00-09:00 = 60 min (1 hour)
+  it("counts Absensi Awal work duration starting from 08:00 WITA (07:40 -> 09:00 = 60 min) and uses exact scan times on unit transfers", () => {
+    // Scanned Absensi Awal at 07:40 WITA (23:40 prev UTC), assigned to line at 09:00 WITA (01:00 UTC) -> 08:00-09:00 = 60 min (1 hour)
     expect(
       calculateEffectiveWorkDurationMinutes(
-        "2026-12-12T00:40:00.000Z", // 07:40 WIB
-        "2026-12-12T02:00:00.000Z", // 09:00 WIB
+        "2026-12-11T23:40:00.000Z", // 07:40 WITA
+        "2026-12-12T01:00:00.000Z", // 09:00 WITA
         { terminalId: "TERM-GENERAL-01", workDate: "2026-12-12" },
       ),
     ).toBe(60);
 
-    // Scanned Absensi Awal at 07:40 WIB, assigned to line at 07:55 WIB (before 08:00) -> 0 min
+    // Scanned Absensi Awal at 07:40 WITA, assigned to line at 07:55 WITA (before 08:00) -> 0 min
     expect(
       calculateEffectiveWorkDurationMinutes(
-        "2026-12-12T00:40:00.000Z", // 07:40 WIB
-        "2026-12-12T00:55:00.000Z", // 07:55 WIB
+        "2026-12-11T23:40:00.000Z", // 07:40 WITA
+        "2026-12-11T23:55:00.000Z", // 07:55 WITA
         { terminalId: "TERM-GENERAL-01", workDate: "2026-12-12" },
       ),
     ).toBe(0);
 
-    // Scanned Absensi Awal at 08:10 WIB -> assigned at 09:00 WIB -> exact 50 min
+    // Scanned Absensi Awal at 08:10 WITA -> assigned at 09:00 WITA -> exact 50 min
     expect(
       calculateEffectiveWorkDurationMinutes(
-        "2026-12-12T01:10:00.000Z", // 08:10 WIB
-        "2026-12-12T02:00:00.000Z", // 09:00 WIB
+        "2026-12-12T00:10:00.000Z", // 08:10 WITA
+        "2026-12-12T01:00:00.000Z", // 09:00 WITA
         { terminalId: "TERM-GENERAL-01", workDate: "2026-12-12" },
       ),
     ).toBe(50);
@@ -1218,9 +1415,9 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       notes: "Masuk lini SG",
       session_id: "TERM-GENERAL-01:2026-12-12",
       work_date: "2026-12-12",
-      scanned_at: "2026-12-12T00:40:00.000Z", // 07:40 WIB
-      check_in_at: "2026-12-12T00:40:00.000Z",
-      check_out_at: "2026-12-12T02:00:00.000Z", // 09:00 WIB
+      scanned_at: "2026-12-11T23:40:00.000Z", // 07:40 WITA
+      check_in_at: "2026-12-11T23:40:00.000Z",
+      check_out_at: "2026-12-12T01:00:00.000Z", // 09:00 WITA
       work_duration_minutes: null, // computed dynamically via getAttendanceDurationMinutes
       method: "barcode",
       reviewed_at: null,
@@ -1236,9 +1433,9 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       notes: "Dari Absensi Awal · Pindah ke TP-1K",
       session_id: "TERM-SAGU-01:2026-12-12",
       work_date: "2026-12-12",
-      scanned_at: "2026-12-12T02:00:00.000Z", // 09:00 WIB
-      check_in_at: "2026-12-12T02:00:00.000Z",
-      check_out_at: "2026-12-12T06:00:00.000Z", // 13:00 WIB
+      scanned_at: "2026-12-12T01:00:00.000Z", // 09:00 WITA
+      check_in_at: "2026-12-12T01:00:00.000Z",
+      check_out_at: "2026-12-12T05:00:00.000Z", // 13:00 WITA
       work_duration_minutes: null,
       method: "barcode",
       reviewed_at: null,
@@ -1254,9 +1451,9 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       notes: "Pindah dari SG",
       session_id: "TERM-TAPIOKA-1KG-01:2026-12-12",
       work_date: "2026-12-12",
-      scanned_at: "2026-12-12T06:00:00.000Z", // 13:00 WIB
-      check_in_at: "2026-12-12T06:00:00.000Z",
-      check_out_at: "2026-12-12T10:00:00.000Z", // 17:00 WIB
+      scanned_at: "2026-12-12T05:00:00.000Z", // 13:00 WITA
+      check_in_at: "2026-12-12T05:00:00.000Z",
+      check_out_at: "2026-12-12T09:00:00.000Z", // 17:00 WITA
       work_duration_minutes: null,
       method: "barcode",
       reviewed_at: null,
@@ -1446,5 +1643,30 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
       hasMorningCheckIn: false,
       hasWorkUnitAssignment: false,
     });
+  });
+
+  it("extracts, updates, and parses flexible work machine assignments inside attendance notes", () => {
+    const withMachine = setWorkMachineInNotes("Dari Absensi Awal", "MJ3");
+    expect(withMachine).toBe("Dari Absensi Awal · Mesin: MJ3");
+    expect(extractWorkMachineFromNotes(withMachine)).toBe("MJ3");
+    expect(parseMachineNumberFromLabel("MJ3")).toEqual({
+      prefix: "MJ",
+      number: "3",
+    });
+
+    const afterTransfer = `${withMachine} · Pindah ke KBR`;
+    expect(extractWorkMachineFromNotes(afterTransfer)).toBe("MJ3");
+
+    const updated = setWorkMachineInNotes(afterTransfer, "M4");
+    expect(updated).toBe("Dari Absensi Awal · Pindah ke KBR · Mesin: M4");
+    expect(extractWorkMachineFromNotes(updated)).toBe("M4");
+    expect(parseMachineNumberFromLabel("M4")).toEqual({
+      prefix: "M",
+      number: "4",
+    });
+
+    const cleared = setWorkMachineInNotes(updated, "");
+    expect(cleared).toBe("Dari Absensi Awal · Pindah ke KBR");
+    expect(extractWorkMachineFromNotes(cleared)).toBeNull();
   });
 });

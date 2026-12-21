@@ -10,6 +10,7 @@ import {
   formatWorkDuration,
   getAttendanceCheckInAt,
   getAttendanceDurationMinutes,
+  workMachineOptionsForRole,
 } from "@/lib/attendance";
 import {
   isGeneralAttendanceTerminal,
@@ -26,6 +27,7 @@ import {
   FieldLabel,
 } from "@/components/ui";
 import {
+  activeAttendanceRoleOptions,
   attendanceEventOptions,
   attendanceRoleOptions,
   usesAttendanceRole,
@@ -100,6 +102,7 @@ export default function AttendanceBarcodeScanner({
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [attendanceRole, setAttendanceRole] = useState<AttendanceRole | "">("");
+  const [workMachine, setWorkMachine] = useState("");
   const [attendanceType, setAttendanceType] =
     useState<AttendanceEventType>("check_in");
   const [feedback, setFeedback] = useState<{
@@ -134,7 +137,10 @@ export default function AttendanceBarcodeScanner({
   );
   const isActivePositionDisabled = Boolean(activePositionOption?.disabled);
   const productionJobOrder: AttendanceRole[] = [
-    "production_staff",
+    "packing",
+    "tumpah",
+    "pallet_output",
+    "pallet_material",
     "machine_operator",
     "technician",
   ];
@@ -175,7 +181,7 @@ export default function AttendanceBarcodeScanner({
         setFeedback({
           success: false,
           message: hasPositionSelector
-            ? "Pilih pekerjaan (Staf produksi / Operator mesin / Teknisi) sebelum memindai barcode."
+            ? "Pilih pekerjaan (Packing / Tumpah / Pallet hasil / Pallet bahan baku / Operator mesin / Teknisi) sebelum memindai barcode."
             : "Pilih kategori absensi sebelum memindai barcode.",
         });
         return;
@@ -205,6 +211,9 @@ export default function AttendanceBarcodeScanner({
             ? attendanceRole || undefined
             : undefined,
           supportsCheckInOut ? attendanceType : undefined,
+          categorizedAttendance && !isCheckOutMode && workMachine.trim()
+            ? workMachine.trim()
+            : undefined,
         );
         setFeedback(result);
         if (result.success) {
@@ -235,6 +244,7 @@ export default function AttendanceBarcodeScanner({
       positionOptions,
       recordAttendance,
       terminal.id,
+      workMachine,
     ],
   );
 
@@ -581,7 +591,7 @@ export default function AttendanceBarcodeScanner({
                   className={`${controlBaseClass} min-h-11`}
                 >
                   <option value="">Pilih kategori untuk scan ini</option>
-                  {attendanceRoleOptions.map((option) => (
+                  {activeAttendanceRoleOptions.map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>
@@ -591,9 +601,53 @@ export default function AttendanceBarcodeScanner({
             )
           )}
 
+          {categorizedAttendance &&
+            !isCheckOutMode &&
+            attendanceRole &&
+            attendanceRole !== "pallet_output" &&
+            attendanceRole !== "pallet_material" && (
+            <FieldLabel label="Mesin Kerja (Opsional — fleksibel, bisa diedit di laporan)">
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <select
+                  aria-label="Pilih mesin kerja opsional"
+                  value={
+                    workMachineOptionsForRole(attendanceRole).some(
+                      (opt) => opt.value === workMachine,
+                    )
+                      ? workMachine
+                      : ""
+                  }
+                  onChange={(event) => setWorkMachine(event.target.value)}
+                  disabled={controlsDisabled}
+                  className={`${controlBaseClass} min-h-10 sm:w-56`}
+                >
+                  <option value="">Belum ditentukan (fleksibel)</option>
+                  {workMachineOptionsForRole(attendanceRole).map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={workMachine}
+                  onChange={(event) => setWorkMachine(event.target.value)}
+                  disabled={controlsDisabled}
+                  placeholder={
+                    attendanceRole === "packing"
+                      ? "Atau ketik manual (mis. MJ1, MJ2)"
+                      : "Atau ketik manual (mis. M1, M2)"
+                  }
+                  className={`${controlBaseClass} min-h-10 flex-1`}
+                />
+              </div>
+            </FieldLabel>
+          )}
+
           {isGeneralTerminal && !isCheckOutMode && (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900">
-              <strong>Absensi Awal — Seluruh Pegawai (Sebelum 08:00 WIB):</strong>{" "}
+              <strong>Absensi Awal — Seluruh Pegawai (Sebelum 08:00 WITA):</strong>{" "}
               pindai barcode seluruh pegawai saat tiba sebelum dibagi ke lini
               produksi. Ketepatan waktu (batas 08:15) otomatis dihitung dari
               scan ini.

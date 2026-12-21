@@ -14,7 +14,9 @@ import type {
   AttendanceEventType,
   AttendanceRole,
   AttendanceRecord,
+  AttendanceRecordUpdatePayload,
   AttendanceTerminal,
+  DevManualAttendanceSubmission,
   Employee,
   ManualAttendanceSubmission,
   OperationsData,
@@ -23,6 +25,7 @@ import type {
 } from "@/types/operations";
 import type { WasteMaterialSubmission } from "@/types/wasteMaterial";
 import { getLocalDateString } from "@/data/mockOperations";
+import { notifyPayrollSourceUpdated } from "@/lib/payroll/usePayrollLiveSync";
 import type { MachineStockUsage } from "@/types/threadUsage";
 import {
   parseKanjiReworkHandover,
@@ -71,21 +74,17 @@ interface OperationsContextValue {
     terminalId: string,
     attendanceRole?: AttendanceRole,
     attendanceType?: AttendanceEventType,
+    workMachine?: string,
   ) => Promise<AttendanceResult>;
   createManualAttendance: (
     record: ManualAttendanceSubmission,
   ) => Promise<AttendanceRecord>;
+  createDevManualAttendance: (
+    record: DevManualAttendanceSubmission,
+  ) => Promise<AttendanceRecord>;
   updateAttendanceRecord: (
     recordId: string,
-    record: Pick<
-      AttendanceRecord,
-      | "employeeId"
-      | "workDate"
-      | "scannedAt"
-      | "attendanceRole"
-      | "attendanceStatus"
-      | "notes"
-    > & { checkOutAt?: string | null },
+    record: AttendanceRecordUpdatePayload,
   ) => Promise<AttendanceRecord>;
   deleteAttendanceRecord: (recordId: string) => Promise<void>;
   saveReport: (
@@ -190,7 +189,15 @@ function isAttendanceRecord(value: unknown): value is AttendanceRecord {
     (value.productionTypeId === undefined || typeof value.productionTypeId === "string") &&
     (value.terminalId === undefined || typeof value.terminalId === "string") &&
     (value.attendanceRole === undefined ||
-      ["machine_operator", "technician", "production_staff"].includes(
+      [
+        "machine_operator",
+        "technician",
+        "packing",
+        "tumpah",
+        "pallet_output",
+        "pallet_material",
+        "production_staff",
+      ].includes(
         String(value.attendanceRole),
       )) &&
     (value.attendanceStatus === undefined || validAttendanceStatus) &&
@@ -476,7 +483,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
   );
 
   const recordAttendance = useCallback<OperationsContextValue["recordAttendance"]>(
-    async (barcode, terminalId, attendanceRole, attendanceType) => {
+    async (barcode, terminalId, attendanceRole, attendanceType, workMachine) => {
       try {
         const response = await fetch("/api/operations/attendance", {
           method: "POST",
@@ -486,6 +493,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
             terminalId,
             ...(attendanceRole ? { attendanceRole } : {}),
             ...(attendanceType ? { attendanceType } : {}),
+            ...(workMachine?.trim() ? { workMachine: workMachine.trim() } : {}),
             workDate: getLocalDateString(),
           }),
         });
@@ -545,6 +553,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           };
         });
         setPersistenceError("");
+        notifyPayrollSourceUpdated("barcode_attendance");
         return {
           success: true,
           message: payload.message,
@@ -581,12 +590,55 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           attendance: [savedRecord, ...current.attendance],
         }));
         setPersistenceError("");
+        notifyPayrollSourceUpdated("manual_attendance");
         return savedRecord;
       } catch (error) {
         const message = errorText(error, "Absensi manual gagal disimpan.");
         setPersistenceError(message);
         throw new Error(message);
       }
+    },
+    [],
+  );
+
+  const createDevManualAttendance = useCallback<
+    OperationsContextValue["createDevManualAttendance"]
+  >(
+    async (record) => {
+      const response = await fetch("/api/operations/attendance/manual", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(record),
+      });
+      const payload = await responseJson(response);
+      if (!response.ok) {
+        const message = errorMessage(payload, response.status);
+        if (response.status >= 500) setPersistenceError(message);
+        throw new Error(message);
+      }
+      if (!isRecord(payload) || !isAttendanceRecord(payload.record)) {
+        throw new Error("Respons absensi manual dari database tidak valid.");
+      }
+
+      const savedRecord = payload.record;
+      const closedRecords = Array.isArray(payload.closedRecords)
+        ? payload.closedRecords.filter(isAttendanceRecord)
+        : [];
+      const closedById = new Map(
+        closedRecords.map((closedItem) => [closedItem.id, closedItem]),
+      );
+      setData((current) => {
+        const updatedList = current.attendance.map(
+          (item) => closedById.get(item.id) ?? item,
+        );
+        return {
+          ...current,
+          attendance: [savedRecord, ...updatedList],
+        };
+      });
+      setPersistenceError("");
+      notifyPayrollSourceUpdated("dev_manual_attendance");
+      return savedRecord;
     },
     [],
   );
@@ -605,23 +657,44 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           },
         );
         const payload = await responseJson(response);
-        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!response.ok) {
+          const message = errorMessage(payload, response.status);
+          if (response.status >= 500) setPersistenceError(message);
+          throw new Error(message);
+        }
         if (!isRecord(payload) || !isAttendanceRecord(payload.record)) {
           throw new Error("Respons perubahan absensi tidak valid.");
         }
 
         const updatedRecord = payload.record;
-        setData((current) => ({
-          ...current,
-          attendance: current.attendance.map((currentRecord) =>
+        const createdRecord = isAttendanceRecord(payload.createdRecord)
+          ? payload.createdRecord
+          : null;
+        setData((current) => {
+          const nextAttendance = current.attendance.map((currentRecord) =>
             currentRecord.id === updatedRecord.id ? updatedRecord : currentRecord,
-          ),
-        }));
+          );
+          if (
+            createdRecord &&
+            !nextAttendance.some((item) => item.id === createdRecord.id)
+          ) {
+            return {
+              ...current,
+              attendance: [createdRecord, ...nextAttendance],
+            };
+          }
+          return {
+            ...current,
+            attendance: nextAttendance,
+          };
+        });
         setPersistenceError("");
+        notifyPayrollSourceUpdated(
+          createdRecord ? "attendance_transfer" : "attendance_updated",
+        );
         return updatedRecord;
       } catch (error) {
         const message = errorText(error, "Catatan absensi gagal diperbarui.");
-        setPersistenceError(message);
         throw new Error(message);
       }
     },
@@ -638,7 +711,11 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           { method: "DELETE" },
         );
         const payload = await responseJson(response);
-        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!response.ok) {
+          const message = errorMessage(payload, response.status);
+          if (response.status >= 500) setPersistenceError(message);
+          throw new Error(message);
+        }
         if (!isRecord(payload) || payload.success !== true) {
           throw new Error("Respons penghapusan absensi tidak valid.");
         }
@@ -648,9 +725,9 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           attendance: current.attendance.filter((record) => record.id !== recordId),
         }));
         setPersistenceError("");
+        notifyPayrollSourceUpdated("attendance_deleted");
       } catch (error) {
         const message = errorText(error, "Catatan absensi gagal dihapus.");
-        setPersistenceError(message);
         throw new Error(message);
       }
     },
@@ -676,6 +753,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           reports: [savedReport, ...current.reports],
         }));
         notifyReportSubmitted(savedReport);
+        notifyPayrollSourceUpdated("report_saved");
         setPersistenceError("");
         return savedReport;
       } catch (error) {
@@ -712,6 +790,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           ),
         }));
         notifyReportSubmitted(updatedReport);
+        notifyPayrollSourceUpdated("report_updated");
         setPersistenceError("");
         return updatedReport;
       } catch (error) {
@@ -800,6 +879,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           reports: [savedReport, ...current.reports],
         }));
         notifyReportSubmitted(savedReport);
+        notifyPayrollSourceUpdated("report_saved");
         setPersistenceError("");
         return savedReport;
       } catch (error) {
@@ -837,6 +917,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           ),
         }));
         notifyReportSubmitted(updatedReport);
+        notifyPayrollSourceUpdated("report_updated");
         setPersistenceError("");
         return updatedReport;
       } catch (error) {
@@ -905,6 +986,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
             report.id === updatedReport.id ? updatedReport : report,
           ),
         }));
+        notifyPayrollSourceUpdated("report_status_updated");
         setPersistenceError("");
         return { success: true, message: payload.message, report: updatedReport };
       } catch (error) {
@@ -930,6 +1012,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
       deleteEmployee,
       recordAttendance,
       createManualAttendance,
+      createDevManualAttendance,
       updateAttendanceRecord,
       deleteAttendanceRecord,
       saveReport,
@@ -954,6 +1037,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
       deleteEmployee,
       recordAttendance,
       createManualAttendance,
+      createDevManualAttendance,
       updateAttendanceRecord,
       deleteAttendanceRecord,
       saveReport,

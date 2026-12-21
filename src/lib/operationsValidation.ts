@@ -1007,7 +1007,6 @@ function isCompleteMaizenaProduction(
       value.machineCounters.every(
         (row) => row.machineNumber !== null && row.counter !== null,
       ) &&
-      value.productionStaffNames.length > 0 &&
       value.maizenaRoll !== null &&
       value.products.some(
         (product) =>
@@ -1031,7 +1030,6 @@ function isCompleteSaguProduction(
       value.machineCounters.every(
         (row) => row.machineNumber !== null && row.counter !== null,
       ) &&
-      value.productionStaffNames.length > 0 &&
       value.rollCounts.length > 0 &&
       value.responsibleName &&
       value.products.some((product) => (product.dus ?? 0) > 0) &&

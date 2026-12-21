@@ -120,7 +120,7 @@ export async function GET(request: Request) {
            count(*) filter (where event_type = 'login_failed')::int as today_failed,
            count(*) filter (where event_type = 'logout')::int as today_logout
          from public.operations_auth_audit_logs
-         where (created_at at time zone 'Asia/Jakarta')::date = (now() at time zone 'Asia/Jakarta')::date`,
+         where (created_at at time zone 'Asia/Makassar')::date = (now() at time zone 'Asia/Makassar')::date`,
       ),
     ]);
 

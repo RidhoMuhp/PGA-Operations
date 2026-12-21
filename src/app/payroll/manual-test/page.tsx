@@ -18,6 +18,8 @@ import {
   Wallet,
   XCircle,
 } from "lucide-react";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
+import { canRoleAccessPath } from "@/lib/authRoles";
 import {
   Alert,
   Badge,
@@ -140,6 +142,9 @@ function makeId(prefix: string): string {
 }
 
 export default function PayrollManualTestPage() {
+  const { loading: authLoading, authenticated, role } = useAuthSession();
+  const isAllowedManualTest =
+    authenticated && canRoleAccessPath(role, "/payroll/manual-test");
   const [dataset, setDataset] = useState<ManualTestDataset>(() =>
     createEmptyManualTestDataset(),
   );
@@ -705,6 +710,16 @@ export default function PayrollManualTestPage() {
     }
     return map;
   }, [dataset.employees]);
+
+  if (!authLoading && !isAllowedManualTest) {
+    return (
+      <div className="space-y-4">
+        <Alert tone="danger" title="Akses Dibatasi">
+          Halaman Sandbox Uji Input Manual Penggajian hanya tersedia untuk akun Developer.
+        </Alert>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

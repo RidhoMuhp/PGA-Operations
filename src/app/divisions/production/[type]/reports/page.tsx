@@ -21,10 +21,10 @@ export default function ProductionReportsPage() {
   return (
     <div className="space-y-4">
       <Link
-        href={`/divisions/production/${type.id}`}
+        href="/divisions/production"
         className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition-colors hover:text-brand-700"
       >
-        <ArrowLeft size={14} /> Kembali ke workspace
+        <ArrowLeft size={14} /> Kembali ke Produksi
       </Link>
       <ProductionReportList type={type} />
     </div>

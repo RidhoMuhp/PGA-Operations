@@ -57,6 +57,7 @@ export const PAYROLL_APPROVE_ROLES: readonly AuthRole[] = [
   "developer",
   "manager",
 ];
+export const PAYROLL_MANUAL_TEST_ROLES: readonly AuthRole[] = ["developer"];
 export const NFC_STUDIO_ACCESS_ROLES: readonly AuthRole[] = [
   "developer",
   "manager",
@@ -164,6 +165,11 @@ export function canRoleAccessPath(
   role: AuthRole | null,
   pathname: string,
 ): boolean {
+  // Uji Input Manual Penggajian (Sandbox khusus Developer)
+  if (matchesRoutePrefix(pathname, "/payroll/manual-test")) {
+    return Boolean(role && PAYROLL_MANUAL_TEST_ROLES.includes(role));
+  }
+
   // Penggajian (data gaji rahasia: hanya Developer, Manajer, dan HRD)
   if (matchesRoutePrefix(pathname, "/payroll")) {
     return Boolean(role && PAYROLL_ACCESS_ROLES.includes(role));

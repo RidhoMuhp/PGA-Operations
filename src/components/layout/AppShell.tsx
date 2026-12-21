@@ -428,23 +428,24 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         return { title: typeName, breadcrumbs: crumbs };
       }
 
-      crumbs.push({ label: typeName, href: `/divisions/production/${typeId}` });
       if (subSection === "attendance") {
+        crumbs.push({ label: typeName, href: `/divisions/production/${typeId}` });
         crumbs.push({ label: "Absensi Terminal" });
         return { title: `Absensi ${typeName}`, breadcrumbs: crumbs };
       }
       if (subSection === "reports" && action === "new") {
         crumbs.push({
-          label: "Riwayat Laporan",
+          label: typeName,
           href: `/divisions/production/${typeId}/reports`,
         });
         crumbs.push({ label: "Buat Laporan" });
         return { title: `Laporan Baru — ${typeName}`, breadcrumbs: crumbs };
       }
       if (subSection === "reports") {
-        crumbs.push({ label: "Riwayat Laporan" });
+        crumbs.push({ label: typeName });
         return { title: `Laporan ${typeName}`, breadcrumbs: crumbs };
       }
+      crumbs.push({ label: typeName });
       return { title: typeName, breadcrumbs: crumbs };
     }
     if (pathname.startsWith("/divisions/")) {
@@ -478,7 +479,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         title: reportTitle,
         breadcrumbs: [
           { label: "Dashboard", href: "/dashboard" },
-          { label: "Semua Laporan", href: "/reports" },
+          { label: "Produksi", href: "/divisions/production" },
           { label: reportTitle },
         ],
       };
@@ -603,6 +604,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     activeRole === "admin_staff" &&
                     (href === "/attendance" ||
                       href === "/terminals/TERM-GENERAL-01")
+                  ) {
+                    return false;
+                  }
+                  // Menu Uji Input Manual Penggajian khusus untuk role Developer
+                  if (
+                    href === "/payroll/manual-test" &&
+                    !canRoleAccessPath(activeRole, href)
                   ) {
                     return false;
                   }

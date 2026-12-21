@@ -1,6 +1,7 @@
 "use client";
 
 import { Plus, Trash2, Users } from "lucide-react";
+import { parseMachineNumberFromLabel } from "@/lib/attendance";
 import {
   tapiocaCounterProductTypes,
   tapiocaStaffTaskOptions,
@@ -181,10 +182,23 @@ export default function TapiocaProductionFields({
     });
   };
 
-  const addAttendedStaff = () => {
-    const presentNames = attendanceByRole.production_staff.map(
-      (employee) => employee.name,
+  const combinedTaskAttended = (() => {
+    const merged = new Map<string, AttendedEmployeeOption>();
+    for (const emp of [
+      ...attendanceByRole.packing,
+      ...attendanceByRole.tumpah,
+      ...attendanceByRole.pallet_output,
+      ...attendanceByRole.pallet_material,
+      ...attendanceByRole.production_staff,
+    ]) {
+      merged.set(emp.id, emp);
+    }
+    return Array.from(merged.values()).sort((a, b) =>
+      a.name.localeCompare(b.name),
     );
+  })();
+
+  const addAttendedStaff = () => {
     const nonEmptyRows = value.staffAssignments.filter(
       (row) =>
         row.name.trim() ||
@@ -195,15 +209,56 @@ export default function TapiocaProductionFields({
     const existingNames = new Set(
       nonEmptyRows.map((row) => row.name.trim().toLocaleLowerCase()),
     );
-    const newRows = presentNames
-      .filter((name) => !existingNames.has(name.toLocaleLowerCase()))
-      .map((name) => ({
-        name,
+    const incoming: {
+      name: string;
+      task: "packing" | "tumpah" | "pallet_output" | "pallet_material";
+      workMachine?: string | null;
+    }[] = [
+      ...attendanceByRole.packing.map((emp) => ({
+        name: emp.name,
         task: "packing" as const,
-        machineNumber: "",
-        sewingMachineNumber: "",
-        color: "",
-      }));
+        workMachine: emp.workMachine,
+      })),
+      ...attendanceByRole.tumpah.map((emp) => ({
+        name: emp.name,
+        task: "tumpah" as const,
+        workMachine: emp.workMachine,
+      })),
+      ...attendanceByRole.pallet_output.map((emp) => ({
+        name: emp.name,
+        task: "pallet_output" as const,
+        workMachine: emp.workMachine,
+      })),
+      ...attendanceByRole.pallet_material.map((emp) => ({
+        name: emp.name,
+        task: "pallet_material" as const,
+        workMachine: emp.workMachine,
+      })),
+      ...attendanceByRole.production_staff.map((emp) => ({
+        name: emp.name,
+        task: "packing" as const,
+        workMachine: emp.workMachine,
+      })),
+    ];
+    const newRows = incoming
+      .filter(({ name }) => {
+        const key = name.toLocaleLowerCase();
+        if (existingNames.has(key)) return false;
+        existingNames.add(key);
+        return true;
+      })
+      .map(({ name, task, workMachine }) => {
+        const parsed = parseMachineNumberFromLabel(workMachine);
+        return {
+          name,
+          task,
+          machineNumber:
+            task === "tumpah" && parsed.number ? parsed.number : "",
+          sewingMachineNumber:
+            task === "packing" && parsed.number ? parsed.number : "",
+          color: "",
+        };
+      });
     onChange({
       ...value,
       staffAssignments: [...nonEmptyRows, ...newRows].slice(0, 100),
@@ -289,7 +344,7 @@ export default function TapiocaProductionFields({
         <span className="mr-1 font-medium text-slate-500">Lompat cepat:</span>
         {[
           { id: "tapioka-sec-tim", label: "1. Tim & Counter" },
-          { id: "tapioka-sec-staf", label: "2. Staf & Tugas" },
+          { id: "tapioka-sec-staf", label: "2. Packing & Tumpah" },
           { id: "tapioka-sec-waste", label: "3. Waste" },
           { id: "tapioka-sec-hasil", label: "4. Hasil & Bahan" },
         ].map((item) => (
@@ -464,10 +519,10 @@ export default function TapiocaProductionFields({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-[15px] font-semibold text-slate-900">
-              Staf Produksi dan Pembagian Tugas
+              Pembagian Tugas (Packing, Tumpah &amp; Pallet Hasil)
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Packing membutuhkan kode mesin jahit MJ1–MJ12 dan warna; tumpah menggunakan mesin M1–M12.
+              Terisi otomatis dari Absensi Produksi (Packing, Tumpah &amp; Pallet Hasil). Packing membutuhkan mesin jahit MJ1–MJ12 dan warna; tumpah menggunakan mesin M1–M12.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -491,32 +546,44 @@ export default function TapiocaProductionFields({
                 })
               }
             >
-              <Plus size={14} /> Tambah Staf
+              <Plus size={14} /> Tambah Petugas
             </Button>
             <Button
               variant="secondary"
               size="sm"
               disabled={
-                !attendanceByRole.production_staff.length ||
+                !combinedTaskAttended.length ||
                 value.staffAssignments.length >= 100
               }
               onClick={addAttendedStaff}
               className="border-brand-200 bg-brand-50/60 text-brand-700 hover:bg-brand-50"
             >
-              <Users size={14} /> Tambahkan Staf Hadir
+              <Users size={14} /> Tambahkan yang Hadir
             </Button>
           </div>
         </div>
         <p className="mt-2.5 text-xs text-slate-500">
-          Absensi staf produksi tanggal{" "}
+          Absensi tanggal{" "}
           <span className="tabular font-medium">{reportDate}</span>:{" "}
           <strong className="tabular text-slate-700">
-            {ready ? attendanceByRole.production_staff.length : "—"}
+            {ready ? attendanceByRole.packing.length : "—"}
           </strong>{" "}
-          hadir.{" "}
-          {attendanceByRole.production_staff.length
-            ? "Pilih dari dropdown atau gunakan Input manual."
-            : "Nama staf dapat dimasukkan manual."}
+          packing,{" "}
+          <strong className="tabular text-slate-700">
+            {ready ? attendanceByRole.tumpah.length : "—"}
+          </strong>{" "}
+          tumpah,{" "}
+          <strong className="tabular text-slate-700">
+            {ready ? attendanceByRole.pallet_output.length : "—"}
+          </strong>{" "}
+          pallet hasil,{" "}
+          <strong className="tabular text-slate-700">
+            {ready ? attendanceByRole.pallet_material.length : "—"}
+          </strong>{" "}
+          pallet bahan baku hadir.{" "}
+          {combinedTaskAttended.length
+            ? "Otomatis terisi; pilih dari dropdown atau gunakan Input manual."
+            : "Nama petugas dapat dimasukkan manual."}
         </p>
         <div className="mt-4 space-y-3">
           {value.staffAssignments.map((row, index) => (
@@ -524,12 +591,24 @@ export default function TapiocaProductionFields({
               key={index}
               className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/40 p-4 sm:grid-cols-2"
             >
-              <FieldLabel label="Nama staf">
+              <FieldLabel label="Nama petugas">
                 <AttendanceNameInput
                   value={row.name}
                   onChange={(nextName) => updateStaff(index, "name", nextName)}
-                  attendedEmployees={attendanceByRole.production_staff}
-                  placeholder="Masukkan nama staf"
+                  attendedEmployees={
+                    row.task === "packing" && attendanceByRole.packing.length > 0
+                      ? attendanceByRole.packing
+                      : row.task === "tumpah" && attendanceByRole.tumpah.length > 0
+                        ? attendanceByRole.tumpah
+                        : row.task === "pallet_output" &&
+                            attendanceByRole.pallet_output.length > 0
+                          ? attendanceByRole.pallet_output
+                          : row.task === "pallet_material" &&
+                              attendanceByRole.pallet_material.length > 0
+                            ? attendanceByRole.pallet_material
+                            : combinedTaskAttended
+                  }
+                  placeholder="Masukkan nama petugas"
                 />
               </FieldLabel>
               <FieldLabel label="Tugas">

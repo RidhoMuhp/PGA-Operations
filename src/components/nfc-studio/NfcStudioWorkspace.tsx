@@ -14,6 +14,7 @@ import {
   ScanLine,
   Usb,
 } from "lucide-react";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import CardDesignerPanel from "@/components/nfc-studio/CardDesignerPanel";
 import CardRegistryPanel from "@/components/nfc-studio/CardRegistryPanel";
 import CardScannerPanel from "@/components/nfc-studio/CardScannerPanel";
@@ -76,6 +77,8 @@ const INITIAL_CAPABILITIES: NfcBrowserCapabilities = {
 };
 
 export default function NfcStudioWorkspace() {
+  const { authenticated, role } = useAuthSession();
+  const isDeveloper = authenticated && role === "developer";
   const [activeTab, setActiveTab] = useState<StudioTab>("dashboard");
   const [capabilities, setCapabilities] =
     useState<NfcBrowserCapabilities>(INITIAL_CAPABILITIES);
@@ -579,16 +582,24 @@ export default function NfcStudioWorkspace() {
 
       {migrationRequired && (
         <Alert tone="warning" title="Migrasi Database PGA NFC Studio Diperlukan">
-          <p className="text-sm">
-            Tabel <code>nfc_cards</code>, <code>nfc_reader_devices</code>, dan{" "}
-            <code>nfc_card_events</code> belum dipasang pada PostgreSQL. Jalankan
-            perintah berikut sebagai admin database (<code>postgres</code>) untuk
-            mengaktifkan Card Registry &amp; Activity History (Mode Simulasi &amp;
-            Reader Manager tetap dapat diuji sekarang):
-          </p>
-          <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">
-            psql -U postgres -d pga_development -v ON_ERROR_STOP=1 -f .\supabase\migrations\20261216_nfc_studio.sql
-          </pre>
+          {isDeveloper ? (
+            <>
+              <p className="text-sm">
+                Tabel <code>nfc_cards</code>, <code>nfc_reader_devices</code>, dan{" "}
+                <code>nfc_card_events</code> belum dipasang pada PostgreSQL. Jalankan
+                perintah berikut sebagai admin database (<code>postgres</code>) untuk
+                mengaktifkan Card Registry &amp; Activity History (Mode Simulasi &amp;
+                Reader Manager tetap dapat diuji sekarang):
+              </p>
+              <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">
+                psql -U postgres -d &lt;nama_database&gt; -v ON_ERROR_STOP=1 -f .\supabase\migrations\20261216_nfc_studio.sql
+              </pre>
+            </>
+          ) : (
+            <p className="text-sm">
+              Modul PGA NFC Studio belum diinisialisasi di database server. Hubungi Developer atau tim IT.
+            </p>
+          )}
         </Alert>
       )}
 

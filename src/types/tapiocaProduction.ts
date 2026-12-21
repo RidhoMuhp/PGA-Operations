@@ -19,6 +19,8 @@ export const tapiocaRawMaterialTypes = ["Tapioka", "Tereos"] as const;
 export const tapiocaStaffTaskOptions = [
   { value: "packing", label: "Packing" },
   { value: "tumpah", label: "Tumpah" },
+  { value: "pallet_output", label: "Pallet hasil" },
+  { value: "pallet_material", label: "Pallet bahan baku" },
   { value: "sack_folding", label: "Lipat karung" },
   { value: "forklift", label: "Fork lift" },
   { value: "cleaning", label: "Cleaning" },

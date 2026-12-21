@@ -62,6 +62,7 @@ export interface CalculatedDailyEntry {
   grossAmount: number;
   validationStatus: PayrollValidationStatus;
   validationNote: string | null;
+  isOngoingEstimate?: boolean;
 }
 
 export interface CalculatedPieceworkParticipant {
@@ -119,6 +120,11 @@ export interface PayrollCalculationInput {
   activityRules: readonly PayrollActivityRule[];
   approvedAdjustmentsByEmployee?: ReadonlyMap<string, number>;
   calculatedBy: string;
+  /**
+   * Used ONLY for live estimation preview (never for official period persistence).
+   * Counts ongoing barcode shifts (checked in, not yet checked out) as 1 estimated working day.
+   */
+  includeOngoingAttendanceEstimate?: boolean;
 }
 
 export interface PayrollCalculationOutput {
@@ -131,6 +137,10 @@ export interface PayrollCalculationOutput {
 const ATTENDANCE_ROLE_LABELS: Record<AttendanceRole, string> = {
   machine_operator: "Operator Mesin",
   technician: "Teknisi",
+  packing: "Packing",
+  tumpah: "Tumpah",
+  pallet_output: "Pallet Hasil",
+  pallet_material: "Pallet Bahan Baku",
   production_staff: "Staf Produksi",
 };
 
@@ -484,6 +494,32 @@ export function calculatePayrollPeriod(
       }
 
       if (anyIncomplete) {
+        if (input.includeOngoingAttendanceEstimate) {
+          const estimatedGross = multiplyQuantityByRate(1, effectiveRate.rateAmount);
+          dailyEntries.push({
+            employeeId,
+            workDate,
+            attendanceRecordId: item.record.id,
+            divisionId: item.record.divisionId,
+            terminalId: item.record.terminalId ?? null,
+            productionTypeId: item.record.productionTypeId ?? null,
+            attendanceRole: item.record.attendanceRole ?? null,
+            activityLabel: item.activityLabel,
+            payrollScheme: singleScheme,
+            checkInAt: item.record.checkInAt ?? item.record.scannedAt,
+            checkOutAt: item.record.checkOutAt ?? null,
+            workDurationMinutes: item.record.workDurationMinutes ?? null,
+            rateConfigId: effectiveRate.id,
+            rateSnapshot: effectiveRate.rateAmount,
+            quantityDays: 1,
+            grossAmount: estimatedGross,
+            validationStatus: "valid",
+            validationNote: "Estimasi shift berjalan (belum absen pulang).",
+            isOngoingEstimate: true,
+          });
+          return;
+        }
+
         dailyEntries.push({
           employeeId,
           workDate,

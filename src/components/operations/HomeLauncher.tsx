@@ -388,9 +388,7 @@ export default function HomeLauncher({
   const isAdminStaff = activeRole === "admin_staff";
   const canAccessPayroll = canRoleAccessPath(activeRole, "/payroll");
   const canAccessNfcStudio = canRoleAccessPath(activeRole, "/nfc-studio");
-  const showNfcStudioFooterLink = authenticated
-    ? canAccessNfcStudio
-    : authEnforced || canAccessNfcStudio;
+  const showNfcStudioFooterLink = authenticated && canAccessNfcStudio;
   const canAccessAbsensiAwal = canRoleAccessPath(
     activeRole,
     "/terminals/TERM-GENERAL-01",
@@ -431,10 +429,16 @@ export default function HomeLauncher({
 
     // 1. Pages, Forms & Terminals
     const shouldHideRoute = (href: string) => {
+      if (
+        href.startsWith("/payroll/manual-test") &&
+        (!authenticated || !canRoleAccessPath(activeRole, href))
+      ) {
+        return true;
+      }
       if ((!authenticated || !canAccessPayroll) && href.startsWith("/payroll")) {
         return true;
       }
-      if (authenticated && !canAccessNfcStudio && href.startsWith("/nfc-studio")) {
+      if ((!authenticated || !canAccessNfcStudio) && href.startsWith("/nfc-studio")) {
         return true;
       }
       if (

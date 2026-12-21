@@ -269,6 +269,74 @@ export interface PayrollCalculationWarning {
   reportNumber?: string;
 }
 
+export interface PayrollEmployeeAttendanceRouteDay {
+  workDate: string;
+  routeShort: string;
+  routeDetailed: string;
+  transferCount: number;
+  jobs: string[];
+}
+
+export interface PayrollEmployeeWorkSummary {
+  employeeId: string;
+  actualJobs: string[];
+  totalTransferCount: number;
+  dailyRoutes: PayrollEmployeeAttendanceRouteDay[];
+}
+
+export type PayrollLiveEmployeeStatus =
+  | "ready"
+  | "ongoing_estimate"
+  | "pending_validation"
+  | "morning_only"
+  | "no_activity";
+
+export interface PayrollLiveEmployeeEstimate {
+  employeeId: string;
+  employeeName: string;
+  employeeBarcode: string;
+  employeeRole: string;
+  actualJobs: string[];
+  dailyRoutes: PayrollEmployeeAttendanceRouteDay[];
+  totalTransferCount: number;
+  dailyStandardDays: number;
+  dailyStandardAmount: number;
+  dailyMachineDays: number;
+  dailyMachineAmount: number;
+  pieceworkBatchCount: number;
+  pieceworkAllocatedAmount: number;
+  estimatedTotalPay: number;
+  ongoingShiftCount: number;
+  pendingValidationCount: number;
+  validationReasons: string[];
+  hasActivity: boolean;
+  status: PayrollLiveEmployeeStatus;
+}
+
+export interface PayrollLiveEstimateTotals {
+  activeEmployeeCount: number;
+  dailyStandardAmount: number;
+  dailyMachineAmount: number;
+  totalDailyAmount: number;
+  pieceworkGrossValue: number;
+  pieceworkAllocatedAmount: number;
+  estimatedTotalPay: number;
+  ongoingShiftCount: number;
+  pendingValidationCount: number;
+}
+
+export interface PayrollLiveEstimateResponse {
+  startDate: string;
+  endDate: string;
+  todayDate: string;
+  generatedAt: string;
+  isTodayOnly: boolean;
+  dayCount: number;
+  employees: PayrollLiveEmployeeEstimate[];
+  totals: PayrollLiveEstimateTotals;
+  warnings: PayrollCalculationWarning[];
+}
+
 export interface PayrollPeriodDetailResponse {
   period: PayrollPeriod;
   summaries: PayrollEmployeeSummary[];
@@ -277,6 +345,7 @@ export interface PayrollPeriodDetailResponse {
   divisionRecap: PayrollDivisionRecap[];
   adjustments: PayrollAdjustment[];
   warnings: PayrollCalculationWarning[];
+  attendanceRoutesByEmployee: Record<string, PayrollEmployeeWorkSummary>;
 }
 
 export interface PayrollEmployeeDetailResponse {
@@ -291,6 +360,7 @@ export interface PayrollEmployeeDetailResponse {
   dailyEntries: PayrollDailyEntry[];
   pieceworkBatches: PayrollPieceworkBatch[];
   adjustments: PayrollAdjustment[];
+  workSummary: PayrollEmployeeWorkSummary | null;
 }
 
 export const payrollRateCategoryMeta: Record<

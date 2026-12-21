@@ -151,6 +151,7 @@ export default function ReportCategoryPage() {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<OperationsReport | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [returnToProduction, setReturnToProduction] = useState(false);
   const [editing, setEditing] = useState<OperationsReport | null>(null);
   const [notice, setNotice] = useState("");
   const [noticeIsError, setNoticeIsError] = useState(false);
@@ -173,6 +174,7 @@ export default function ReportCategoryPage() {
     if (openNew && editableReportSlugs.includes(slug)) {
       queueMicrotask(() => {
         setEditing(null);
+        setReturnToProduction(true);
         setFormOpen(true);
       });
       router.replace(window.location.pathname);
@@ -485,16 +487,23 @@ export default function ReportCategoryPage() {
     );
   }
 
+  const handleCloseForm = () => {
+    if (returnToProduction) {
+      router.push("/divisions/production");
+      return;
+    }
+    setFormOpen(false);
+    setEditing(null);
+  };
+
   const renderBackToListButton = () => (
     <button
       type="button"
-      onClick={() => {
-        setFormOpen(false);
-        setEditing(null);
-      }}
+      onClick={handleCloseForm}
       className="mb-4 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition-colors hover:text-brand-700"
     >
-      <ArrowLeft size={14} /> Kembali ke daftar laporan
+      <ArrowLeft size={14} />{" "}
+      {returnToProduction ? "Kembali ke Produksi" : "Kembali ke daftar laporan"}
     </button>
   );
 
@@ -553,10 +562,7 @@ export default function ReportCategoryPage() {
         <WasteMaterialForm
           initialReport={editing ?? undefined}
           onSuccess={saveWasteReport}
-          onCancel={() => {
-            setFormOpen(false);
-            setEditing(null);
-          }}
+          onCancel={handleCloseForm}
         />
       </div>
     );
@@ -566,10 +572,7 @@ export default function ReportCategoryPage() {
       <ProductionMaterialUsageForm
         initialReport={editing ?? undefined}
         onSave={saveProductionMaterialUsage}
-        onCancel={() => {
-          setFormOpen(false);
-          setEditing(null);
-        }}
+        onCancel={handleCloseForm}
       />
     );
   }
@@ -578,10 +581,7 @@ export default function ReportCategoryPage() {
       <ProductionWeighingForm
         initialReport={editing ?? undefined}
         onSave={saveProductionWeighing}
-        onCancel={() => {
-          setFormOpen(false);
-          setEditing(null);
-        }}
+        onCancel={handleCloseForm}
       />
     );
   }
@@ -592,10 +592,7 @@ export default function ReportCategoryPage() {
         <SiftingReportForm
           initialReport={editing ?? undefined}
           onSave={saveSiftingReport}
-          onCancel={() => {
-            setFormOpen(false);
-            setEditing(null);
-          }}
+          onCancel={handleCloseForm}
         />
       </div>
     );
@@ -656,6 +653,7 @@ export default function ReportCategoryPage() {
                 size="md"
                 onClick={() => {
                   setEditing(null);
+                  setReturnToProduction(false);
                   setFormOpen(true);
                 }}
               >
@@ -869,6 +867,7 @@ export default function ReportCategoryPage() {
             ? () => {
                 setEditing(selected);
                 setSelected(null);
+                setReturnToProduction(false);
                 setFormOpen(true);
               }
             : undefined

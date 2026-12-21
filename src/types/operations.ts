@@ -46,17 +46,33 @@ export type AttendanceStatus =
   (typeof attendanceStatusOptions)[number]["value"];
 
 export const attendanceRoleOptions = [
+  { value: "packing", label: "Packing" },
+  { value: "tumpah", label: "Tumpah" },
+  { value: "pallet_output", label: "Pallet hasil" },
+  { value: "pallet_material", label: "Pallet bahan baku" },
   { value: "machine_operator", label: "Operator mesin" },
   { value: "technician", label: "Teknisi" },
   { value: "production_staff", label: "Staf produksi" },
 ] as const;
 
+export const activeAttendanceRoleOptions = [
+  { value: "packing", label: "Packing" },
+  { value: "tumpah", label: "Tumpah" },
+  { value: "pallet_output", label: "Pallet hasil" },
+  { value: "pallet_material", label: "Pallet bahan baku" },
+  { value: "machine_operator", label: "Operator mesin" },
+  { value: "technician", label: "Teknisi" },
+] as const;
+
 export type AttendanceRole = (typeof attendanceRoleOptions)[number]["value"];
 
 export const employeePositionOptions = [
-  "Staff Produksi",
+  "Packing",
+  "Tumpah",
+  "Pallet Hasil",
   "Teknisi",
   "Operator Mesin",
+  "Staff Produksi",
   "Petugas Gudang",
   "Helper Gudang",
   "Petugas Kebersihan",
@@ -121,6 +137,39 @@ export interface ManualAttendanceSubmission {
   attendanceStatus: AttendanceStatus;
   notes?: string;
 }
+
+export interface DevManualAttendanceSubmission {
+  employeeId: string;
+  terminalId: string;
+  workDate: string;
+  checkInAt: string;
+  checkOutAt?: string | null;
+  attendanceRole?: AttendanceRole;
+  workMachine?: string;
+  notes?: string;
+}
+
+export interface AttendanceTransferPayload {
+  terminalId: string;
+  attendanceRole?: AttendanceRole;
+  workMachine?: string;
+  transferAt: string;
+  checkOutAt?: string | null;
+}
+
+export type AttendanceRecordUpdatePayload = Pick<
+  AttendanceRecord,
+  | "employeeId"
+  | "workDate"
+  | "scannedAt"
+  | "attendanceRole"
+  | "attendanceStatus"
+  | "notes"
+> & {
+  terminalId?: string;
+  checkOutAt?: string | null;
+  transferTo?: AttendanceTransferPayload;
+};
 
 export interface OperationsReport extends Report {
   divisionId: DivisionId;

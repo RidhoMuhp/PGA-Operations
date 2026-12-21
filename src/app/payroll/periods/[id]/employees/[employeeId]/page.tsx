@@ -115,8 +115,15 @@ export default function PayrollEmployeeDetailPage() {
     );
   }
 
-  const { period, employee, summary, dailyEntries, pieceworkBatches, adjustments } =
-    detail;
+  const {
+    period,
+    employee,
+    summary,
+    dailyEntries,
+    pieceworkBatches,
+    adjustments,
+    workSummary,
+  } = detail;
   const periodStatus = payrollPeriodStatusMeta[period.status];
 
   return (
@@ -191,6 +198,69 @@ export default function PayrollEmployeeDetailPage() {
           tone={(summary?.pendingValidationCount ?? 0) > 0 ? "warning" : "success"}
         />
       </div>
+
+      {/* Alur Perpindahan & Pekerjaan Aktual dari Absensi Produksi */}
+      {workSummary && workSummary.dailyRoutes.length > 0 && (
+        <Card>
+          <CardHeader
+            title="Alur Perpindahan & Pekerjaan Aktual (Absensi Produksi)"
+            description="Diambil langsung dari riwayat Absensi Produksi pada periode ini, termasuk perpindahan antar posisi dalam hari yang sama."
+          />
+          <CardContent className="space-y-3">
+            {workSummary.actualJobs.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold text-slate-600">
+                  Pekerjaan yang dijalankan:
+                </span>
+                {workSummary.actualJobs.map((job) => (
+                  <Badge key={job} tone="brand">
+                    {job}
+                  </Badge>
+                ))}
+                {workSummary.totalTransferCount > 0 && (
+                  <Badge tone="info">
+                    Total {workSummary.totalTransferCount}× perpindahan posisi
+                  </Badge>
+                )}
+              </div>
+            )}
+            <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <table className="w-full min-w-[640px] border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    <th className="px-4 py-2.5">Tanggal</th>
+                    <th className="px-4 py-2.5">Pekerjaan</th>
+                    <th className="px-4 py-2.5">Alur Pindah &amp; Jam</th>
+                    <th className="px-4 py-2.5 text-center">Perpindahan</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {workSummary.dailyRoutes.map((route) => (
+                    <tr key={route.workDate}>
+                      <td className="tabular px-4 py-2.5 font-medium text-slate-800">
+                        {route.workDate}
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-700">
+                        {route.jobs.length > 0 ? route.jobs.join(", ") : "Absensi Awal"}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-xs text-slate-800">
+                        {route.routeDetailed}
+                      </td>
+                      <td className="px-4 py-2.5 text-center">
+                        {route.transferCount > 0 ? (
+                          <Badge tone="info">{route.transferCount}× pindah</Badge>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Section 1: Daily Work Activities */}
       <Card>

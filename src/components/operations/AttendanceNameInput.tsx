@@ -6,6 +6,7 @@ import { controlBaseClass, controlCompactClass } from "@/components/ui";
 export interface AttendedEmployeeOption {
   id: string;
   name: string;
+  workMachine?: string | null;
 }
 
 const MANUAL_OPTION_VALUE = "__pga_manual_input__";
