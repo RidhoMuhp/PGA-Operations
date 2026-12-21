@@ -13,14 +13,20 @@ vi.mock("@/lib/operationsAuth", () => ({
   getOperationsEffectiveRoleFromRequest: () => mockCurrentRole,
   getOperationsReporterNameFromRequest: () =>
     getReporterNameForRole(mockCurrentRole),
+  isOperationsAuthEnforced: () => false,
+  isTrustedOperationsRequestOrigin: () => true,
 }));
 
 vi.mock("@/lib/operationsApiAccess", () => ({
   getOperationsApiUnavailableResponse: (
     _request: Request,
-    options?: { allowedRoles?: readonly AuthRole[]; allowPublicRead?: boolean },
+    options?: {
+      allowedRoles?: readonly AuthRole[];
+      allowPublicRead?: boolean;
+      allowPublicWrite?: boolean;
+    },
   ) => {
-    if (options?.allowPublicRead) return null;
+    if (options?.allowPublicRead || options?.allowPublicWrite) return null;
     if (!mockCurrentRole) {
       return Response.json({ error: "Autentikasi diperlukan." }, { status: 401 });
     }
@@ -762,5 +768,192 @@ describe("Developer-only manual terminal attendance (POST /api/operations/attend
     const json = await res.json();
     expect(json.success).toBe(false);
     expect(json.error).toContain("Absensi Awal");
+  });
+
+  it("accepts a BioFinger 10-digit NFC card UID on public Absensi Awal (TERM-GENERAL-01)", async () => {
+    mockCurrentRole = null; // Public unauthenticated Absensi Awal
+    const { POST } = await import("@/app/api/operations/attendance/route");
+
+    mockQuery
+      // 1. operations_employees by barcode -> not found
+      .mockResolvedValueOnce({ rows: [] })
+      // 2. operations_attendance_terminals -> TERM-GENERAL-01
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "TERM-GENERAL-01",
+            division_id: "operations",
+            production_type_id: null,
+            location: "Absensi Awal",
+            is_active: true,
+          },
+        ],
+      })
+      // 3. nfc_cards join operations_employees -> active card linked to EMP-001
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            card_id: "33333333-3333-4333-8333-333333333333",
+            card_uid: "E7FCCD40",
+            display_name: "Kartu NFC Asrianti",
+            card_status: "active",
+            card_employee_id: "EMP-001",
+            employee_id: "EMP-001",
+            full_name: "Asrianti",
+            barcode: "PGA-EMP-001",
+            role: "Staff Produksi",
+            is_test_record: false,
+            created_at: "2026-12-01T00:00:00.000Z",
+          },
+        ],
+      })
+      // 4. existing general attendance check -> none
+      .mockResolvedValueOnce({ rows: [] })
+      // 5. insert general attendance record
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "44444444-4444-4444-8444-444444444444",
+            employee_id: "EMP-001",
+            division_id: "operations",
+            production_type_id: null,
+            terminal_id: "TERM-GENERAL-01",
+            attendance_role: null,
+            attendance_status: "present",
+            notes: null,
+            session_id: "TERM-GENERAL-01:2026-12-21",
+            work_date: "2026-12-21",
+            scanned_at: "2026-12-21T00:00:00.000Z",
+            check_in_at: "2026-12-21T00:00:00.000Z",
+            check_out_at: null,
+            work_duration_minutes: null,
+            method: "barcode",
+          },
+        ],
+      })
+      // 6. insert nfc_card_events audit log
+      .mockResolvedValueOnce({ rows: [] });
+
+    const res = await POST(
+      new Request("http://localhost/api/operations/attendance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          barcode: "3892104512", // 10-digit BioFinger decimal -> E7FCCD40
+          terminalId: "TERM-GENERAL-01",
+          workDate: "2026-12-21",
+          attendanceType: "check_in",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.success).toBe(true);
+    expect(json.scanSource).toBe("nfc");
+    expect(json.message).toContain("Asrianti");
+    expect(json.message).toContain("[Kartu NFC]");
+    expect(json.record.employeeId).toBe("EMP-001");
+  });
+
+  it("rejects inactive/lost NFC cards with 403 and unassigned NFC cards with 400", async () => {
+    mockCurrentRole = "production_spv";
+    const { POST } = await import("@/app/api/operations/attendance/route");
+
+    // Case 1: Lost card -> 403
+    mockQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "TERM-TAPIOKA-1KG-01",
+            division_id: "production",
+            production_type_id: "tapioka-1kg",
+            location: "Area Produksi Tapioka 1 kg",
+            is_active: true,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            card_id: "55555555-5555-4555-8555-555555555555",
+            card_uid: "00BC614E",
+            display_name: "Kartu Hilang",
+            card_status: "lost",
+            card_employee_id: "EMP-001",
+            employee_id: "EMP-001",
+            full_name: "Asrianti",
+            barcode: "PGA-EMP-001",
+            role: "Staff Produksi",
+            is_test_record: false,
+            created_at: "2026-12-01T00:00:00.000Z",
+          },
+        ],
+      });
+
+    const lostRes = await POST(
+      new Request("http://localhost/api/operations/attendance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          barcode: "0012345678",
+          terminalId: "TERM-TAPIOKA-1KG-01",
+          workDate: "2026-12-21",
+          attendanceRole: "packing",
+          attendanceType: "check_in",
+        }),
+      }),
+    );
+    expect(lostRes.status).toBe(403);
+    expect((await lostRes.json()).error).toContain("Hilang");
+
+    // Case 2: Active card without employee association -> 400
+    mockQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "TERM-TAPIOKA-1KG-01",
+            division_id: "production",
+            production_type_id: "tapioka-1kg",
+            location: "Area Produksi Tapioka 1 kg",
+            is_active: true,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            card_id: "66666666-6666-4666-8666-666666666666",
+            card_uid: "00BC614E",
+            display_name: "Kartu Kosong",
+            card_status: "active",
+            card_employee_id: null,
+            employee_id: null,
+            full_name: null,
+            barcode: null,
+            role: null,
+            is_test_record: null,
+            created_at: null,
+          },
+        ],
+      });
+
+    const unassignedRes = await POST(
+      new Request("http://localhost/api/operations/attendance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          barcode: "0012345678",
+          terminalId: "TERM-TAPIOKA-1KG-01",
+          workDate: "2026-12-21",
+          attendanceRole: "packing",
+          attendanceType: "check_in",
+        }),
+      }),
+    );
+    expect(unassignedRes.status).toBe(400);
+    expect((await unassignedRes.json()).error).toContain("belum dihubungkan");
   });
 });

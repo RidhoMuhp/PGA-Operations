@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { IScannerControls } from "@zxing/browser";
-import { Barcode, Camera, LogIn, LogOut } from "lucide-react";
+import { Barcode, Camera, LogIn, LogOut, Nfc } from "lucide-react";
 import BarcodeGraphic from "@/components/operations/BarcodeGraphic";
 import DownloadBarcodeButton from "@/components/operations/DownloadBarcodeButton";
 import { useOperations } from "@/components/operations/OperationsProvider";
@@ -97,6 +97,8 @@ export default function AttendanceBarcodeScanner({
   const scannerControlsRef = useRef<IScannerControls | null>(null);
   const scanInProgressRef = useRef(false);
   const cameraResultHandledRef = useRef(false);
+  const wedgeBufferRef = useRef("");
+  const wedgeLastKeyAtRef = useRef(0);
   const [barcode, setBarcode] = useState("");
   const [scanning, setScanning] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
@@ -250,8 +252,52 @@ export default function AttendanceBarcodeScanner({
 
   const submitScan = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    await submitBarcode(barcode);
+    const rawValue = (inputRef.current?.value ?? barcode).trim();
+    await submitBarcode(rawValue);
   };
+
+  // Global passive USB HID Keyboard Wedge capture (BioFinger NFC reader & USB barcode scanner)
+  // Allows instant card tap on Samsung Galaxy Tab A9 or Desktop even when input box is not focused
+  useEffect(() => {
+    if (controlsDisabled) return;
+
+    const handleGlobalWedgeKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase() ?? "";
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+      const now = Date.now();
+      if (wedgeBufferRef.current && now - wedgeLastKeyAtRef.current > 600) {
+        wedgeBufferRef.current = "";
+      }
+
+      if (event.key === "Enter" || event.key === "Tab") {
+        const buffered = wedgeBufferRef.current.trim();
+        wedgeBufferRef.current = "";
+        if (buffered.length >= 6) {
+          event.preventDefault();
+          void submitBarcode(buffered, false);
+        }
+        return;
+      }
+
+      if (event.key.length === 1 && /^[0-9a-zA-Z:;\-_]$/.test(event.key)) {
+        wedgeBufferRef.current += event.key;
+        wedgeLastKeyAtRef.current = now;
+      }
+    };
+
+    window.addEventListener("keydown", handleGlobalWedgeKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalWedgeKeyDown);
+  }, [controlsDisabled, submitBarcode]);
 
   useEffect(() => {
     if (!cameraActive) return;
@@ -343,23 +389,29 @@ export default function AttendanceBarcodeScanner({
   return (
     <Card>
       <CardHeader
-        title="Scan Barcode Pegawai"
-        description={`Pindai barcode Code 128 menggunakan scanner USB atau kamera perangkat di ${terminal.location}.`}
+        title="Scan Barcode / Tap Kartu NFC"
+        description={`Pindai barcode Code 128 atau tap kartu NFC BioFinger di ${terminal.location}.`}
         icon={
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-brand-100 bg-brand-50 text-brand-700">
             <Barcode size={20} />
           </span>
         }
         action={
-          supportsCheckInOut ? (
-            <Badge tone={isCheckOutMode ? "info" : "success"} dot>
-              {isCheckOutMode
-                ? "Mode Pulang"
-                : isGeneralTerminal
-                  ? "Absensi Awal"
-                  : "Mode Masuk"}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge tone="brand">
+              <Nfc size={12} aria-hidden="true" />
+              NFC Siap
             </Badge>
-          ) : undefined
+            {supportsCheckInOut && (
+              <Badge tone={isCheckOutMode ? "info" : "success"} dot>
+                {isCheckOutMode
+                  ? "Mode Pulang"
+                  : isGeneralTerminal
+                    ? "Absensi Awal"
+                    : "Mode Masuk"}
+              </Badge>
+            )}
+          </div>
         }
       />
 
@@ -663,7 +715,7 @@ export default function AttendanceBarcodeScanner({
             </div>
           )}
 
-          {/* 3. Input / Scanner Barcode Pekerja (komponen lama dipertahankan) */}
+          {/* 3. Input / Scanner Barcode & Kartu NFC Pekerja */}
           <input
             ref={inputRef}
             autoComplete="off"
@@ -673,13 +725,13 @@ export default function AttendanceBarcodeScanner({
             placeholder={
               supportsCheckInOut
                 ? isCheckOutMode
-                  ? "Siap memindai barcode untuk PULANG (Check Out)..."
+                  ? "Scan barcode atau tap kartu NFC untuk PULANG (Check Out)..."
                   : isGeneralTerminal
-                    ? "Siap memindai barcode untuk ABSENSI AWAL seluruh pegawai..."
-                    : "Siap memindai barcode untuk MASUK (Check In)..."
-                : "Siap menerima barcode USB..."
+                    ? "Scan barcode atau tap kartu NFC untuk ABSENSI AWAL..."
+                    : "Scan barcode atau tap kartu NFC untuk MASUK (Check In)..."
+                : "Siap menerima scan barcode USB atau tap kartu NFC..."
             }
-            aria-label="Input barcode pegawai"
+            aria-label="Input barcode atau kartu NFC pegawai"
             className={`w-full rounded-xl border-2 bg-white px-4 py-4 font-mono text-lg font-semibold tracking-wide text-slate-900 transition-colors placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-4 disabled:bg-slate-50 sm:text-xl ${
               supportsCheckInOut
                 ? isCheckOutMode
@@ -792,7 +844,7 @@ export default function AttendanceBarcodeScanner({
         )}
 
         <p className="rounded-lg border border-slate-100 bg-slate-50 px-3.5 py-2.5 text-xs leading-5 text-slate-500">
-          Scan barcode hanya mencatat kehadiran operasional dan bukan verifikasi identitas fisik. Kamera memerlukan izin browser dan koneksi HTTPS.
+          Mendukung scan barcode Code 128 maupun tap kartu NFC BioFinger (10 digit UID) yang sudah terdaftar di PGA NFC Studio. Scan hanya mencatat kehadiran operasional.
         </p>
 
         {testEmployee && (

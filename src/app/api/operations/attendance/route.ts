@@ -1,9 +1,13 @@
 import { OPERATIONAL_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import {
+  getOperationsEffectiveRoleFromRequest,
+  getOperationsReporterNameFromRequest,
   isOperationsAuthEnforced,
   isTrustedOperationsRequestOrigin,
 } from "@/lib/operationsAuth";
+import { normalizeCardUid, parsePhysicalReaderInput } from "@/lib/nfc/adapter";
+import { nfcCardStatusMeta, type NfcCardStatus } from "@/lib/nfc/types";
 import {
   evaluateCheckInPunctuality,
   evaluateCheckOutTiming,
@@ -46,6 +50,82 @@ function formatClock(value: string): string {
     hour: "2-digit",
     minute: "2-digit",
   }).format(new Date(value));
+}
+
+interface MatchedNfcCardRow {
+  card_id: string;
+  card_uid: string;
+  display_name: string;
+  card_status: NfcCardStatus;
+  card_employee_id: string | null;
+  employee_id: string | null;
+  full_name: string | null;
+  barcode: string | null;
+  role: string | null;
+  is_test_record: boolean | null;
+  created_at: string | null;
+}
+
+interface ResolvedNfcCard {
+  id: string;
+  cardUid: string;
+  displayName: string;
+  rawInput: string;
+}
+
+function getCandidateNfcUids(rawInput: string): string[] {
+  const candidates: string[] = [];
+  const parsed = parsePhysicalReaderInput(rawInput, "auto");
+  if (parsed.ok && parsed.normalizedUid) {
+    candidates.push(parsed.normalizedUid);
+  }
+  const directHex = normalizeCardUid(rawInput);
+  if (directHex && !candidates.includes(directHex)) {
+    candidates.push(directHex);
+  }
+  return candidates;
+}
+
+async function logNfcAttendanceEvent(params: {
+  request: Request;
+  card: ResolvedNfcCard;
+  employeeId: string;
+  terminalId: string;
+  workDate: string;
+  attendanceType: AttendanceEventType;
+  summary: string;
+}) {
+  try {
+    const actorRole =
+      getOperationsEffectiveRoleFromRequest(params.request) ?? "public_terminal";
+    const actorLabel =
+      actorRole === "public_terminal"
+        ? "Terminal Absensi Awal (Publik)"
+        : getOperationsReporterNameFromRequest(params.request);
+    await query(
+      `insert into public.nfc_card_events (
+        card_id, card_uid, employee_id, event_type, source_mode, summary, metadata,
+        actor_role, actor_label
+      ) values ($1, $2, $3, 'scan', 'hardware', $4, $5::jsonb, $6, $7)`,
+      [
+        params.card.id,
+        params.card.cardUid,
+        params.employeeId,
+        params.summary,
+        JSON.stringify({
+          protocol: "keyboard_wedge",
+          terminalId: params.terminalId,
+          workDate: params.workDate,
+          attendanceType: params.attendanceType,
+          rawInput: params.card.rawInput,
+        }),
+        actorRole,
+        actorLabel,
+      ],
+    );
+  } catch {
+    // Non-blocking audit log: never fail attendance recording if nfc_card_events logging fails
+  }
 }
 
 export async function POST(request: Request) {
@@ -95,16 +175,15 @@ export async function POST(request: Request) {
     return Response.json({ error: "Data scan tidak valid." }, { status: 400 });
   }
 
-  const barcode =
-    typeof body.barcode === "string"
-      ? body.barcode.trim().toLocaleUpperCase()
-      : "";
+  const rawScanInput =
+    typeof body.barcode === "string" ? body.barcode.trim() : "";
+  const barcode = rawScanInput.toLocaleUpperCase();
   const terminalId =
     typeof body.terminalId === "string" ? body.terminalId.trim() : "";
   const workDate = body.workDate;
   if (!barcode || !terminalId || !isValidDate(workDate)) {
     return Response.json(
-      { error: "Barcode, terminal, atau tanggal scan tidak valid." },
+      { error: "Barcode / kartu NFC, terminal, atau tanggal scan tidak valid." },
       { status: 400 },
     );
   }
@@ -135,15 +214,96 @@ export async function POST(request: Request) {
         [terminalId],
       ),
     ]);
-    const employee = employeeResult.rows[0];
+    let employee: EmployeeRow | undefined = employeeResult.rows[0];
     const terminal = terminalResult.rows[0];
+    let matchedNfcCard: ResolvedNfcCard | null = null;
+
+    // Fallback: resolve registered NFC card UID (supports BioFinger 10-digit decimal & Hex UIDs)
+    if (!employee) {
+      const candidateUids = getCandidateNfcUids(rawScanInput);
+      if (candidateUids.length > 0) {
+        try {
+          const nfcResult = await query<MatchedNfcCardRow>(
+            `select
+               c.id as card_id,
+               c.card_uid,
+               c.display_name,
+               c.status as card_status,
+               c.employee_id as card_employee_id,
+               e.employee_id,
+               e.full_name,
+               e.barcode,
+               e.role,
+               e.is_test_record,
+               e.created_at
+             from public.nfc_cards c
+             left join public.operations_employees e
+               on e.employee_id = c.employee_id
+             where c.card_uid = any($1::text[])
+             limit 1`,
+            [candidateUids],
+          );
+          const cardRow = nfcResult.rows[0];
+          if (cardRow) {
+            if (cardRow.card_status !== "active") {
+              const statusLabel =
+                nfcCardStatusMeta[cardRow.card_status]?.label ??
+                cardRow.card_status;
+              return Response.json(
+                {
+                  error: `Kartu NFC "${cardRow.display_name}" berstatus ${statusLabel} dan tidak dapat digunakan untuk absensi.`,
+                },
+                { status: 403 },
+              );
+            }
+            if (
+              !cardRow.card_employee_id ||
+              !cardRow.employee_id ||
+              !cardRow.full_name ||
+              !cardRow.barcode ||
+              !cardRow.role
+            ) {
+              return Response.json(
+                {
+                  error: `Kartu NFC "${cardRow.display_name}" belum dihubungkan ke pegawai. Atur asosiasi pegawai di PGA NFC Studio terlebih dahulu.`,
+                },
+                { status: 400 },
+              );
+            }
+            employee = {
+              employee_id: cardRow.employee_id,
+              full_name: cardRow.full_name,
+              barcode: cardRow.barcode,
+              role: cardRow.role,
+              is_test_record: Boolean(cardRow.is_test_record),
+              created_at: cardRow.created_at ?? new Date().toISOString(),
+            };
+            matchedNfcCard = {
+              id: cardRow.card_id,
+              cardUid: cardRow.card_uid,
+              displayName: cardRow.display_name,
+              rawInput: rawScanInput,
+            };
+          }
+        } catch (nfcLookupError) {
+          // Ignore if nfc_cards table is not yet migrated in this database
+          if (!isPostgresErrorCode(nfcLookupError, "42P01")) {
+            throw nfcLookupError;
+          }
+        }
+      }
+    }
 
     if (!employee) {
       return Response.json(
-        { error: "Barcode pegawai tidak ditemukan." },
+        {
+          error:
+            "Barcode atau kartu NFC tidak ditemukan. Pastikan kartu sudah didaftarkan di PGA NFC Studio.",
+        },
         { status: 404 },
       );
     }
+    const scanSourceSuffix = matchedNfcCard ? " [Kartu NFC]" : "";
     if (!terminal) {
       return Response.json(
         { error: "Terminal absensi tidak aktif atau tidak terdaftar." },
@@ -341,13 +501,26 @@ export async function POST(request: Request) {
           ? ` · ${checkOutTiming.label}`
           : "";
 
-      const summaryMessage = isSameLineOnly
+      const summaryMessage = (isSameLineOnly
         ? `${employee.full_name} tercatat PULANG di ${targetCode} (${terminal.id}) · Durasi kerja: ${durationText}${timingSuffix}.`
-        : `${employee.full_name} tercatat PULANG via ${targetCode} — semua sesi aktif (${closedLineCodes.join(", ")}) otomatis dicatat keluar · Durasi: ${durationText}${timingSuffix}.`;
+        : `${employee.full_name} tercatat PULANG via ${targetCode} — semua sesi aktif (${closedLineCodes.join(", ")}) otomatis dicatat keluar · Durasi: ${durationText}${timingSuffix}.`) + scanSourceSuffix;
+
+      if (matchedNfcCard) {
+        await logNfcAttendanceEvent({
+          request,
+          card: matchedNfcCard,
+          employeeId: employee.employee_id,
+          terminalId: terminal.id,
+          workDate,
+          attendanceType: "check_out",
+          summary: `Absen Pulang via Kartu NFC (${terminal.id}): ${employee.full_name}`,
+        });
+      }
 
       const mappedClosedRecords = sortedUpdated.map(mapAttendanceRow);
       return Response.json({
         success: true,
+        scanSource: matchedNfcCard ? "nfc" : "barcode",
         message: summaryMessage,
         record: mapAttendanceRow(primary),
         closedRecords: mappedClosedRecords,
@@ -407,9 +580,22 @@ export async function POST(request: Request) {
             ? " · Tepat Waktu"
             : "";
 
+      if (matchedNfcCard) {
+        await logNfcAttendanceEvent({
+          request,
+          card: matchedNfcCard,
+          employeeId: employee.employee_id,
+          terminalId: terminal.id,
+          workDate,
+          attendanceType: "check_in",
+          summary: `Absensi Awal via Kartu NFC (${terminal.id}): ${employee.full_name}`,
+        });
+      }
+
       return Response.json({
         success: true,
-        message: `${employee.full_name} tercatat HADIR (Absensi Awal) pukul ${inClock}${punctualityText}. Siap dibagi ke unit kerja.`,
+        scanSource: matchedNfcCard ? "nfc" : "barcode",
+        message: `${employee.full_name} tercatat HADIR (Absensi Awal) pukul ${inClock}${punctualityText}. Siap dibagi ke unit kerja.${scanSourceSuffix}`,
         record: mapAttendanceRow(row),
       });
     }
@@ -608,9 +794,22 @@ export async function POST(request: Request) {
         successMessage = `${employee.full_name} tercatat HADIR (Masuk)${roleSuffix} di ${targetCode} (${terminal.id}).`;
       }
 
+      if (matchedNfcCard) {
+        await logNfcAttendanceEvent({
+          request,
+          card: matchedNfcCard,
+          employeeId: employee.employee_id,
+          terminalId: terminal.id,
+          workDate,
+          attendanceType: "check_in",
+          summary: `Absen Masuk ${targetCode}${roleSuffix} via Kartu NFC: ${employee.full_name}`,
+        });
+      }
+
       return Response.json({
         success: true,
-        message: successMessage,
+        scanSource: matchedNfcCard ? "nfc" : "barcode",
+        message: `${successMessage}${scanSourceSuffix}`,
         record: mappedRecord,
         ...(mappedClosedRecords.length > 0
           ? { closedRecords: mappedClosedRecords }
@@ -648,11 +847,24 @@ export async function POST(request: Request) {
       );
     }
 
+    if (matchedNfcCard) {
+      await logNfcAttendanceEvent({
+        request,
+        card: matchedNfcCard,
+        employeeId: employee.employee_id,
+        terminalId: terminal.id,
+        workDate,
+        attendanceType: "check_in",
+        summary: `Absen Divisi via Kartu NFC (${terminal.id}): ${employee.full_name}`,
+      });
+    }
+
     return Response.json({
       success: true,
-      message: roleLabel
+      scanSource: matchedNfcCard ? "nfc" : "barcode",
+      message: (roleLabel
         ? `${employee.full_name} tercatat sebagai ${roleLabel.toLocaleLowerCase()} di terminal ${terminal.id}.`
-        : `${employee.full_name} tercatat di terminal ${terminal.id}.`,
+        : `${employee.full_name} tercatat di terminal ${terminal.id}.`) + scanSourceSuffix,
       record: mapAttendanceRow(row),
     });
   } catch (error) {
