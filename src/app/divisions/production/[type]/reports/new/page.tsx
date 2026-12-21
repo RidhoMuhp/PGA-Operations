@@ -38,6 +38,7 @@ function NewProductionReportContent() {
 
   return (
     <ProductionReportForm
+      key={type.id}
       type={type}
       backHref={
         fromHistory

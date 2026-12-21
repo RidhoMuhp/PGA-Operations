@@ -5,6 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Eye, Plus, RotateCcw } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import ExportActionBar from "@/components/operations/ExportActionBar";
+import ProductionQuickSwitcherBar, {
+  normalizeSwitcherKeyFromSlug,
+} from "@/components/operations/ProductionQuickSwitcherBar";
 import ReportStatusBadge from "@/components/reports/ReportStatusBadge";
 import ReportDetail from "@/components/reports/ReportDetail";
 import { getReporterNameForRole } from "@/lib/authRoles";
@@ -155,25 +158,31 @@ export default function ReportCategoryPage() {
   const [editing, setEditing] = useState<OperationsReport | null>(null);
   const [notice, setNotice] = useState("");
   const [noticeIsError, setNoticeIsError] = useState(false);
-  const editQueryHandled = useRef(false);
+  const handledSlugRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!ready || editQueryHandled.current) return;
+    if (!ready || handledSlugRef.current === slug) return;
 
     const params = new URLSearchParams(window.location.search);
     const reportId = params.get("edit");
     const openNew = params.get("new") === "1";
 
+    handledSlugRef.current = slug;
+
     if (!reportId && !openNew) {
-      editQueryHandled.current = true;
+      queueMicrotask(() => {
+        setEditing(null);
+        setFormOpen(false);
+        setSelected(null);
+      });
       return;
     }
-
-    editQueryHandled.current = true;
 
     if (openNew && editableReportSlugs.includes(slug)) {
       queueMicrotask(() => {
         setEditing(null);
+        setSelected(null);
+        setNotice("");
         setReturnToProduction(true);
         setFormOpen(true);
       });
@@ -496,15 +505,22 @@ export default function ReportCategoryPage() {
     setEditing(null);
   };
 
+  const activeSwitcherKey = normalizeSwitcherKeyFromSlug(slug);
+
   const renderBackToListButton = () => (
-    <button
-      type="button"
-      onClick={handleCloseForm}
-      className="mb-4 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition-colors hover:text-brand-700"
-    >
-      <ArrowLeft size={14} />{" "}
-      {returnToProduction ? "Kembali ke Produksi" : "Kembali ke daftar laporan"}
-    </button>
+    <div className="mb-4 space-y-3">
+      <button
+        type="button"
+        onClick={handleCloseForm}
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition-colors hover:text-brand-700"
+      >
+        <ArrowLeft size={14} />{" "}
+        {returnToProduction ? "Kembali ke Produksi" : "Kembali ke daftar laporan"}
+      </button>
+      {!editing && activeSwitcherKey && (
+        <ProductionQuickSwitcherBar activeKey={activeSwitcherKey} />
+      )}
+    </div>
   );
 
   if (formOpen && slug === "pemakaian-benang") {
@@ -558,7 +574,10 @@ export default function ReportCategoryPage() {
   }
   if (formOpen && slug === "laporan-plastik-kardus-bekas") {
     return (
-      <div>
+      <div className="space-y-4">
+        {!editing && activeSwitcherKey && (
+          <ProductionQuickSwitcherBar activeKey={activeSwitcherKey} />
+        )}
         <WasteMaterialForm
           initialReport={editing ?? undefined}
           onSuccess={saveWasteReport}
@@ -569,20 +588,30 @@ export default function ReportCategoryPage() {
   }
   if (formOpen && slug === "pemakaian-bahan-baku-produksi") {
     return (
-      <ProductionMaterialUsageForm
-        initialReport={editing ?? undefined}
-        onSave={saveProductionMaterialUsage}
-        onCancel={handleCloseForm}
-      />
+      <div className="space-y-4">
+        {!editing && activeSwitcherKey && (
+          <ProductionQuickSwitcherBar activeKey={activeSwitcherKey} />
+        )}
+        <ProductionMaterialUsageForm
+          initialReport={editing ?? undefined}
+          onSave={saveProductionMaterialUsage}
+          onCancel={handleCloseForm}
+        />
+      </div>
     );
   }
   if (formOpen && slug === "timbangan-hasil-produksi") {
     return (
-      <ProductionWeighingForm
-        initialReport={editing ?? undefined}
-        onSave={saveProductionWeighing}
-        onCancel={handleCloseForm}
-      />
+      <div className="space-y-4">
+        {!editing && activeSwitcherKey && (
+          <ProductionQuickSwitcherBar activeKey={activeSwitcherKey} />
+        )}
+        <ProductionWeighingForm
+          initialReport={editing ?? undefined}
+          onSave={saveProductionWeighing}
+          onCancel={handleCloseForm}
+        />
+      </div>
     );
   }
   if (formOpen && slug === "laporan-ayakan") {
@@ -667,6 +696,10 @@ export default function ReportCategoryPage() {
           </div>
         }
       />
+
+      {activeSwitcherKey && (
+        <ProductionQuickSwitcherBar activeKey={activeSwitcherKey} />
+      )}
 
       {notice && (
         <Alert tone={noticeIsError ? "danger" : "success"}>{notice}</Alert>

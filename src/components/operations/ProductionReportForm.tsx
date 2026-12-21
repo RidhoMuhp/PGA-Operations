@@ -2,9 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, ShieldCheck, Trash2, Users } from "lucide-react";
+import { ArrowRight, Plus, ShieldCheck, Trash2, Users } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
+import ProductionQuickSwitcherBar, {
+  getNextUnfilledSwitcherTarget,
+  normalizeSwitcherKeyFromProductionType,
+} from "@/components/operations/ProductionQuickSwitcherBar";
 import {
   extractWorkMachineFromNotes,
   parseMachineNumberFromLabel,
@@ -989,7 +993,7 @@ export default function ProductionReportForm({
     }));
   };
 
-  const save = async (status: "draft" | "submitted") => {
+  const save = async (status: "draft" | "submitted", nextHref?: string) => {
     if (!reportDate) {
       setError("Tanggal laporan wajib diisi.");
       return;
@@ -1439,7 +1443,8 @@ export default function ProductionReportForm({
       if (initialReport) await updateReport(initialReport.id, reportData);
       else await saveReport(reportData);
       setDirty(false);
-      if (onSaved) onSaved();
+      if (nextHref) router.push(nextHref);
+      else if (onSaved) onSaved();
       else router.push(`/divisions/production/${type.id}/reports`);
     } catch (saveError) {
       setError(
@@ -1546,6 +1551,19 @@ export default function ProductionReportForm({
       ? "—"
       : parsedSaguRollTotal.toLocaleString("id-ID");
 
+  const activeSwitcherKey = normalizeSwitcherKeyFromProductionType(type.id);
+  const nextReportTarget = useMemo(
+    () =>
+      !initialReport && ready
+        ? getNextUnfilledSwitcherTarget(
+            data.reports,
+            reportDate,
+            activeSwitcherKey,
+          )
+        : null,
+    [activeSwitcherKey, data.reports, initialReport, ready, reportDate],
+  );
+
   return (
     <div className="mx-auto max-w-5xl space-y-5">
       <PageHeader
@@ -1574,6 +1592,13 @@ export default function ProductionReportForm({
       />
 
       {error && <Alert tone="danger">{error}</Alert>}
+
+      {!initialReport && (
+        <ProductionQuickSwitcherBar
+          activeKey={activeSwitcherKey}
+          reportDate={reportDate}
+        />
+      )}
 
       <form
         onChange={() => setDirty(true)}
@@ -2319,7 +2344,7 @@ export default function ProductionReportForm({
           </>
         )}
 
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-200 bg-slate-50/80 px-5 py-4 sm:flex-row sm:justify-end">
+        <div className="flex flex-col-reverse gap-2 border-t border-slate-200 bg-slate-50/80 px-5 py-4 sm:flex-row sm:flex-wrap sm:justify-end">
           <Button
             type="button"
             variant="secondary"
@@ -2341,6 +2366,22 @@ export default function ProductionReportForm({
                 ? "Perbarui & Submit"
                 : "Submit Laporan"}
           </Button>
+          {!initialReport &&
+            nextReportTarget &&
+            nextReportTarget.key !== activeSwitcherKey && (
+              <Button
+                type="button"
+                variant="success"
+                size="md"
+                disabled={saving || !ready}
+                onClick={() => save("submitted", nextReportTarget.href)}
+              >
+                {saving
+                  ? "Menyimpan..."
+                  : `Submit & Lanjut ${nextReportTarget.shortLabel}`}
+                <ArrowRight size={15} />
+              </Button>
+            )}
         </div>
       </form>
     </div>

@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Minus, Plus } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Download, Minus, Plus } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
 import { useUnsavedChangesWarning } from "@/lib/useUnsavedChangesWarning";
@@ -90,10 +90,138 @@ export default function ProductionHandoverForm({
   );
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
+  const [pullNotice, setPullNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const quantityColumnCount = recordings.length;
 
   useUnsavedChangesWarning(dirty && !saving);
+
+  const productionTotalsForDate = useMemo(() => {
+    const totals: Partial<Record<ProductionHandoverItem["productType"], number>> = {};
+    const addTotal = (
+      key: ProductionHandoverItem["productType"],
+      amount: number | null | undefined,
+    ) => {
+      if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+        return;
+      }
+      totals[key] = (totals[key] ?? 0) + amount;
+    };
+
+    const sameDayReports = data.reports.filter(
+      (report) => report.reportDate === reportDate,
+    );
+
+    // 1. Primary source: Daily Production Reports (Tapioka, Maizena RK, Sagu)
+    for (const report of sameDayReports) {
+      if (report.tapiocaProduction?.products) {
+        for (const item of report.tapiocaProduction.products) {
+          if (item.productType === "Tepung Tapioka 1 kg") {
+            addTotal("1 kg", item.sacks);
+          } else if (item.productType === "Tepung Tapioka 500 gr") {
+            addTotal("500 gr", item.sacks);
+          } else if (item.productType === "Tepung Tapioka 2 kg") {
+            addTotal("2 kg", item.sacks);
+          }
+        }
+      }
+      if (report.maizenaProduction?.products) {
+        for (const item of report.maizenaProduction.products) {
+          if (item.productType === "Maizena Rumah Kelinci 200 gr") {
+            addTotal("Maizena 200 gr", item.dus);
+          } else if (item.productType === "Maizena Rumah Kelinci 1 kg") {
+            addTotal("Maizena 1 kg", item.dus);
+          }
+        }
+      }
+      if (report.saguProduction?.products) {
+        for (const item of report.saguProduction.products) {
+          addTotal("Sagu Merpati", item.dus);
+        }
+      }
+    }
+
+    // 2. Fallback per variant: Timbangan Hasil Produksi when production report for that variant isn't submitted yet
+    for (const report of sameDayReports) {
+      if (!report.productionWeighing?.products) continue;
+      for (const item of report.productionWeighing.products) {
+        const sumZak = item.palletRecords.reduce(
+          (acc, rec) => acc + (Number(rec.quantityZak) || 0),
+          0,
+        );
+        if (sumZak <= 0) continue;
+        if (item.productType === "Tepung Tapioka 1 kg" && !totals["1 kg"]) {
+          addTotal("1 kg", sumZak);
+        } else if (
+          item.productType === "Tepung Tapioka 500 gr" &&
+          !totals["500 gr"]
+        ) {
+          addTotal("500 gr", sumZak);
+        } else if (
+          item.productType === "Tepung Tapioka 2 kg" &&
+          !totals["2 kg"]
+        ) {
+          addTotal("2 kg", sumZak);
+        } else if (
+          item.productType === "Maizena Rumah Kelinci 200 gr" &&
+          !totals["Maizena 200 gr"]
+        ) {
+          addTotal("Maizena 200 gr", sumZak);
+        } else if (
+          item.productType === "Maizena Rumah Kelinci 1 kg" &&
+          !totals["Maizena 1 kg"]
+        ) {
+          addTotal("Maizena 1 kg", sumZak);
+        } else if (
+          item.productType.startsWith("Sagu Merpati") &&
+          !totals["Sagu Merpati"]
+        ) {
+          addTotal("Sagu Merpati", sumZak);
+        }
+      }
+    }
+
+    return totals;
+  }, [data.reports, reportDate]);
+
+  const detectedProductionEntries = handoverProductTypes
+    .map((productType) => ({
+      productType,
+      quantity: productionTotalsForDate[productType] ?? 0,
+    }))
+    .filter((entry) => entry.quantity > 0);
+
+  const pullTotalsIntoHandover = () => {
+    if (detectedProductionEntries.length === 0) return;
+    // Pick the first column that currently has no quantities, otherwise column 0
+    let targetCol = 0;
+    for (let idx = 0; idx < quantityColumnCount; idx += 1) {
+      const hasAny = products.some(
+        (product) => (Number(product.quantities[idx]) || 0) > 0,
+      );
+      if (!hasAny) {
+        targetCol = idx;
+        break;
+      }
+    }
+
+    setDirty(true);
+    setProducts((current) =>
+      current.map((product) => {
+        const pulled = productionTotalsForDate[product.productType];
+        if (!pulled) return product;
+        return {
+          ...product,
+          quantities: product.quantities.map((qty, idx) =>
+            idx === targetCol ? String(pulled) : qty,
+          ),
+        };
+      }),
+    );
+    setPullNotice(
+      `Berhasil menarik ${detectedProductionEntries.length} total produk dari laporan tanggal ${reportDate} ke Pencatatan ${targetCol + 1}.`,
+    );
+  };
 
   const updateQuantity = (
     productIndex: number,
@@ -300,12 +428,44 @@ export default function ProductionHandoverForm({
               type="date"
               required
               value={reportDate}
-              onChange={(event) => setReportDate(event.target.value)}
+              onChange={(event) => {
+                setReportDate(event.target.value);
+                setPullNotice("");
+              }}
               className={`${controlBaseClass} min-h-10`}
             />
           </FieldLabel>
+          {detectedProductionEntries.length > 0 && (
+            <div className="flex flex-col justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 sm:col-span-2 sm:flex-row sm:items-center">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-emerald-950">
+                  Data Produksi / Timbangan {reportDate} Tersedia
+                </p>
+                <p className="mt-0.5 text-[11px] text-emerald-800">
+                  {detectedProductionEntries
+                    .map(
+                      (entry) =>
+                        `${entry.productType}: ${entry.quantity.toLocaleString("id-ID")}`,
+                    )
+                    .join(" · ")}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="success"
+                size="sm"
+                onClick={pullTotalsIntoHandover}
+                disabled={saving}
+                className="shrink-0"
+              >
+                <Download size={14} /> Tarik Otomatis
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
+
+      {pullNotice && <Alert tone="success">{pullNotice}</Alert>}
 
       <Card>
         <CardHeader

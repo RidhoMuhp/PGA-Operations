@@ -11,6 +11,9 @@ import {
   Users,
 } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
+import ProductionQuickSwitcherBar, {
+  normalizeSwitcherKeyFromProductionType,
+} from "@/components/operations/ProductionQuickSwitcherBar";
 import { Alert, buttonClasses, Card, PageHeader, StatCard } from "@/components/ui";
 import {
   getLocalDateString,
@@ -108,6 +111,11 @@ export default function ProductionTypeWorkspacePage() {
             </Link>
           </div>
         }
+      />
+
+      <ProductionQuickSwitcherBar
+        activeKey={normalizeSwitcherKeyFromProductionType(type.id)}
+        mode="workspace"
       />
 
       <div className="grid gap-3.5 sm:grid-cols-3">

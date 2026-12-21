@@ -1,6 +1,7 @@
 "use client";
 
-import { Plus, Trash2, Users } from "lucide-react";
+import { useState } from "react";
+import { ChevronDown, ChevronUp, Plus, Trash2, Users } from "lucide-react";
 import { parseMachineNumberFromLabel } from "@/lib/attendance";
 import {
   tapiocaCounterProductTypes,
@@ -332,6 +333,14 @@ export default function TapiocaProductionFields({
     );
   };
 
+  const [compactTeam, setCompactTeam] = useState(false);
+
+  const filledOperatorsCount = value.operatorNames.filter((n) => n.trim()).length;
+  const filledTechniciansCount = value.technicianNames.filter((n) => n.trim()).length;
+  const filledStaffRows = value.staffAssignments.filter((row) => row.name.trim());
+  const totalTeamCount =
+    filledOperatorsCount + filledTechniciansCount + filledStaffRows.length;
+
   const scrollToSection = (sectionId: string) => {
     document
       .getElementById(sectionId)
@@ -340,39 +349,86 @@ export default function TapiocaProductionFields({
 
   return (
     <>
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1.5 border-t border-slate-200 bg-white/95 px-5 py-2.5 text-xs backdrop-blur-xs">
-        <span className="mr-1 font-medium text-slate-500">Lompat cepat:</span>
-        {[
-          { id: "tapioka-sec-tim", label: "1. Tim & Counter" },
-          { id: "tapioka-sec-staf", label: "2. Packing & Tumpah" },
-          { id: "tapioka-sec-waste", label: "3. Waste" },
-          { id: "tapioka-sec-hasil", label: "4. Hasil & Bahan" },
-        ].map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => scrollToSection(item.id)}
-            className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-700 transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
-          >
-            {item.label}
-          </button>
-        ))}
+      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white/95 px-5 py-2.5 text-xs backdrop-blur-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 font-medium text-slate-500">Lompat cepat:</span>
+          {[
+            { id: "tapioka-sec-tim", label: "1. Tim & Counter" },
+            { id: "tapioka-sec-staf", label: "2. Packing & Tumpah" },
+            { id: "tapioka-sec-waste", label: "3. Waste" },
+            { id: "tapioka-sec-hasil", label: "4. Hasil & Bahan" },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => scrollToSection(item.id)}
+              className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-700 transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => setCompactTeam((prev) => !prev)}
+          className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-semibold transition-colors ${
+            compactTeam
+              ? "border-brand-300 bg-brand-50 text-brand-800"
+              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          {compactTeam ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+          {compactTeam
+            ? `Lihat Detail Tim (${totalTeamCount} org)`
+            : `Ringkas Tim (${totalTeamCount} org)`}
+        </button>
       </div>
 
       <section
         id="tapioka-sec-tim"
         className="scroll-mt-14 border-t border-slate-100 p-5"
       >
-        <h3 className="text-[15px] font-semibold text-slate-900">
-          Operator, Teknisi, dan Counter Mesin
-        </h3>
-        <p className="mt-0.5 text-xs text-slate-500">
-          Tambahkan semua operator dan teknisi. Counter dicatat per varian dan mesin M1–M12.
-        </p>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          {renderNames("operatorNames", "Operator mesin", "machine_operator")}
-          {renderNames("technicianNames", "Teknisi", "technician")}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[15px] font-semibold text-slate-900">
+              Operator, Teknisi, dan Counter Mesin
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Tambahkan semua operator dan teknisi. Counter dicatat per varian dan mesin M1–M12.
+            </p>
+          </div>
         </div>
+        {compactTeam ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/50 px-4 py-3 text-xs text-emerald-950">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span>
+                Operator mesin: <strong>{filledOperatorsCount}</strong>
+              </span>
+              <span>
+                Teknisi: <strong>{filledTechniciansCount}</strong>
+              </span>
+              {filledOperatorsCount > 0 && (
+                <span className="text-emerald-800">
+                  ({value.operatorNames.filter((n) => n.trim()).slice(0, 4).join(", ")}
+                  {filledOperatorsCount > 4 ? ", ..." : ""})
+                </span>
+              )}
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              onClick={() => setCompactTeam(false)}
+            >
+              Edit Operator &amp; Teknisi
+            </Button>
+          </div>
+        ) : (
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            {renderNames("operatorNames", "Operator mesin", "machine_operator")}
+            {renderNames("technicianNames", "Teknisi", "technician")}
+          </div>
+        )}
         <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="text-sm font-semibold text-slate-900">
@@ -585,6 +641,54 @@ export default function TapiocaProductionFields({
             ? "Otomatis terisi; pilih dari dropdown atau gunakan Input manual."
             : "Nama petugas dapat dimasukkan manual."}
         </p>
+        {compactTeam ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/50 px-4 py-3 text-xs text-emerald-950">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span>
+                Total staf terisi: <strong>{filledStaffRows.length} orang</strong>
+              </span>
+              <span>
+                Packing:{" "}
+                <strong>
+                  {filledStaffRows.filter((r) => r.task === "packing").length}
+                </strong>
+              </span>
+              <span>
+                Tumpah:{" "}
+                <strong>
+                  {filledStaffRows.filter((r) => r.task === "tumpah").length}
+                </strong>
+              </span>
+              <span>
+                Pallet Hasil:{" "}
+                <strong>
+                  {filledStaffRows.filter((r) => r.task === "pallet_output").length}
+                </strong>
+              </span>
+              <span>
+                Lainnya:{" "}
+                <strong>
+                  {
+                    filledStaffRows.filter(
+                      (r) =>
+                        r.task !== "packing" &&
+                        r.task !== "tumpah" &&
+                        r.task !== "pallet_output",
+                    ).length
+                  }
+                </strong>
+              </span>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              onClick={() => setCompactTeam(false)}
+            >
+              Lihat / Edit Daftar Staf
+            </Button>
+          </div>
+        ) : (
         <div className="mt-4 space-y-3">
           {value.staffAssignments.map((row, index) => (
             <div
@@ -699,6 +803,7 @@ export default function TapiocaProductionFields({
             </div>
           ))}
         </div>
+        )}
       </section>
 
       <section className="grid gap-4 border-t border-slate-100 p-5 sm:grid-cols-3">
