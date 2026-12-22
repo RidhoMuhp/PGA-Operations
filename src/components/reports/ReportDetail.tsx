@@ -814,7 +814,19 @@ export default function ReportDetail({
                 <div>
                   <dt className="text-xs text-slate-500">Roll Maizena</dt>
                   <dd className="tabular mt-1 font-medium text-slate-900">
-                    {maizenaProduction.maizenaRoll?.toLocaleString("id-ID") ?? "—"}
+                    {maizenaProduction.maizenaRoll?.toLocaleString("id-ID") ?? "—"}{" "}
+                    roll
+                    {maizenaProduction.maizenaRollKilograms !== null &&
+                      maizenaProduction.maizenaRollKilograms !== undefined && (
+                        <span className="text-slate-600">
+                          {" "}
+                          ·{" "}
+                          {maizenaProduction.maizenaRollKilograms.toLocaleString(
+                            "id-ID",
+                          )}{" "}
+                          kg
+                        </span>
+                      )}
                   </dd>
                 </div>
                 <div className="sm:col-span-2 lg:col-span-3">
@@ -994,7 +1006,10 @@ export default function ReportDetail({
                       <div className="space-y-1">
                         <p className="text-xs text-slate-600">
                           {saguProduction.rollCounts
-                            .map((count, i) => `Baris ${i + 1}: ${count.toLocaleString("id-ID")}`)
+                            .map((count, i) => {
+                              const weight = saguProduction.rollWeightsKg?.[i];
+                              return `Baris ${i + 1}: ${count.toLocaleString("id-ID")} roll${weight !== null && weight !== undefined ? ` (${weight.toLocaleString("id-ID")} kg)` : ""}`;
+                            })
                             .join(" · ")}
                         </p>
                         <p className="text-sm font-semibold text-emerald-700">
@@ -1003,6 +1018,23 @@ export default function ReportDetail({
                             .reduce((total, count) => total + count, 0)
                             .toLocaleString("id-ID")}{" "}
                           roll
+                          {saguProduction.rollWeightsKg?.some(
+                            (w) => w !== null && w !== undefined,
+                          ) && (
+                            <>
+                              {" "}
+                              ·{" "}
+                              {saguProduction.rollWeightsKg
+                                .reduce<number>(
+                                  (total, w) => total + (w ?? 0),
+                                  0,
+                                )
+                                .toLocaleString("id-ID", {
+                                  maximumFractionDigits: 2,
+                                })}{" "}
+                              kg
+                            </>
+                          )}
                         </p>
                       </div>
                     ) : (
@@ -1119,9 +1151,18 @@ export default function ReportDetail({
                 </div>
                 <div className="sm:col-span-2">
                   <dt className="text-xs text-slate-500">
-                    Timbangan plastik roll 1 kg
+                    Plastik roll (jumlah &amp; berat)
                   </dt>
                   <dd className="tabular mt-1 font-medium text-slate-900">
+                    {tapiocaProduction.plasticRollCount !== null &&
+                      tapiocaProduction.plasticRollCount !== undefined && (
+                        <>
+                          {tapiocaProduction.plasticRollCount.toLocaleString(
+                            "id-ID",
+                          )}{" "}
+                          roll ·{" "}
+                        </>
+                      )}
                     {tapiocaProduction.plasticRollKilograms?.toLocaleString("id-ID") ??
                       "—"}{" "}
                     kg

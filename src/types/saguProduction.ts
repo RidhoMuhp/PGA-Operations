@@ -20,6 +20,7 @@ export interface SaguProduction {
   machineCounters: SaguMachineCounter[];
   productionStaffNames: string[];
   rollCounts: number[];
+  rollWeightsKg?: (number | null)[];
   responsibleName: string;
   products: {
     productType: SaguProductType;

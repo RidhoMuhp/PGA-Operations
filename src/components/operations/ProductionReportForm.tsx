@@ -58,6 +58,7 @@ type MaizenaFormValues = {
   }[];
   productionStaffNames: string[];
   maizenaRoll: string;
+  maizenaRollKilograms: string;
   products: {
     productType: (typeof maizenaProductTypes)[number];
     kilograms: string;
@@ -79,6 +80,7 @@ type SaguFormValues = {
   }[];
   productionStaffNames: string[];
   rollCounts: string[];
+  rollWeightsKg: string[];
   responsibleName: string;
   products: {
     productType: (typeof saguProductTypes)[number];
@@ -183,6 +185,11 @@ export default function ProductionReportForm({
         saved?.maizenaRoll === null || saved?.maizenaRoll === undefined
           ? ""
           : String(saved.maizenaRoll),
+      maizenaRollKilograms:
+        saved?.maizenaRollKilograms === null ||
+        saved?.maizenaRollKilograms === undefined
+          ? ""
+          : String(saved.maizenaRollKilograms),
       products: maizenaProductTypes.map((productType) => {
         const product = saved?.products.find((item) => item.productType === productType);
         return {
@@ -236,6 +243,12 @@ export default function ProductionReportForm({
         : [""],
       rollCounts: saved?.rollCounts.length
         ? saved.rollCounts.map(String)
+        : [""],
+      rollWeightsKg: saved?.rollCounts.length
+        ? saved.rollCounts.map((_, idx) => {
+            const weight = saved.rollWeightsKg?.[idx];
+            return weight === null || weight === undefined ? "" : String(weight);
+          })
         : [""],
       responsibleName: saved?.responsibleName ?? "",
       products: saguProductTypes.map((productType) => {
@@ -776,7 +789,11 @@ export default function ProductionReportForm({
   useUnsavedChangesWarning(dirty && !saving);
 
   const updateMaizenaField = (
-    field: "operatorName" | "technicianName" | "maizenaRoll",
+    field:
+      | "operatorName"
+      | "technicianName"
+      | "maizenaRoll"
+      | "maizenaRollKilograms",
     value: string,
   ) => {
     if (field === "operatorName" || field === "technicianName") {
@@ -927,11 +944,24 @@ export default function ProductionReportForm({
     }));
   };
 
+  const updateSaguRollWeight = (index: number, value: string) => {
+    setSagu((current) => ({
+      ...current,
+      rollWeightsKg: current.rollWeightsKg.map((weight, rowIndex) =>
+        rowIndex === index ? value : weight,
+      ),
+    }));
+  };
+
   const addSaguRoll = () => {
     setSagu((current) =>
       current.rollCounts.length >= 5
         ? current
-        : { ...current, rollCounts: [...current.rollCounts, ""] },
+        : {
+            ...current,
+            rollCounts: [...current.rollCounts, ""],
+            rollWeightsKg: [...current.rollWeightsKg, ""],
+          },
     );
   };
 
@@ -939,6 +969,9 @@ export default function ProductionReportForm({
     setSagu((current) => ({
       ...current,
       rollCounts: current.rollCounts.filter((_, rowIndex) => rowIndex !== index),
+      rollWeightsKg: current.rollWeightsKg.filter(
+        (_, rowIndex) => rowIndex !== index,
+      ),
     }));
   };
 
@@ -1011,6 +1044,10 @@ export default function ProductionReportForm({
     let maizenaProduction: OperationsReport["maizenaProduction"];
     if (type.id === "maizena-rk") {
       const maizenaRoll = parseAmount(maizena.maizenaRoll, true);
+      const maizenaRollKilograms = parseAmount(
+        maizena.maizenaRollKilograms,
+        false,
+      );
       const machineCounters = maizena.machineCounters
         .filter((row) => row.machineNumber !== "" || row.counter.trim() !== "")
         .map((row) => ({
@@ -1030,6 +1067,7 @@ export default function ProductionReportForm({
 
       if (
         maizenaRoll === undefined ||
+        maizenaRollKilograms === undefined ||
         machineCounters.some(
           (row) =>
             row.counter === undefined ||
@@ -1071,6 +1109,9 @@ export default function ProductionReportForm({
         })),
         productionStaffNames,
         maizenaRoll,
+        ...(maizenaRollKilograms !== null
+          ? { maizenaRollKilograms }
+          : {}),
         products: products.map((product) => ({
           productType: product.productType,
           kilograms: product.kilograms ?? null,
@@ -1110,9 +1151,18 @@ export default function ProductionReportForm({
 
     let saguProduction: OperationsReport["saguProduction"];
     if (type.id === "sagu") {
-      const rollCounts = sagu.rollCounts
-        .filter((count) => count.trim() !== "")
-        .map((count) => parseAmount(count, true));
+      const activeRollEntries = sagu.rollCounts
+        .map((count, index) => ({
+          countRaw: count.trim(),
+          weightRaw: (sagu.rollWeightsKg[index] ?? "").trim(),
+        }))
+        .filter((entry) => entry.countRaw !== "" || entry.weightRaw !== "");
+      const rollCounts = activeRollEntries.map((entry) =>
+        parseAmount(entry.countRaw, true),
+      );
+      const rollWeightsKg = activeRollEntries.map((entry) =>
+        parseAmount(entry.weightRaw, false),
+      );
       const validRollCounts = rollCounts.filter(
         (count): count is number => typeof count === "number",
       );
@@ -1138,6 +1188,7 @@ export default function ProductionReportForm({
 
       if (
         rollCounts.some((count) => count === undefined || count === null) ||
+        rollWeightsKg.some((weight) => weight === undefined) ||
         !Number.isSafeInteger(totalRollCount) ||
         machineCounters.some(
           (row) =>
@@ -1165,6 +1216,12 @@ export default function ProductionReportForm({
         return;
       }
 
+      const normalizedRollWeights = rollWeightsKg.map(
+        (weight) => weight ?? null,
+      );
+      const hasAnyRollWeight = normalizedRollWeights.some(
+        (weight) => weight !== null,
+      );
       saguProduction = {
         operatorNames: sagu.operatorNames.map((name) => name.trim()).filter(Boolean),
         technicianNames: sagu.technicianNames.map((name) => name.trim()).filter(Boolean),
@@ -1176,6 +1233,7 @@ export default function ProductionReportForm({
           .map((name) => name.trim())
           .filter(Boolean),
         rollCounts: validRollCounts,
+        ...(hasAnyRollWeight ? { rollWeightsKg: normalizedRollWeights } : {}),
         responsibleName: sagu.responsibleName.trim(),
         products: products.map((product) => ({
           productType: product.productType,
@@ -1270,6 +1328,7 @@ export default function ProductionReportForm({
       }));
       const conveyorCounter = parseAmount(tapioca.conveyorCounter, true);
       const counterDifference = parseSignedAmount(tapioca.counterDifference, true);
+      const plasticRollCount = parseAmount(tapioca.plasticRollCount, true);
       const plasticRollKilograms = parseAmount(
         tapioca.plasticRollKilograms,
         false,
@@ -1311,6 +1370,7 @@ export default function ProductionReportForm({
         ) ||
         conveyorCounter === undefined ||
         counterDifference === undefined ||
+        plasticRollCount === undefined ||
         plasticRollKilograms === undefined
       ) {
         setError("Pastikan counter, waste, conveyor, plastik roll, hasil produksi, dan bahan baku berisi angka yang valid.");
@@ -1355,6 +1415,7 @@ export default function ProductionReportForm({
         })),
         conveyorCounter,
         counterDifference,
+        ...(plasticRollCount !== null ? { plasticRollCount } : {}),
         plasticRollKilograms,
         wasteTotals: {
           rejectSheets: wasteTotals.rejectSheets ?? null,
@@ -1550,6 +1611,24 @@ export default function ProductionReportForm({
     ) || !Number.isSafeInteger(parsedSaguRollTotal)
       ? "—"
       : parsedSaguRollTotal.toLocaleString("id-ID");
+
+  const parsedSaguRollWeightInputs = sagu.rollWeightsKg
+    .filter((weight) => weight.trim() !== "")
+    .map((weight) => parseAmount(weight, false));
+  const parsedSaguRollWeightTotal = parsedSaguRollWeightInputs.reduce<number>(
+    (total, weight) => total + (weight ?? 0),
+    0,
+  );
+  const saguRollWeightTotal =
+    parsedSaguRollWeightInputs.length === 0
+      ? "—"
+      : parsedSaguRollWeightInputs.some(
+            (weight) => weight === undefined || weight === null,
+          )
+        ? "—"
+        : parsedSaguRollWeightTotal.toLocaleString("id-ID", {
+            maximumFractionDigits: 2,
+          });
 
   const activeSwitcherKey = normalizeSwitcherKeyFromProductionType(type.id);
   const nextReportTarget = useMemo(
@@ -1811,9 +1890,9 @@ export default function ProductionReportForm({
                       {sagu.rollCounts.map((count, index) => (
                         <div
                           key={index}
-                          className="grid gap-2.5 sm:grid-cols-[1fr_auto]"
+                          className="grid gap-2.5 sm:grid-cols-[1fr_1fr_auto]"
                         >
-                          <FieldLabel label={`Quantity roll ${index + 1}`}>
+                          <FieldLabel label={`Jumlah roll ${index + 1} (roll)`}>
                             <input
                               type="number"
                               min="0"
@@ -1822,6 +1901,20 @@ export default function ProductionReportForm({
                               onChange={(event) =>
                                 updateSaguRoll(index, event.target.value)
                               }
+                              placeholder="0"
+                              className={`${controlCompactClass} tabular min-h-9`}
+                            />
+                          </FieldLabel>
+                          <FieldLabel label={`Berat roll ${index + 1} (kg)`}>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={sagu.rollWeightsKg[index] ?? ""}
+                              onChange={(event) =>
+                                updateSaguRollWeight(index, event.target.value)
+                              }
+                              placeholder="0.00"
                               className={`${controlCompactClass} tabular min-h-9`}
                             />
                           </FieldLabel>
@@ -1838,7 +1931,8 @@ export default function ProductionReportForm({
                       ))}
                     </div>
                     <p className="tabular mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-900">
-                      Total roll: {saguRollTotal}
+                      Total: {saguRollTotal} roll · Total berat:{" "}
+                      {saguRollWeightTotal} kg
                     </p>
                   </section>
                 </div>
@@ -2108,18 +2202,37 @@ export default function ProductionReportForm({
                     compact={false}
                   />
                 </div>
-                <FieldLabel label="Jumlah roll Maizena">
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={maizena.maizenaRoll}
-                    onChange={(event) =>
-                      updateMaizenaField("maizenaRoll", event.target.value)
-                    }
-                    className={`${controlBaseClass} tabular min-h-10`}
-                  />
-                </FieldLabel>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <FieldLabel label="Jumlah roll Maizena (roll)">
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={maizena.maizenaRoll}
+                      onChange={(event) =>
+                        updateMaizenaField("maizenaRoll", event.target.value)
+                      }
+                      placeholder="0"
+                      className={`${controlBaseClass} tabular min-h-10`}
+                    />
+                  </FieldLabel>
+                  <FieldLabel label="Berat roll Maizena (kg)">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={maizena.maizenaRollKilograms}
+                      onChange={(event) =>
+                        updateMaizenaField(
+                          "maizenaRollKilograms",
+                          event.target.value,
+                        )
+                      }
+                      placeholder="0.00"
+                      className={`${controlBaseClass} tabular min-h-10`}
+                    />
+                  </FieldLabel>
+                </div>
 
                 <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4 sm:col-span-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">

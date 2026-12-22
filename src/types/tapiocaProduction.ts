@@ -66,6 +66,7 @@ export interface TapiocaProduction {
   staffAssignments: TapiocaStaffAssignment[];
   conveyorCounter: number | null;
   counterDifference: number | null;
+  plasticRollCount?: number | null;
   plasticRollKilograms: number | null;
   wasteTotals: TapiocaWasteTotals;
   wasteRecords: TapiocaWasteRecord[];
@@ -99,6 +100,7 @@ export interface TapiocaProductionFormValues {
   }[];
   conveyorCounter: string;
   counterDifference: string;
+  plasticRollCount: string;
   plasticRollKilograms: string;
   wasteTotals: {
     rejectSheets: string;
@@ -164,6 +166,7 @@ export function createTapiocaProductionFormValues(
         ],
     conveyorCounter: toInput(saved?.conveyorCounter),
     counterDifference: toInput(saved?.counterDifference),
+    plasticRollCount: toInput(saved?.plasticRollCount),
     plasticRollKilograms: toInput(saved?.plasticRollKilograms),
     wasteTotals: {
       rejectSheets: toInput(saved?.wasteTotals.rejectSheets),

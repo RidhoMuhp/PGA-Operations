@@ -806,7 +806,7 @@ export default function TapiocaProductionFields({
         )}
       </section>
 
-      <section className="grid gap-4 border-t border-slate-100 p-5 sm:grid-cols-3">
+      <section className="grid gap-4 border-t border-slate-100 p-5 sm:grid-cols-2 lg:grid-cols-4">
         <FieldLabel label="Counter conveyor">
           <input
             type="number"
@@ -830,7 +830,20 @@ export default function TapiocaProductionFields({
             className={`${controlBaseClass} tabular min-h-10`}
           />
         </FieldLabel>
-        <FieldLabel label="Timbangan plastik roll 1 kg (kg)">
+        <FieldLabel label="Jumlah roll plastik (roll)">
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={value.plasticRollCount}
+            onChange={(event) =>
+              onChange({ ...value, plasticRollCount: event.target.value })
+            }
+            placeholder="0"
+            className={`${controlBaseClass} tabular min-h-10`}
+          />
+        </FieldLabel>
+        <FieldLabel label="Berat plastik roll (kg)">
           <input
             type="number"
             min="0"
@@ -839,6 +852,7 @@ export default function TapiocaProductionFields({
             onChange={(event) =>
               onChange({ ...value, plasticRollKilograms: event.target.value })
             }
+            placeholder="0.00"
             className={`${controlBaseClass} tabular min-h-10`}
           />
         </FieldLabel>

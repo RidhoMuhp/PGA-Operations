@@ -1201,9 +1201,11 @@ export function renderDetailLaporanSheet(
           label: "Roll Maizena",
           value:
             mz.maizenaRoll !== null && mz.maizenaRoll !== undefined
-              ? mz.maizenaRoll
+              ? mz.maizenaRollKilograms !== null &&
+                mz.maizenaRollKilograms !== undefined
+                ? `${mz.maizenaRoll.toLocaleString("id-ID")} roll · ${mz.maizenaRollKilograms.toLocaleString("id-ID")} kg`
+                : `${mz.maizenaRoll.toLocaleString("id-ID")} roll`
               : "—",
-          numFmt: "#,##0",
         },
         { label: "Staf produksi", value: staffText },
         { label: "Counter mesin terpakai", value: countersText, fullWidth: true },
@@ -1265,8 +1267,20 @@ export function renderDetailLaporanSheet(
         : "—";
 
       const rollTotal = sg.rollCounts.reduce((s, c) => s + c, 0);
+      const rollWeightTotal = (sg.rollWeightsKg ?? []).reduce<number>(
+        (s, w) => s + (w ?? 0),
+        0,
+      );
+      const hasRollWeights = Boolean(
+        sg.rollWeightsKg?.some((w) => w !== null && w !== undefined),
+      );
       const rollText = sg.rollCounts.length
-        ? `${sg.rollCounts.map((c, i) => `Baris ${i + 1}: ${c.toLocaleString("id-ID")}`).join(" · ")}  (Total: ${rollTotal.toLocaleString("id-ID")} roll)`
+        ? `${sg.rollCounts
+            .map((c, i) => {
+              const w = sg.rollWeightsKg?.[i];
+              return `Baris ${i + 1}: ${c.toLocaleString("id-ID")} roll${w !== null && w !== undefined ? ` (${w.toLocaleString("id-ID")} kg)` : ""}`;
+            })
+            .join(" · ")}  (Total: ${rollTotal.toLocaleString("id-ID")} roll${hasRollWeights ? ` · ${rollWeightTotal.toLocaleString("id-ID", { maximumFractionDigits: 2 })} kg` : ""})`
         : "—";
 
       addKeyValueRows([
@@ -1332,11 +1346,15 @@ export function renderDetailLaporanSheet(
           numFmt: "#,##0",
         },
         {
-          label: "Timbangan plastik roll 1 kg",
+          label: "Plastik roll (jumlah & berat)",
           value:
             tp.plasticRollKilograms !== null && tp.plasticRollKilograms !== undefined
-              ? `${tp.plasticRollKilograms.toLocaleString("id-ID")} kg`
-              : "—",
+              ? tp.plasticRollCount !== null && tp.plasticRollCount !== undefined
+                ? `${tp.plasticRollCount.toLocaleString("id-ID")} roll · ${tp.plasticRollKilograms.toLocaleString("id-ID")} kg`
+                : `${tp.plasticRollKilograms.toLocaleString("id-ID")} kg`
+              : tp.plasticRollCount !== null && tp.plasticRollCount !== undefined
+                ? `${tp.plasticRollCount.toLocaleString("id-ID")} roll`
+                : "—",
           fullWidth: true,
         },
       ]);

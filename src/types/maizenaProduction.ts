@@ -32,6 +32,7 @@ export interface MaizenaProduction {
   machineCounters: MaizenaMachineCounter[];
   productionStaffNames: string[];
   maizenaRoll: number | null;
+  maizenaRollKilograms?: number | null;
   products: MaizenaProductionOutput[];
   rawMaterials: MaizenaRawMaterialUsage[];
   machineCounter?: number | null;

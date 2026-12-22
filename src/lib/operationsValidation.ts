@@ -433,6 +433,7 @@ export function parseMaizenaProduction(value: unknown): MaizenaProduction | null
     productionStaffName,
     productionStaffNames,
     maizenaRoll,
+    maizenaRollKilograms,
     products,
     rawMaterials,
   } = value;
@@ -490,6 +491,11 @@ export function parseMaizenaProduction(value: unknown): MaizenaProduction | null
 
   const parsedMaizenaRoll = parseNonNegativeAmount(maizenaRoll, true);
   if (parsedMaizenaRoll === undefined) return null;
+  const parsedMaizenaRollKilograms =
+    maizenaRollKilograms === undefined
+      ? null
+      : parseNonNegativeAmount(maizenaRollKilograms, false);
+  if (parsedMaizenaRollKilograms === undefined) return null;
 
   const productsByType = new Map<
     (typeof maizenaProductTypes)[number],
@@ -550,6 +556,9 @@ export function parseMaizenaProduction(value: unknown): MaizenaProduction | null
     machineCounters: parsedMachineCounters,
     productionStaffNames: parsedProductionStaffNames,
     maizenaRoll: parsedMaizenaRoll,
+    ...(parsedMaizenaRollKilograms !== null
+      ? { maizenaRollKilograms: parsedMaizenaRollKilograms }
+      : {}),
     products: parsedProducts,
     rawMaterials: parsedRawMaterials,
   };
@@ -566,6 +575,7 @@ export function parseSaguProduction(value: unknown): SaguProduction | null {
     machineCounters,
     productionStaffNames,
     rollCounts,
+    rollWeightsKg,
     rollCount,
     responsibleName,
     products,
@@ -602,6 +612,16 @@ export function parseSaguProduction(value: unknown): SaguProduction | null {
     parsedRollCounts =
       parsedLegacyRollCount === null ? [] : [parsedLegacyRollCount];
   }
+  let parsedRollWeightsKg: (number | null)[] | undefined;
+  if (rollWeightsKg !== undefined) {
+    if (!Array.isArray(rollWeightsKg) || rollWeightsKg.length > 5) return null;
+    const parsedWeights = rollWeightsKg.map((weight) =>
+      parseNonNegativeAmount(weight, false),
+    );
+    if (parsedWeights.some((weight) => weight === undefined)) return null;
+    parsedRollWeightsKg = parsedWeights.map((weight) => weight ?? null);
+  }
+
   const totalRollCount = parsedRollCounts.reduce(
     (total, count) => total + count,
     0,
@@ -677,6 +697,9 @@ export function parseSaguProduction(value: unknown): SaguProduction | null {
     machineCounters: parsedMachineCounters,
     productionStaffNames: parsedStaffNames,
     rollCounts: parsedRollCounts,
+    ...(parsedRollWeightsKg !== undefined
+      ? { rollWeightsKg: parsedRollWeightsKg }
+      : {}),
     responsibleName: responsibleName.trim(),
     products: parsedProducts,
     rawMaterials: parsedRawMaterials,
@@ -696,6 +719,7 @@ export function parseTapiocaProduction(
     staffAssignments,
     conveyorCounter,
     counterDifference,
+    plasticRollCount,
     plasticRollKilograms,
     wasteTotals,
     wasteRecords,
@@ -727,6 +751,10 @@ export function parseTapiocaProduction(
         : [];
   const parsedConveyorCounter = parseNonNegativeAmount(conveyorCounter, true);
   const parsedCounterDifference = parseSignedAmount(counterDifference, true);
+  const parsedPlasticRollCount =
+    plasticRollCount === undefined
+      ? null
+      : parseNonNegativeAmount(plasticRollCount, true);
   const parsedPlasticRollKilograms = parseNonNegativeAmount(
     plasticRollKilograms,
     false,
@@ -743,6 +771,7 @@ export function parseTapiocaProduction(
     new Set(parsedSelectedProductTypes).size !== parsedSelectedProductTypes.length ||
     parsedConveyorCounter === undefined ||
     parsedCounterDifference === undefined ||
+    parsedPlasticRollCount === undefined ||
     parsedPlasticRollKilograms === undefined ||
     !Array.isArray(machineCounters) ||
     machineCounters.length > parsedSelectedProductTypes.length * 12 ||
@@ -988,6 +1017,9 @@ export function parseTapiocaProduction(
     staffAssignments: parsedStaffAssignments,
     conveyorCounter: parsedConveyorCounter,
     counterDifference: parsedCounterDifference,
+    ...(parsedPlasticRollCount !== null
+      ? { plasticRollCount: parsedPlasticRollCount }
+      : {}),
     plasticRollKilograms: parsedPlasticRollKilograms,
     wasteTotals: parsedWasteTotals,
     wasteRecords: parsedWasteRecords,

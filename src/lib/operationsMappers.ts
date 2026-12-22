@@ -324,6 +324,9 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
       })),
       productionStaffNames: report.maizenaProduction.productionStaffNames,
       maizenaRoll: report.maizenaProduction.maizenaRoll,
+      ...(report.maizenaProduction.maizenaRollKilograms !== undefined
+        ? { maizenaRollKilograms: report.maizenaProduction.maizenaRollKilograms }
+        : {}),
       products: report.maizenaProduction.products.map((product) => ({
         productType: product.productType,
         kilograms: product.kilograms,
@@ -346,6 +349,9 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
       })),
       productionStaffNames: report.saguProduction.productionStaffNames,
       rollCounts: report.saguProduction.rollCounts,
+      ...(report.saguProduction.rollWeightsKg !== undefined
+        ? { rollWeightsKg: report.saguProduction.rollWeightsKg }
+        : {}),
       responsibleName: report.saguProduction.responsibleName,
       products: report.saguProduction.products.map((product) => ({
         productType: product.productType,
@@ -377,6 +383,9 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
       })),
       conveyorCounter: report.tapiocaProduction.conveyorCounter,
       counterDifference: report.tapiocaProduction.counterDifference,
+      ...(report.tapiocaProduction.plasticRollCount !== undefined
+        ? { plasticRollCount: report.tapiocaProduction.plasticRollCount }
+        : {}),
       plasticRollKilograms: report.tapiocaProduction.plasticRollKilograms,
       wasteTotals: {
         rejectSheets: report.tapiocaProduction.wasteTotals.rejectSheets,
