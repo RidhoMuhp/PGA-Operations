@@ -719,8 +719,10 @@ export function parseTapiocaProduction(
     staffAssignments,
     conveyorCounter,
     counterDifference,
+    conveyorCounterEntries,
     plasticRollCount,
     plasticRollKilograms,
+    plasticRollEntries,
     wasteTotals,
     wasteRecords,
     products,
@@ -759,6 +761,39 @@ export function parseTapiocaProduction(
     plasticRollKilograms,
     false,
   );
+
+  let parsedConveyorEntries: TapiocaProduction["conveyorCounterEntries"];
+  if (conveyorCounterEntries !== undefined) {
+    if (
+      !Array.isArray(conveyorCounterEntries) ||
+      conveyorCounterEntries.length > 20
+    ) {
+      return null;
+    }
+    parsedConveyorEntries = [];
+    for (const entry of conveyorCounterEntries) {
+      if (!isRecord(entry)) return null;
+      const counter = parseNonNegativeAmount(entry.counter, true);
+      const difference = parseSignedAmount(entry.difference, true);
+      if (counter === undefined || difference === undefined) return null;
+      parsedConveyorEntries.push({ counter, difference });
+    }
+  }
+
+  let parsedPlasticRollEntries: TapiocaProduction["plasticRollEntries"];
+  if (plasticRollEntries !== undefined) {
+    if (!Array.isArray(plasticRollEntries) || plasticRollEntries.length > 20) {
+      return null;
+    }
+    parsedPlasticRollEntries = [];
+    for (const entry of plasticRollEntries) {
+      if (!isRecord(entry)) return null;
+      const rollCount = parseNonNegativeAmount(entry.rollCount, true);
+      const kilograms = parseNonNegativeAmount(entry.kilograms, false);
+      if (rollCount === undefined || kilograms === undefined) return null;
+      parsedPlasticRollEntries.push({ rollCount, kilograms });
+    }
+  }
 
   if (
     !parsedOperatorNames ||
@@ -1017,10 +1052,16 @@ export function parseTapiocaProduction(
     staffAssignments: parsedStaffAssignments,
     conveyorCounter: parsedConveyorCounter,
     counterDifference: parsedCounterDifference,
+    ...(parsedConveyorEntries !== undefined
+      ? { conveyorCounterEntries: parsedConveyorEntries }
+      : {}),
     ...(parsedPlasticRollCount !== null
       ? { plasticRollCount: parsedPlasticRollCount }
       : {}),
     plasticRollKilograms: parsedPlasticRollKilograms,
+    ...(parsedPlasticRollEntries !== undefined
+      ? { plasticRollEntries: parsedPlasticRollEntries }
+      : {}),
     wasteTotals: parsedWasteTotals,
     wasteRecords: parsedWasteRecords,
     products: parsedProducts,
@@ -1092,7 +1133,6 @@ function isCompleteTapiocaProduction(
           (row.task !== "tumpah" || row.machineNumber !== null),
       ) &&
       value.conveyorCounter !== null &&
-      value.counterDifference !== null &&
       value.plasticRollKilograms !== null &&
       value.wasteRecords.every((row) => {
         const hasWaste = [row.usedLeavesKg, row.peSheets].some(

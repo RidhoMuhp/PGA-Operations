@@ -1337,24 +1337,49 @@ export function renderDetailLaporanSheet(
         { label: "Teknisi", value: tp.technicianNames.join(", ") || "—" },
         {
           label: "Counter conveyor",
-          value: tp.conveyorCounter ?? "—",
-          numFmt: "#,##0",
+          value:
+            tp.conveyorCounterEntries && tp.conveyorCounterEntries.length > 1
+              ? `${tp.conveyorCounter?.toLocaleString("id-ID") ?? "—"} (${tp.conveyorCounterEntries.map((e, i) => `#${i + 1}: ${e.counter?.toLocaleString("id-ID") ?? "—"}`).join(" · ")})`
+              : (tp.conveyorCounter ?? "—"),
+          numFmt:
+            tp.conveyorCounterEntries && tp.conveyorCounterEntries.length > 1
+              ? undefined
+              : "#,##0",
         },
-        {
-          label: "Selisih counter",
-          value: tp.counterDifference ?? "—",
-          numFmt: "#,##0",
-        },
+        ...(tp.counterDifference !== null && tp.counterDifference !== undefined
+          ? [
+              {
+                label: "Selisih counter",
+                value: tp.counterDifference,
+                numFmt: "#,##0",
+              },
+            ]
+          : []),
         {
           label: "Plastik roll (jumlah & berat)",
-          value:
-            tp.plasticRollKilograms !== null && tp.plasticRollKilograms !== undefined
-              ? tp.plasticRollCount !== null && tp.plasticRollCount !== undefined
-                ? `${tp.plasticRollCount.toLocaleString("id-ID")} roll · ${tp.plasticRollKilograms.toLocaleString("id-ID")} kg`
-                : `${tp.plasticRollKilograms.toLocaleString("id-ID")} kg`
-              : tp.plasticRollCount !== null && tp.plasticRollCount !== undefined
-                ? `${tp.plasticRollCount.toLocaleString("id-ID")} roll`
-                : "—",
+          value: (() => {
+            const summary =
+              tp.plasticRollKilograms !== null &&
+              tp.plasticRollKilograms !== undefined
+                ? tp.plasticRollCount !== null &&
+                  tp.plasticRollCount !== undefined
+                  ? `${tp.plasticRollCount.toLocaleString("id-ID")} roll · ${tp.plasticRollKilograms.toLocaleString("id-ID")} kg`
+                  : `${tp.plasticRollKilograms.toLocaleString("id-ID")} kg`
+                : tp.plasticRollCount !== null &&
+                    tp.plasticRollCount !== undefined
+                  ? `${tp.plasticRollCount.toLocaleString("id-ID")} roll`
+                  : "—";
+            if (tp.plasticRollEntries && tp.plasticRollEntries.length > 1) {
+              const detail = tp.plasticRollEntries
+                .map(
+                  (e, i) =>
+                    `#${i + 1}: ${e.rollCount?.toLocaleString("id-ID") ?? "—"} roll (${e.kilograms?.toLocaleString("id-ID") ?? "—"} kg)`,
+                )
+                .join(" · ");
+              return `${summary} (${detail})`;
+            }
+            return summary;
+          })(),
           fullWidth: true,
         },
       ]);

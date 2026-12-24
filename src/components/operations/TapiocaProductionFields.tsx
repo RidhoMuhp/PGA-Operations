@@ -341,6 +341,60 @@ export default function TapiocaProductionFields({
   const totalTeamCount =
     filledOperatorsCount + filledTechniciansCount + filledStaffRows.length;
 
+  const sumIntInputs = (inputs: string[]): number | null => {
+    const filled = inputs.map((s) => s.trim()).filter(Boolean);
+    if (filled.length === 0) return null;
+    let total = 0;
+    for (const item of filled) {
+      const n = Number(item);
+      if (!Number.isFinite(n) || !Number.isSafeInteger(n)) return null;
+      total += n;
+    }
+    return total;
+  };
+
+  const sumDecimalInputs = (inputs: string[]): number | null => {
+    const filled = inputs.map((s) => s.trim()).filter(Boolean);
+    if (filled.length === 0) return null;
+    let total = 0;
+    for (const item of filled) {
+      const n = Number(item);
+      if (!Number.isFinite(n) || n < 0) return null;
+      total += n;
+    }
+    return Math.round(total * 100) / 100;
+  };
+
+  const updateConveyorEntries = (
+    nextEntries: TapiocaProductionFormValues["conveyorEntries"],
+  ) => {
+    const safeEntries =
+      nextEntries.length > 0 ? nextEntries : [{ counter: "", difference: "" }];
+    const totalCounter = sumIntInputs(safeEntries.map((row) => row.counter));
+    const totalDiff = sumIntInputs(safeEntries.map((row) => row.difference));
+    onChange({
+      ...value,
+      conveyorEntries: safeEntries,
+      conveyorCounter: totalCounter === null ? "" : String(totalCounter),
+      counterDifference: totalDiff === null ? "" : String(totalDiff),
+    });
+  };
+
+  const updatePlasticRollEntries = (
+    nextEntries: TapiocaProductionFormValues["plasticRollEntries"],
+  ) => {
+    const safeEntries =
+      nextEntries.length > 0 ? nextEntries : [{ rollCount: "", kilograms: "" }];
+    const totalRolls = sumIntInputs(safeEntries.map((row) => row.rollCount));
+    const totalKg = sumDecimalInputs(safeEntries.map((row) => row.kilograms));
+    onChange({
+      ...value,
+      plasticRollEntries: safeEntries,
+      plasticRollCount: totalRolls === null ? "" : String(totalRolls),
+      plasticRollKilograms: totalKg === null ? "" : String(totalKg),
+    });
+  };
+
   const scrollToSection = (sectionId: string) => {
     document
       .getElementById(sectionId)
@@ -806,56 +860,189 @@ export default function TapiocaProductionFields({
         )}
       </section>
 
-      <section className="grid gap-4 border-t border-slate-100 p-5 sm:grid-cols-2 lg:grid-cols-4">
-        <FieldLabel label="Counter conveyor">
-          <input
-            type="number"
-            min="0"
-            step="1"
-            value={value.conveyorCounter}
-            onChange={(event) =>
-              onChange({ ...value, conveyorCounter: event.target.value })
-            }
-            className={`${controlBaseClass} tabular min-h-10`}
-          />
-        </FieldLabel>
-        <FieldLabel label="Selisih counter">
-          <input
-            type="number"
-            step="1"
-            value={value.counterDifference}
-            onChange={(event) =>
-              onChange({ ...value, counterDifference: event.target.value })
-            }
-            className={`${controlBaseClass} tabular min-h-10`}
-          />
-        </FieldLabel>
-        <FieldLabel label="Jumlah roll plastik (roll)">
-          <input
-            type="number"
-            min="0"
-            step="1"
-            value={value.plasticRollCount}
-            onChange={(event) =>
-              onChange({ ...value, plasticRollCount: event.target.value })
-            }
-            placeholder="0"
-            className={`${controlBaseClass} tabular min-h-10`}
-          />
-        </FieldLabel>
-        <FieldLabel label="Berat plastik roll (kg)">
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            value={value.plasticRollKilograms}
-            onChange={(event) =>
-              onChange({ ...value, plasticRollKilograms: event.target.value })
-            }
-            placeholder="0.00"
-            className={`${controlBaseClass} tabular min-h-10`}
-          />
-        </FieldLabel>
+      <section className="grid gap-4 border-t border-slate-100 p-5 lg:grid-cols-2">
+        {/* Counter Conveyor (multi-row manual) */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-semibold text-slate-900">
+                Counter Conveyor
+              </h4>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Klik Tambah Baris jika ada lebih dari satu pencatatan counter conveyor.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              disabled={value.conveyorEntries.length >= 20}
+              onClick={() =>
+                updateConveyorEntries([
+                  ...value.conveyorEntries,
+                  { counter: "", difference: "" },
+                ])
+              }
+            >
+              <Plus size={13} /> Tambah Baris
+            </Button>
+          </div>
+
+          <div className="mt-3 space-y-2.5">
+            {value.conveyorEntries.map((row, index) => (
+              <div
+                key={index}
+                className="grid gap-2.5 sm:grid-cols-[1fr_auto]"
+              >
+                <FieldLabel
+                  label={
+                    value.conveyorEntries.length > 1
+                      ? `Counter conveyor ${index + 1}`
+                      : "Counter conveyor"
+                  }
+                >
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={row.counter}
+                    onChange={(event) =>
+                      updateConveyorEntries(
+                        value.conveyorEntries.map((item, idx) =>
+                          idx === index
+                            ? { ...item, counter: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                    placeholder="0"
+                    className={`${controlCompactClass} tabular min-h-9`}
+                  />
+                </FieldLabel>
+                <Button
+                  type="button"
+                  variant="danger-outline"
+                  size="xs"
+                  disabled={value.conveyorEntries.length <= 1}
+                  onClick={() =>
+                    updateConveyorEntries(
+                      value.conveyorEntries.filter((_, idx) => idx !== index),
+                    )
+                  }
+                  className="self-end min-h-9"
+                  aria-label={`Hapus counter conveyor baris ${index + 1}`}
+                >
+                  <Trash2 size={13} />
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Plastik Roll: Jumlah Roll & Berat Kg (multi-row manual) */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-semibold text-slate-900">
+                Plastik Roll (Jumlah &amp; Berat)
+              </h4>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Klik Tambah Baris Roll jika ada lebih dari satu pencatatan plastik roll.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              disabled={value.plasticRollEntries.length >= 20}
+              onClick={() =>
+                updatePlasticRollEntries([
+                  ...value.plasticRollEntries,
+                  { rollCount: "", kilograms: "" },
+                ])
+              }
+            >
+              <Plus size={13} /> Tambah Baris Roll
+            </Button>
+          </div>
+
+          <div className="mt-3 space-y-2.5">
+            {value.plasticRollEntries.map((row, index) => (
+              <div
+                key={index}
+                className="grid gap-2.5 sm:grid-cols-[1fr_1fr_auto]"
+              >
+                <FieldLabel
+                  label={
+                    value.plasticRollEntries.length > 1
+                      ? `Jumlah roll ${index + 1} (roll)`
+                      : "Jumlah roll plastik (roll)"
+                  }
+                >
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={row.rollCount}
+                    onChange={(event) =>
+                      updatePlasticRollEntries(
+                        value.plasticRollEntries.map((item, idx) =>
+                          idx === index
+                            ? { ...item, rollCount: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                    placeholder="0"
+                    className={`${controlCompactClass} tabular min-h-9`}
+                  />
+                </FieldLabel>
+                <FieldLabel
+                  label={
+                    value.plasticRollEntries.length > 1
+                      ? `Berat roll ${index + 1} (kg)`
+                      : "Berat plastik roll (kg)"
+                  }
+                >
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={row.kilograms}
+                    onChange={(event) =>
+                      updatePlasticRollEntries(
+                        value.plasticRollEntries.map((item, idx) =>
+                          idx === index
+                            ? { ...item, kilograms: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                    placeholder="0.00"
+                    className={`${controlCompactClass} tabular min-h-9`}
+                  />
+                </FieldLabel>
+                <Button
+                  type="button"
+                  variant="danger-outline"
+                  size="xs"
+                  disabled={value.plasticRollEntries.length <= 1}
+                  onClick={() =>
+                    updatePlasticRollEntries(
+                      value.plasticRollEntries.filter(
+                        (_, idx) => idx !== index,
+                      ),
+                    )
+                  }
+                  className="self-end min-h-9"
+                  aria-label={`Hapus plastik roll baris ${index + 1}`}
+                >
+                  <Trash2 size={13} />
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
       </section>
 
       <section

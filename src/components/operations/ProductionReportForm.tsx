@@ -1326,13 +1326,65 @@ export default function ProductionReportForm({
         kilograms: parseAmount(row.kilograms, false),
         sacks: parseAmount(row.sacks, true),
       }));
-      const conveyorCounter = parseAmount(tapioca.conveyorCounter, true);
-      const counterDifference = parseSignedAmount(tapioca.counterDifference, true);
-      const plasticRollCount = parseAmount(tapioca.plasticRollCount, true);
-      const plasticRollKilograms = parseAmount(
-        tapioca.plasticRollKilograms,
-        false,
+      const activeConveyorEntries = tapioca.conveyorEntries
+        .filter(
+          (row) => row.counter.trim() !== "" || row.difference.trim() !== "",
+        )
+        .map((row) => ({
+          counter: parseAmount(row.counter, true),
+          difference: parseSignedAmount(row.difference, true),
+        }));
+      const activePlasticRollEntries = tapioca.plasticRollEntries
+        .filter(
+          (row) => row.rollCount.trim() !== "" || row.kilograms.trim() !== "",
+        )
+        .map((row) => ({
+          rollCount: parseAmount(row.rollCount, true),
+          kilograms: parseAmount(row.kilograms, false),
+        }));
+
+      const hasInvalidConveyorEntry = activeConveyorEntries.some(
+        (row) => row.counter === undefined || row.difference === undefined,
       );
+      const hasInvalidPlasticRollEntry = activePlasticRollEntries.some(
+        (row) => row.rollCount === undefined || row.kilograms === undefined,
+      );
+
+      const conveyorCounterValues = activeConveyorEntries
+        .map((row) => row.counter)
+        .filter((val): val is number => typeof val === "number");
+      const counterDiffValues = activeConveyorEntries
+        .map((row) => row.difference)
+        .filter((val): val is number => typeof val === "number");
+      const plasticRollCountValues = activePlasticRollEntries
+        .map((row) => row.rollCount)
+        .filter((val): val is number => typeof val === "number");
+      const plasticRollKgValues = activePlasticRollEntries
+        .map((row) => row.kilograms)
+        .filter((val): val is number => typeof val === "number");
+
+      const conveyorCounter = hasInvalidConveyorEntry
+        ? undefined
+        : conveyorCounterValues.length > 0
+          ? conveyorCounterValues.reduce((sum, val) => sum + val, 0)
+          : parseAmount(tapioca.conveyorCounter, true);
+      const counterDifference = hasInvalidConveyorEntry
+        ? undefined
+        : counterDiffValues.length > 0
+          ? counterDiffValues.reduce((sum, val) => sum + val, 0)
+          : parseSignedAmount(tapioca.counterDifference, true);
+      const plasticRollCount = hasInvalidPlasticRollEntry
+        ? undefined
+        : plasticRollCountValues.length > 0
+          ? plasticRollCountValues.reduce((sum, val) => sum + val, 0)
+          : parseAmount(tapioca.plasticRollCount, true);
+      const plasticRollKilograms = hasInvalidPlasticRollEntry
+        ? undefined
+        : plasticRollKgValues.length > 0
+          ? Math.round(
+              plasticRollKgValues.reduce((sum, val) => sum + val, 0) * 100,
+            ) / 100
+          : parseAmount(tapioca.plasticRollKilograms, false);
 
       if (
         machineCounters.some(
@@ -1415,8 +1467,24 @@ export default function ProductionReportForm({
         })),
         conveyorCounter,
         counterDifference,
+        ...(activeConveyorEntries.length > 1
+          ? {
+              conveyorCounterEntries: activeConveyorEntries.map((row) => ({
+                counter: row.counter ?? null,
+                difference: row.difference ?? null,
+              })),
+            }
+          : {}),
         ...(plasticRollCount !== null ? { plasticRollCount } : {}),
         plasticRollKilograms,
+        ...(activePlasticRollEntries.length > 1
+          ? {
+              plasticRollEntries: activePlasticRollEntries.map((row) => ({
+                rollCount: row.rollCount ?? null,
+                kilograms: row.kilograms ?? null,
+              })),
+            }
+          : {}),
         wasteTotals: {
           rejectSheets: wasteTotals.rejectSheets ?? null,
           wastePeKg: wasteTotals.wastePeKg ?? null,
@@ -1456,7 +1524,6 @@ export default function ProductionReportForm({
               (row.task === "tumpah" && row.machineNumber === null),
           ) ||
           tapiocaProduction.conveyorCounter === null ||
-          tapiocaProduction.counterDifference === null ||
           tapiocaProduction.plasticRollKilograms === null ||
           tapiocaProduction.wasteRecords.some(
             (row) =>
@@ -1472,7 +1539,7 @@ export default function ProductionReportForm({
           ))
       ) {
         setError(
-          "Untuk submit, isi operator, teknisi, counter mesin, tugas staf, counter conveyor, selisih, timbangan plastik roll, minimal satu hasil produksi, dan minimal satu bahan baku. Lengkapi mesin/warna pada tugas packing dan mesin pada tugas tumpah.",
+          "Untuk submit, isi operator, teknisi, counter mesin, tugas staf, counter conveyor, timbangan plastik roll, minimal satu hasil produksi, dan minimal satu bahan baku. Lengkapi mesin/warna pada tugas packing dan mesin pada tugas tumpah.",
         );
         return;
       }

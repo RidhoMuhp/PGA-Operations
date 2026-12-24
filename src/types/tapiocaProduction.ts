@@ -58,6 +58,16 @@ export interface TapiocaWasteTotals {
   wasteCardboardRollKg: number | null;
 }
 
+export interface TapiocaConveyorEntry {
+  counter: number | null;
+  difference: number | null;
+}
+
+export interface TapiocaPlasticRollEntry {
+  rollCount: number | null;
+  kilograms: number | null;
+}
+
 export interface TapiocaProduction {
   selectedProductTypes: TapiocaProductType[];
   operatorNames: string[];
@@ -66,8 +76,10 @@ export interface TapiocaProduction {
   staffAssignments: TapiocaStaffAssignment[];
   conveyorCounter: number | null;
   counterDifference: number | null;
+  conveyorCounterEntries?: TapiocaConveyorEntry[];
   plasticRollCount?: number | null;
   plasticRollKilograms: number | null;
+  plasticRollEntries?: TapiocaPlasticRollEntry[];
   wasteTotals: TapiocaWasteTotals;
   wasteRecords: TapiocaWasteRecord[];
   products: {
@@ -100,8 +112,16 @@ export interface TapiocaProductionFormValues {
   }[];
   conveyorCounter: string;
   counterDifference: string;
+  conveyorEntries: {
+    counter: string;
+    difference: string;
+  }[];
   plasticRollCount: string;
   plasticRollKilograms: string;
+  plasticRollEntries: {
+    rollCount: string;
+    kilograms: string;
+  }[];
   wasteTotals: {
     rejectSheets: string;
     wastePeKg: string;
@@ -166,8 +186,30 @@ export function createTapiocaProductionFormValues(
         ],
     conveyorCounter: toInput(saved?.conveyorCounter),
     counterDifference: toInput(saved?.counterDifference),
+    conveyorEntries: saved?.conveyorCounterEntries?.length
+      ? saved.conveyorCounterEntries.map((row) => ({
+          counter: toInput(row.counter),
+          difference: toInput(row.difference),
+        }))
+      : [
+          {
+            counter: toInput(saved?.conveyorCounter),
+            difference: toInput(saved?.counterDifference),
+          },
+        ],
     plasticRollCount: toInput(saved?.plasticRollCount),
     plasticRollKilograms: toInput(saved?.plasticRollKilograms),
+    plasticRollEntries: saved?.plasticRollEntries?.length
+      ? saved.plasticRollEntries.map((row) => ({
+          rollCount: toInput(row.rollCount),
+          kilograms: toInput(row.kilograms),
+        }))
+      : [
+          {
+            rollCount: toInput(saved?.plasticRollCount),
+            kilograms: toInput(saved?.plasticRollKilograms),
+          },
+        ],
     wasteTotals: {
       rejectSheets: toInput(saved?.wasteTotals.rejectSheets),
       wastePeKg: toInput(saved?.wasteTotals.wastePeKg),

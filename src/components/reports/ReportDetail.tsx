@@ -1141,14 +1141,30 @@ export default function ReportDetail({
                   <dt className="text-xs text-slate-500">Counter conveyor</dt>
                   <dd className="tabular mt-1 font-medium text-slate-900">
                     {tapiocaProduction.conveyorCounter?.toLocaleString("id-ID") ?? "—"}
+                    {tapiocaProduction.conveyorCounterEntries &&
+                      tapiocaProduction.conveyorCounterEntries.length > 1 && (
+                        <p className="mt-0.5 text-[11px] font-normal text-slate-500">
+                          {tapiocaProduction.conveyorCounterEntries
+                            .map(
+                              (entry, i) =>
+                                `#${i + 1}: ${entry.counter?.toLocaleString("id-ID") ?? "—"}`,
+                            )
+                            .join(" · ")}
+                        </p>
+                      )}
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Selisih counter</dt>
-                  <dd className="tabular mt-1 font-medium text-slate-900">
-                    {tapiocaProduction.counterDifference?.toLocaleString("id-ID") ?? "—"}
-                  </dd>
-                </div>
+                {tapiocaProduction.counterDifference !== null &&
+                  tapiocaProduction.counterDifference !== undefined && (
+                    <div>
+                      <dt className="text-xs text-slate-500">Selisih counter</dt>
+                      <dd className="tabular mt-1 font-medium text-slate-900">
+                        {tapiocaProduction.counterDifference.toLocaleString(
+                          "id-ID",
+                        )}
+                      </dd>
+                    </div>
+                  )}
                 <div className="sm:col-span-2">
                   <dt className="text-xs text-slate-500">
                     Plastik roll (jumlah &amp; berat)
@@ -1166,6 +1182,17 @@ export default function ReportDetail({
                     {tapiocaProduction.plasticRollKilograms?.toLocaleString("id-ID") ??
                       "—"}{" "}
                     kg
+                    {tapiocaProduction.plasticRollEntries &&
+                      tapiocaProduction.plasticRollEntries.length > 1 && (
+                        <p className="mt-0.5 text-[11px] font-normal text-slate-500">
+                          {tapiocaProduction.plasticRollEntries
+                            .map(
+                              (entry, i) =>
+                                `#${i + 1}: ${entry.rollCount?.toLocaleString("id-ID") ?? "—"} roll (${entry.kilograms?.toLocaleString("id-ID") ?? "—"} kg)`,
+                            )
+                            .join(" · ")}
+                        </p>
+                      )}
                   </dd>
                 </div>
               </dl>

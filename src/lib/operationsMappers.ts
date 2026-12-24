@@ -383,10 +383,29 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
       })),
       conveyorCounter: report.tapiocaProduction.conveyorCounter,
       counterDifference: report.tapiocaProduction.counterDifference,
+      ...(report.tapiocaProduction.conveyorCounterEntries !== undefined
+        ? {
+            conveyorCounterEntries:
+              report.tapiocaProduction.conveyorCounterEntries.map((row) => ({
+                counter: row.counter,
+                difference: row.difference,
+              })),
+          }
+        : {}),
       ...(report.tapiocaProduction.plasticRollCount !== undefined
         ? { plasticRollCount: report.tapiocaProduction.plasticRollCount }
         : {}),
       plasticRollKilograms: report.tapiocaProduction.plasticRollKilograms,
+      ...(report.tapiocaProduction.plasticRollEntries !== undefined
+        ? {
+            plasticRollEntries: report.tapiocaProduction.plasticRollEntries.map(
+              (row) => ({
+                rollCount: row.rollCount,
+                kilograms: row.kilograms,
+              }),
+            ),
+          }
+        : {}),
       wasteTotals: {
         rejectSheets: report.tapiocaProduction.wasteTotals.rejectSheets,
         wastePeKg: report.tapiocaProduction.wasteTotals.wastePeKg,
