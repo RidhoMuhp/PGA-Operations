@@ -56,6 +56,8 @@ export const operationalTerminalShortCodes: Record<string, string> = {
   "TERM-TRUCK-SWEEP-01": "SPU-MBL",
   "TERM-SIFTING-01": "AYK",
   "TERM-FORKLIFT-01": "FKL",
+  "TERM-TECHNICIAN-01": "TEK",
+  "TERM-CHECKER-01": "CHK",
 };
 
 export const operationalTerminalLabels: Record<string, string> = {
@@ -70,6 +72,8 @@ export const operationalTerminalLabels: Record<string, string> = {
   "TERM-TRUCK-SWEEP-01": "Sapu Mobil",
   "TERM-SIFTING-01": "Ayak",
   "TERM-FORKLIFT-01": "Forklift",
+  "TERM-TECHNICIAN-01": "Teknisi",
+  "TERM-CHECKER-01": "Checker",
 };
 
 export function getOperationalTerminalShortCode(

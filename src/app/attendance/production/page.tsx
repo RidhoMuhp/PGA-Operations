@@ -36,6 +36,7 @@ import {
   TableLoadingRow,
 } from "@/components/ui";
 import {
+  CHECKER_TERMINAL_ID,
   CLEANING_WORK_UNIT_TERMINAL_ID,
   FORKLIFT_TERMINAL_ID,
   GARDENER_TERMINAL_ID,
@@ -46,6 +47,7 @@ import {
   PLASTIC_PRESS_TERMINAL_ID,
   SACK_FOLDING_TERMINAL_ID,
   SIFTING_TERMINAL_ID,
+  TECHNICIAN_TERMINAL_ID,
   TRUCK_SWEEPING_TERMINAL_ID,
 } from "@/data/mockOperations";
 import {
@@ -195,6 +197,30 @@ const WORK_POSITION_ORDER: WorkPositionDefinition[] = [
       divisionId: "operations",
       productionTypeId: null,
       location: "Helper Teknisi",
+    },
+  },
+  {
+    terminalId: TECHNICIAN_TERMINAL_ID,
+    productionTypeId: null,
+    label: "Teknisi",
+    group: "Pekerjaan Lainnya",
+    fallbackTerminal: {
+      id: TECHNICIAN_TERMINAL_ID,
+      divisionId: "operations",
+      productionTypeId: null,
+      location: "Teknisi",
+    },
+  },
+  {
+    terminalId: CHECKER_TERMINAL_ID,
+    productionTypeId: null,
+    label: "Checker",
+    group: "Pekerjaan Lainnya",
+    fallbackTerminal: {
+      id: CHECKER_TERMINAL_ID,
+      divisionId: "operations",
+      productionTypeId: null,
+      location: "Checker",
     },
   },
   {
@@ -586,6 +612,10 @@ export default function ProductionAttendanceCenterPage() {
           Posisi berikut memerlukan migrasi database (
           <code className="font-mono text-xs">
             20261212_attendance_center_terminals.sql
+          </code>{" "}
+          /{" "}
+          <code className="font-mono text-xs">
+            20261224_technician_and_checker_terminals.sql
           </code>
           ):{" "}
           <strong>{missingPositions.map((item) => item.label).join(", ")}</strong>.

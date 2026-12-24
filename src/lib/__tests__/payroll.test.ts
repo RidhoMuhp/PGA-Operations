@@ -1428,4 +1428,160 @@ describe("Payroll RBAC (HRD, Manager, Developer) & Server Validation", () => {
     expect(emp1Daily.totalConfirmedPay).toBe(131000);
     expect(emp1Daily.status).toBe("ready");
   });
+
+  it("calculates Checker (TERM-CHECKER-01) at Rp136.000/hari and line-free Teknisi (TERM-TECHNICIAN-01) as daily_machine", () => {
+    const extendedRates: PayrollRateConfig[] = [
+      ...BASE_RATES,
+      {
+        id: "rate-daily-checker",
+        rateCategory: "daily_standard",
+        code: "HARIAN-CHECKER",
+        label: "Tarif Harian Checker",
+        employeeId: null,
+        productVariant: "checker",
+        unit: "hari",
+        rateAmount: 136000,
+        effectiveFrom: "2026-01-01",
+        effectiveTo: null,
+        isActive: true,
+        notes: null,
+        createdBy: "HRD",
+        updatedBy: "HRD",
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+    ];
+    const extendedRules: PayrollActivityRule[] = [
+      ...BASE_RULES,
+      {
+        id: "rule-ops-technician",
+        ruleCode: "RULE-OPS-TECHNICIAN",
+        label: "Teknisi (Bebas Lini)",
+        divisionId: "operations",
+        terminalId: "TERM-TECHNICIAN-01",
+        productionTypeId: null,
+        attendanceRole: null,
+        payrollScheme: "daily_machine",
+        priority: 26,
+        isActive: true,
+        notes: null,
+        updatedBy: "Sistem",
+        updatedAt: "2026-12-24T00:00:00Z",
+      },
+      {
+        id: "rule-ops-checker",
+        ruleCode: "RULE-OPS-CHECKER",
+        label: "Checker",
+        divisionId: "operations",
+        terminalId: "TERM-CHECKER-01",
+        productionTypeId: null,
+        attendanceRole: null,
+        payrollScheme: "daily_standard",
+        priority: 34,
+        isActive: true,
+        notes: null,
+        updatedBy: "Sistem",
+        updatedAt: "2026-12-24T00:00:00Z",
+      },
+    ];
+
+    // Verify resolveEffectiveRate isolates checker variant from standard daily_standard
+    expect(
+      resolveEffectiveRate(extendedRates, {
+        rateCategory: "daily_standard",
+        workDate: "2026-12-24",
+        productVariant: "checker",
+      })?.rateAmount,
+    ).toBe(136000);
+    expect(
+      resolveEffectiveRate(extendedRates, {
+        rateCategory: "daily_standard",
+        workDate: "2026-12-24",
+      })?.rateAmount,
+    ).toBe(131000);
+
+    // Verify validation allows optional productVariant on daily_standard
+    const checkerRatePayload = validateCreateRatePayload({
+      rateCategory: "daily_standard",
+      code: "HARIAN-CHECKER",
+      label: "Tarif Harian Checker",
+      productVariant: "checker",
+      unit: "hari",
+      rateAmount: 136000,
+      effectiveFrom: "2026-01-01",
+      reason: "Tarif baru checker",
+    });
+    expect(checkerRatePayload.productVariant).toBe("checker");
+    expect(checkerRatePayload.rateAmount).toBe(136000);
+
+    const result = calculatePayrollPeriod({
+      startDate: "2026-12-24",
+      endDate: "2026-12-24",
+      employees: EMPLOYEES,
+      attendanceRecords: [
+        // EMP-001 works as line-free Teknisi (TERM-TECHNICIAN-01) -> daily_machine Rp155.000
+        {
+          id: "att-tek-1",
+          employeeId: "EMP-001",
+          divisionId: "operations",
+          terminalId: "TERM-TECHNICIAN-01",
+          workDate: "2026-12-24",
+          scannedAt: "2026-12-24T00:00:00Z",
+          checkInAt: "2026-12-24T00:00:00Z",
+          checkOutAt: "2026-12-24T08:00:00Z",
+          workDurationMinutes: 480,
+          method: "barcode",
+        },
+        // EMP-002 works as Checker (TERM-CHECKER-01) -> daily_standard variant checker Rp136.000
+        {
+          id: "att-chk-1",
+          employeeId: "EMP-002",
+          divisionId: "operations",
+          terminalId: "TERM-CHECKER-01",
+          workDate: "2026-12-24",
+          scannedAt: "2026-12-24T00:00:00Z",
+          checkInAt: "2026-12-24T00:00:00Z",
+          checkOutAt: "2026-12-24T08:00:00Z",
+          workDurationMinutes: 480,
+          method: "barcode",
+        },
+        // EMP-003 works as regular Kebersihan (TERM-CLEANING-OPS-01) -> daily_standard Rp131.000
+        {
+          id: "att-cln-1",
+          employeeId: "EMP-003",
+          divisionId: "operations",
+          terminalId: "TERM-CLEANING-OPS-01",
+          workDate: "2026-12-24",
+          scannedAt: "2026-12-24T00:00:00Z",
+          checkInAt: "2026-12-24T00:00:00Z",
+          checkOutAt: "2026-12-24T08:00:00Z",
+          workDurationMinutes: 480,
+          method: "barcode",
+        },
+      ],
+      operationsReports: [],
+      rateConfigs: extendedRates,
+      activityRules: extendedRules,
+      calculatedBy: "HRD",
+    });
+
+    const emp1 = result.employeeSummaries.find((s) => s.employeeId === "EMP-001")!;
+    const emp2 = result.employeeSummaries.find((s) => s.employeeId === "EMP-002")!;
+    const emp3 = result.employeeSummaries.find((s) => s.employeeId === "EMP-003")!;
+
+    expect(emp1.dailyMachineDays).toBe(1);
+    expect(emp1.dailyMachineAmount).toBe(155000);
+    expect(emp1.totalConfirmedPay).toBe(155000);
+    expect(emp1.status).toBe("ready");
+
+    expect(emp2.dailyStandardDays).toBe(1);
+    expect(emp2.dailyStandardAmount).toBe(136000);
+    expect(emp2.totalConfirmedPay).toBe(136000);
+    expect(emp2.status).toBe("ready");
+
+    expect(emp3.dailyStandardDays).toBe(1);
+    expect(emp3.dailyStandardAmount).toBe(131000);
+    expect(emp3.totalConfirmedPay).toBe(131000);
+    expect(emp3.status).toBe("ready");
+  });
 });

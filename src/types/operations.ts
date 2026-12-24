@@ -61,7 +61,6 @@ export const activeAttendanceRoleOptions = [
   { value: "pallet_output", label: "Pallet hasil" },
   { value: "pallet_material", label: "Pallet bahan baku" },
   { value: "machine_operator", label: "Operator mesin" },
-  { value: "technician", label: "Teknisi" },
 ] as const;
 
 export type AttendanceRole = (typeof attendanceRoleOptions)[number]["value"];
@@ -71,6 +70,7 @@ export const employeePositionOptions = [
   "Tumpah",
   "Pallet Hasil",
   "Teknisi",
+  "Checker",
   "Operator Mesin",
   "Staff Produksi",
   "Petugas Gudang",

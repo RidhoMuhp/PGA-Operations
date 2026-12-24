@@ -237,6 +237,7 @@ export function resolveEffectiveRate(
       return false;
     }
     if (
+      params.rateCategory === "daily_standard" ||
       params.rateCategory === "piecework_kanji" ||
       params.rateCategory === "piecework_cinnamon"
     ) {
@@ -430,10 +431,17 @@ export function calculatePayrollPeriod(
     // (or manual present attendance).
     const anyIncomplete = items.some((item) => !isAttendanceComplete(item.record));
 
+    const dailyStandardVariant =
+      singleScheme === "daily_standard" &&
+      items.some((item) => item.record.terminalId === "TERM-CHECKER-01")
+        ? "checker"
+        : null;
+
     const effectiveRate = resolveEffectiveRate(input.rateConfigs, {
       rateCategory: singleScheme,
       workDate,
       employeeId: singleScheme === "daily_machine" ? employeeId : null,
+      productVariant: dailyStandardVariant,
     });
 
     items.forEach((item, index) => {
@@ -468,7 +476,9 @@ export function calculatePayrollPeriod(
         const missingMsg =
           singleScheme === "daily_machine"
             ? `Tarif Harian Mesin untuk ${emp?.name ?? employeeId} (${employeeId}) belum diatur di Master Tarif pada tanggal ${workDate}.`
-            : `Tarif Harian Biasa aktif tidak ditemukan pada tanggal ${workDate}.`;
+            : dailyStandardVariant === "checker"
+              ? `Tarif Harian Checker (HARIAN-CHECKER) aktif tidak ditemukan pada tanggal ${workDate}.`
+              : `Tarif Harian Biasa aktif tidak ditemukan pada tanggal ${workDate}.`;
 
         dailyEntries.push({
           employeeId,

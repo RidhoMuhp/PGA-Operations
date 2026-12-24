@@ -330,7 +330,6 @@ export default function AttendanceBarcodeScanner({
     "pallet_output",
     "pallet_material",
     "machine_operator",
-    "technician",
   ];
   const orderedProductionRoles = productionJobOrder
     .map((roleValue) =>
@@ -369,7 +368,7 @@ export default function AttendanceBarcodeScanner({
         setFeedback({
           success: false,
           message: hasPositionSelector
-            ? "Pilih pekerjaan (Packing / Tumpah / Pallet hasil / Pallet bahan baku / Operator mesin / Teknisi) sebelum memindai barcode."
+            ? "Pilih pekerjaan (Packing / Tumpah / Pallet hasil / Pallet bahan baku / Operator mesin) sebelum memindai barcode."
             : "Pilih kategori absensi sebelum memindai barcode.",
         });
         return;
@@ -573,7 +572,7 @@ export default function AttendanceBarcodeScanner({
       setFeedback({
         success: false,
         message: hasPositionSelector
-          ? "Pilih pekerjaan (Staf produksi / Operator mesin / Teknisi) sebelum membuka kamera."
+          ? "Pilih pekerjaan (Packing / Tumpah / Pallet hasil / Pallet bahan baku / Operator mesin) sebelum membuka kamera."
           : "Pilih kategori absensi sebelum membuka kamera.",
       });
       return;

@@ -21,6 +21,7 @@ import ExportActionBar from "@/components/operations/ExportActionBar";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { Badge, Button, PageHeader, StatCard } from "@/components/ui";
 import {
+  CHECKER_TERMINAL_ID,
   CLEANING_WORK_UNIT_TERMINAL_ID,
   FORKLIFT_TERMINAL_ID,
   GARDENER_TERMINAL_ID,
@@ -32,6 +33,7 @@ import {
   PLASTIC_PRESS_TERMINAL_ID,
   SACK_FOLDING_TERMINAL_ID,
   SIFTING_TERMINAL_ID,
+  TECHNICIAN_TERMINAL_ID,
   TRUCK_SWEEPING_TERMINAL_ID,
 } from "@/data/mockOperations";
 import {
@@ -46,6 +48,8 @@ const PRODUCTION_EXTRA_TERMINAL_IDS = [
   SACK_FOLDING_TERMINAL_ID,
   PALLET_MATERIAL_TERMINAL_ID,
   HELPER_TECHNICIAN_TERMINAL_ID,
+  TECHNICIAN_TERMINAL_ID,
+  CHECKER_TERMINAL_ID,
   TRUCK_SWEEPING_TERMINAL_ID,
   SIFTING_TERMINAL_ID,
   FORKLIFT_TERMINAL_ID,

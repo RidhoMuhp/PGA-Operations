@@ -27,6 +27,7 @@ import {
   getLocalDateString,
   isTapiocaProductionTypeId,
   ProductionType,
+  TECHNICIAN_TERMINAL_ID,
 } from "@/data/mockOperations";
 import AttendanceNameInput from "@/components/operations/AttendanceNameInput";
 import ProductionLineIcon from "@/components/operations/ProductionLineIcon";
@@ -334,22 +335,31 @@ export default function ProductionReportForm({
     const isTapioca = isTapiocaProductionTypeId(type.id);
     if (type.id === "maizena-rk" || type.id === "sagu" || isTapioca) {
       for (const record of data.attendance) {
-        const matchesLine = isTapioca
-          ? isTapiocaProductionTypeId(record.productionTypeId)
-          : record.productionTypeId === type.id;
         if (
           record.workDate !== reportDate ||
-          !matchesLine ||
-          !record.attendanceRole ||
           (record.attendanceStatus && record.attendanceStatus !== "present")
         ) {
           continue;
         }
+        // Line-free Teknisi (TERM-TECHNICIAN-01) can work across all production lines
+        const isLineFreeTechnician = record.terminalId === TECHNICIAN_TERMINAL_ID;
+        const matchesLine = isTapioca
+          ? isTapiocaProductionTypeId(record.productionTypeId)
+          : record.productionTypeId === type.id;
+
+        const targetRole: AttendanceRole | null = isLineFreeTechnician
+          ? "technician"
+          : matchesLine && record.attendanceRole
+            ? record.attendanceRole
+            : null;
+        if (!targetRole) {
+          continue;
+        }
         const employee = data.employees.find((item) => item.id === record.employeeId);
         if (employee && !employee.isTestRecord) {
-          const previous = presentByRole[record.attendanceRole].get(employee.id);
+          const previous = presentByRole[targetRole].get(employee.id);
           const extractedMachine = extractWorkMachineFromNotes(record.notes);
-          presentByRole[record.attendanceRole].set(employee.id, {
+          presentByRole[targetRole].set(employee.id, {
             id: employee.id,
             name: employee.name,
             workMachine: extractedMachine ?? previous?.workMachine ?? null,

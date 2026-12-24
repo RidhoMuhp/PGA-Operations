@@ -147,6 +147,8 @@ export const HELPER_TECHNICIAN_TERMINAL_ID = "TERM-HELPER-TECH-01";
 export const TRUCK_SWEEPING_TERMINAL_ID = "TERM-TRUCK-SWEEP-01";
 export const SIFTING_TERMINAL_ID = "TERM-SIFTING-01";
 export const FORKLIFT_TERMINAL_ID = "TERM-FORKLIFT-01";
+export const TECHNICIAN_TERMINAL_ID = "TERM-TECHNICIAN-01";
+export const CHECKER_TERMINAL_ID = "TERM-CHECKER-01";
 
 export const operationalWorkUnitTerminalIds = [
   HELPER_GUDANG_TERMINAL_ID,
@@ -159,6 +161,8 @@ export const operationalWorkUnitTerminalIds = [
   TRUCK_SWEEPING_TERMINAL_ID,
   SIFTING_TERMINAL_ID,
   FORKLIFT_TERMINAL_ID,
+  TECHNICIAN_TERMINAL_ID,
+  CHECKER_TERMINAL_ID,
 ] as const;
 
 export function isGeneralAttendanceTerminal(
@@ -227,6 +231,18 @@ export const attendanceTerminals: AttendanceTerminal[] = [
     divisionId: "operations",
     productionTypeId: null,
     location: "Helper Teknisi",
+  },
+  {
+    id: TECHNICIAN_TERMINAL_ID,
+    divisionId: "operations",
+    productionTypeId: null,
+    location: "Teknisi",
+  },
+  {
+    id: CHECKER_TERMINAL_ID,
+    divisionId: "operations",
+    productionTypeId: null,
+    location: "Checker",
   },
   {
     id: TRUCK_SWEEPING_TERMINAL_ID,

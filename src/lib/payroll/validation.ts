@@ -150,6 +150,10 @@ export function validateCreateRatePayload(body: unknown): CreateRatePayload {
     if (unit !== "hari") {
       throw new PayrollDomainError("Tarif Harian Biasa harus bersatuan 'hari'.", 400);
     }
+    const rawVariant = parseOptionalText(data.productVariant, 80);
+    productVariant = rawVariant
+      ? rawVariant.toLowerCase().replace(/[^a-z0-9_]+/g, "_")
+      : null;
   } else {
     productVariant = assertNonEmptyText(
       data.productVariant,

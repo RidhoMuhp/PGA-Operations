@@ -190,9 +190,12 @@ export default function PayrollMasterRatesPage() {
           label: newLabel,
           employeeId: newCategory === "daily_machine" ? newEmployeeId : null,
           productVariant:
-            newCategory === "piecework_kanji" || newCategory === "piecework_cinnamon"
+            newCategory === "piecework_kanji" ||
+            newCategory === "piecework_cinnamon"
               ? newProductVariant
-              : null,
+              : newCategory === "daily_standard" && newProductVariant.trim()
+                ? newProductVariant.trim().toLowerCase()
+                : null,
           unit,
           rateAmount: Number(newRateAmount),
           effectiveFrom: newEffectiveFrom,
@@ -496,7 +499,12 @@ export default function PayrollMasterRatesPage() {
                         <tr key={rate.id} className="hover:bg-slate-50/70">
                           <td className="px-4 py-3">
                             <p className="font-semibold text-slate-900">{rate.label}</p>
-                            <p className="text-xs text-slate-500">{rate.code}</p>
+                            <p className="text-xs text-slate-500">
+                              {rate.code}
+                              {activeTab === "daily_standard" && rate.productVariant
+                                ? ` · varian: ${rate.productVariant}`
+                                : ""}
+                            </p>
                           </td>
                           {activeTab === "daily_machine" && (
                             <td className="px-4 py-3">
@@ -779,6 +787,18 @@ export default function PayrollMasterRatesPage() {
                   </option>
                 ))}
               </select>
+            </FieldLabel>
+          )}
+
+          {newCategory === "daily_standard" && (
+            <FieldLabel label="Varian Pekerjaan (opsional, mis. checker — kosongkan untuk Harian Biasa standar)">
+              <input
+                type="text"
+                value={newProductVariant}
+                onChange={(e) => setNewProductVariant(e.target.value)}
+                className={`${controlBaseClass} min-h-10 font-mono`}
+                placeholder="Kosongkan untuk standar atau isi mis. checker"
+              />
             </FieldLabel>
           )}
 
