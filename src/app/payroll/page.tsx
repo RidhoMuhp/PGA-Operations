@@ -105,11 +105,13 @@ function getMondaySaturdayFromIso(
 }
 
 export default function PayrollDashboardPage() {
-  const { authenticated, role } = useAuthSession();
-  const canAccessManualTest = canRoleAccessPath(
-    authenticated ? role : null,
-    "/payroll/manual-test",
-  );
+  const { authenticated, role, devManualToolsEnabled } = useAuthSession();
+  const canAccessManualTest =
+    devManualToolsEnabled &&
+    canRoleAccessPath(
+      authenticated ? role : null,
+      "/payroll/manual-test",
+    );
   const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
   const [loading, setLoading] = useState(true);
   const [liveEstimate, setLiveEstimate] =

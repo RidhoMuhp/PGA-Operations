@@ -1,4 +1,5 @@
 import { authRoleMeta } from "@/lib/authRoles";
+import { isDevManualToolsEnabled } from "@/lib/devToolsAccess";
 import {
   getOperationsAuthConfigStatus,
   getOperationsSessionFromRequest,
@@ -12,6 +13,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const authEnforced = isOperationsAuthEnforced();
   const configStatus = getOperationsAuthConfigStatus();
+  const devManualToolsEnabled = isDevManualToolsEnabled();
   const session = getOperationsSessionFromRequest(request);
 
   if (session) {
@@ -21,6 +23,7 @@ export async function GET(request: Request) {
         authEnforced,
         authConfigured: true,
         authenticated: true,
+        devManualToolsEnabled,
         role: session.role,
         label: meta.label,
         shortLabel: meta.shortLabel,
@@ -37,6 +40,7 @@ export async function GET(request: Request) {
         authConfigured: isOperationsAuthConfigured(),
         configStatus: process.env.NODE_ENV === "production" ? undefined : configStatus,
         authenticated: true,
+        devManualToolsEnabled,
         role: devMeta.id,
         label: devMeta.label,
         shortLabel: devMeta.shortLabel,
@@ -51,6 +55,7 @@ export async function GET(request: Request) {
       authConfigured: isOperationsAuthConfigured(),
       configStatus: process.env.NODE_ENV === "production" ? undefined : configStatus,
       authenticated: false,
+      devManualToolsEnabled,
       role: null,
       label: null,
       shortLabel: null,

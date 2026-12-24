@@ -66,8 +66,9 @@ interface AttendanceCardItem {
 
 export default function AttendanceCenterPage() {
   const { data, ready } = useOperations();
-  const { authenticated, role } = useAuthSession();
-  const isDeveloper = authenticated && role === "developer";
+  const { authenticated, role, devManualToolsEnabled } = useAuthSession();
+  const isDeveloper =
+    authenticated && role === "developer" && devManualToolsEnabled;
   const [devManualOpen, setDevManualOpen] = useState(false);
   const today = getLocalDateString();
 

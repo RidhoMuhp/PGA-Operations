@@ -1,5 +1,6 @@
 import { GENERAL_ATTENDANCE_TERMINAL_ID } from "@/data/mockOperations";
 import { OPERATIONAL_ROLES } from "@/lib/authRoles";
+import { isDevManualToolsEnabled } from "@/lib/devToolsAccess";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import {
   calculateEffectiveWorkDurationMinutes,
@@ -74,6 +75,16 @@ export async function POST(request: Request) {
     typeof body.terminalId === "string" &&
     body.terminalId.trim().length > 0
   ) {
+    if (!isDevManualToolsEnabled()) {
+      return Response.json(
+        {
+          error:
+            "Input manual absensi Developer dinonaktifkan pada mode Production.",
+        },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
     const devUnavailable = getOperationsApiUnavailableResponse(request, {
       allowedRoles: ["developer"],
     });

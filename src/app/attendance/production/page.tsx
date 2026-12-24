@@ -2,12 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Clock3, Pencil, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowLeft, Clock3, Trash2, UserPlus, Users } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import AttendanceBarcodeScanner, {
   type ScannerPositionOption,
 } from "@/components/operations/AttendanceBarcodeScanner";
-import AttendanceRecordDialog from "@/components/operations/AttendanceRecordDialog";
 import DevManualAttendanceModal from "@/components/operations/DevManualAttendanceModal";
 import ExportActionBar from "@/components/operations/ExportActionBar";
 import { useOperations } from "@/components/operations/OperationsProvider";
@@ -286,11 +285,11 @@ export default function ProductionAttendanceCenterPage() {
     data,
     ready,
     persistenceError,
-    updateAttendanceRecord,
     deleteAttendanceRecord,
   } = useOperations();
-  const { authenticated, role } = useAuthSession();
+  const { authenticated, role, devManualToolsEnabled } = useAuthSession();
   const isDeveloper = authenticated && role === "developer";
+  const showDevManual = isDeveloper && devManualToolsEnabled;
   const [devManualOpen, setDevManualOpen] = useState(false);
   const [selectedTerminalId, setSelectedTerminalId] = useState(
     HELPER_GUDANG_TERMINAL_ID,
@@ -303,9 +302,6 @@ export default function ProductionAttendanceCenterPage() {
   );
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [editingRecord, setEditingRecord] = useState<AttendanceRecord | null>(
-    null,
-  );
   const [deletingRecordId, setDeletingRecordId] = useState("");
   const [actionFeedback, setActionFeedback] = useState<{
     success: boolean;
@@ -473,7 +469,7 @@ export default function ProductionAttendanceCenterPage() {
       record.reviewedAt ||
       deletingRecordId ||
       !window.confirm(
-        "Hapus catatan absensi ini? Data yang dihapus tidak dapat dikembalikan.",
+        "Hapus posisi absensi produksi ini? Sesi sebelumnya (Absensi Awal / posisi sebelumnya) akan otomatis dibuka kembali agar pegawai bisa langsung diabsen ke posisi baru.",
       )
     ) {
       return;
@@ -484,7 +480,8 @@ export default function ProductionAttendanceCenterPage() {
       await deleteAttendanceRecord(record.id);
       setActionFeedback({
         success: true,
-        message: "Catatan absensi berhasil dihapus.",
+        message:
+          "Catatan posisi absensi berhasil dihapus. Anda dapat langsung mencatat posisi baru untuk pegawai tersebut.",
       });
     } catch (error) {
       setActionFeedback({
@@ -563,7 +560,7 @@ export default function ProductionAttendanceCenterPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {isDeveloper && (
+            {showDevManual && (
               <Button
                 variant="primary"
                 size="sm"
@@ -995,27 +992,18 @@ export default function ProductionAttendanceCenterPage() {
                               Sudah ditinjau
                             </span>
                           ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => setEditingRecord(record)}
-                                aria-label={`Edit absensi ${employee?.name ?? record.employeeId}`}
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
-                              >
-                                <Pencil size={15} />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={deletingRecordId === record.id}
-                                onClick={() =>
-                                  void removeAttendanceRecord(record)
-                                }
-                                aria-label={`Hapus absensi ${employee?.name ?? record.employeeId}`}
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              disabled={deletingRecordId === record.id}
+                              onClick={() =>
+                                void removeAttendanceRecord(record)
+                              }
+                              aria-label={`Hapus absensi ${employee?.name ?? record.employeeId}`}
+                              title="Hapus posisi salah agar bisa langsung input posisi baru"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
+                            >
+                              <Trash2 size={15} />
+                            </button>
                           )}
                         </div>
                       </td>
@@ -1042,17 +1030,7 @@ export default function ProductionAttendanceCenterPage() {
         />
       </Card>
 
-      {editingRecord && (
-        <AttendanceRecordDialog
-          record={editingRecord}
-          employees={data.employees}
-          onClose={() => setEditingRecord(null)}
-          onSave={updateAttendanceRecord}
-          onDelete={deleteAttendanceRecord}
-        />
-      )}
-
-      {isDeveloper && devManualOpen && (
+      {showDevManual && devManualOpen && (
         <DevManualAttendanceModal
           open
           onClose={() => setDevManualOpen(false)}

@@ -720,9 +720,19 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           throw new Error("Respons penghapusan absensi tidak valid.");
         }
 
+        const reopenedRecord = isAttendanceRecord(payload.reopenedRecord)
+          ? payload.reopenedRecord
+          : null;
+
         setData((current) => ({
           ...current,
-          attendance: current.attendance.filter((record) => record.id !== recordId),
+          attendance: current.attendance
+            .filter((record) => record.id !== recordId)
+            .map((record) =>
+              reopenedRecord && record.id === reopenedRecord.id
+                ? reopenedRecord
+                : record,
+            ),
         }));
         setPersistenceError("");
         notifyPayrollSourceUpdated("attendance_deleted");

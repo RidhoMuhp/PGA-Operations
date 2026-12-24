@@ -956,4 +956,251 @@ describe("Developer-only manual terminal attendance (POST /api/operations/attend
     expect(unassignedRes.status).toBe(400);
     expect((await unassignedRes.json()).error).toContain("belum dihubungkan");
   });
+
+  it("blocks Developer terminal manual attendance API with 403 in production mode", async () => {
+    mockCurrentRole = "developer";
+    const originalNodeEnv = process.env.NODE_ENV;
+    const originalEnable = process.env.OPERATIONS_ENABLE_DEV_TOOLS;
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    delete process.env.OPERATIONS_ENABLE_DEV_TOOLS;
+
+    try {
+      const { POST } = await import(
+        "@/app/api/operations/attendance/manual/route"
+      );
+      const res = await POST(
+        new Request("http://localhost/api/operations/attendance/manual", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            employeeId: "EMP-001",
+            terminalId: "TERM-GENERAL-01",
+            workDate: "2026-12-24",
+            checkInAt: "2026-12-24T00:00:00.000Z",
+          }),
+        }),
+      );
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toContain("mode Production");
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV =
+        originalNodeEnv;
+      if (originalEnable !== undefined) {
+        process.env.OPERATIONS_ENABLE_DEV_TOOLS = originalEnable;
+      } else {
+        delete process.env.OPERATIONS_ENABLE_DEV_TOOLS;
+      }
+    }
+  });
+
+  it("re-opens Absensi Awal when deleting an active production position so the employee is not marked checked out", async () => {
+    mockCurrentRole = "production_spv";
+    const { DELETE } = await import(
+      "@/app/api/operations/attendance/[id]/route"
+    );
+
+    const wrongPosId = "11111111-1111-4111-8111-111111111111";
+    const awalId = "22222222-2222-4222-8222-222222222222";
+
+    mockQuery
+      // 1. select * target row (active TP-1K position)
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: wrongPosId,
+            employee_id: "EMP-001",
+            division_id: "production",
+            production_type_id: "tapioka-1kg",
+            terminal_id: "TERM-TAPIOKA-1KG-01",
+            attendance_role: "packing",
+            attendance_status: "present",
+            notes: "Dari Absensi Awal",
+            session_id: "TERM-TAPIOKA-1KG-01:2026-12-24",
+            work_date: "2026-12-24",
+            scanned_at: "2026-12-24T00:05:00.000Z",
+            check_in_at: "2026-12-24T00:05:00.000Z",
+            check_out_at: null,
+            work_duration_minutes: null,
+            method: "barcode",
+            reviewed_at: null,
+          },
+        ],
+      })
+      // 2. locked payroll periods check -> none
+      .mockResolvedValueOnce({ rows: [] })
+      // 3. delete unlocked payroll_daily_entries
+      .mockResolvedValueOnce({ rows: [] })
+      // 4. nullify unlocked payroll_piecework_participants
+      .mockResolvedValueOnce({ rows: [] })
+      // 5. delete attendance row
+      .mockResolvedValueOnce({ rows: [{ id: wrongPosId }] })
+      // 6. remaining rows on same work_date -> only closed AWAL
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: awalId,
+            employee_id: "EMP-001",
+            division_id: "operations",
+            production_type_id: null,
+            terminal_id: "TERM-GENERAL-01",
+            attendance_role: null,
+            attendance_status: "present",
+            notes: "Masuk lini TP-1K",
+            session_id: "TERM-GENERAL-01:2026-12-24",
+            work_date: "2026-12-24",
+            scanned_at: "2026-12-23T23:40:00.000Z",
+            check_in_at: "2026-12-23T23:40:00.000Z",
+            check_out_at: "2026-12-24T00:05:00.000Z",
+            work_duration_minutes: 5,
+            method: "barcode",
+            reviewed_at: null,
+          },
+        ],
+      })
+      // 7. update AWAL -> re-opened (check_out_at = null, notes = null)
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: awalId,
+            employee_id: "EMP-001",
+            division_id: "operations",
+            production_type_id: null,
+            terminal_id: "TERM-GENERAL-01",
+            attendance_role: null,
+            attendance_status: "present",
+            notes: null,
+            session_id: "TERM-GENERAL-01:2026-12-24",
+            work_date: "2026-12-24",
+            scanned_at: "2026-12-23T23:40:00.000Z",
+            check_in_at: "2026-12-23T23:40:00.000Z",
+            check_out_at: null,
+            work_duration_minutes: null,
+            method: "barcode",
+            reviewed_at: null,
+          },
+        ],
+      });
+
+    const res = await DELETE(
+      new Request(`http://localhost/api/operations/attendance/${wrongPosId}`, {
+        method: "DELETE",
+      }),
+      { params: Promise.resolve({ id: wrongPosId }) },
+    );
+
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.success).toBe(true);
+    expect(json.reopenedRecord).toBeDefined();
+    expect(json.reopenedRecord.id).toBe(awalId);
+    expect(json.reopenedRecord.checkOutAt).toBeUndefined();
+    expect(json.reopenedRecord.notes).toBeUndefined();
+
+    // Verify SQL update cleared check_out_at & stripped "Masuk lini TP-1K"
+    const reopenCall = mockQuery.mock.calls[6];
+    expect(String(reopenCall[0])).toContain("check_out_at = null");
+    expect(reopenCall[1]).toEqual([awalId, null]);
+  });
+
+  it("re-opens the previous work line (preserving machine notes) when deleting an active transfer record", async () => {
+    mockCurrentRole = "production_spv";
+    const { DELETE } = await import(
+      "@/app/api/operations/attendance/[id]/route"
+    );
+
+    const wrongTransferId = "33333333-3333-4333-8333-333333333333";
+    const prevLineId = "44444444-4444-4444-8444-444444444444";
+
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: wrongTransferId,
+            employee_id: "EMP-001",
+            division_id: "production",
+            production_type_id: "sagu",
+            terminal_id: "TERM-SAGU-01",
+            attendance_role: "packing",
+            attendance_status: "present",
+            notes: "Pindah dari TP-1K",
+            session_id: "TERM-SAGU-01:2026-12-24",
+            work_date: "2026-12-24",
+            scanned_at: "2026-12-24T02:30:00.000Z",
+            check_in_at: "2026-12-24T02:30:00.000Z",
+            check_out_at: null,
+            work_duration_minutes: null,
+            method: "barcode",
+            reviewed_at: null,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: wrongTransferId }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: prevLineId,
+            employee_id: "EMP-001",
+            division_id: "production",
+            production_type_id: "tapioka-1kg",
+            terminal_id: "TERM-TAPIOKA-1KG-01",
+            attendance_role: "packing",
+            attendance_status: "present",
+            notes: "Dari Absensi Awal · Mesin: MJ1 · Pindah ke SG",
+            session_id: "TERM-TAPIOKA-1KG-01:2026-12-24",
+            work_date: "2026-12-24",
+            scanned_at: "2026-12-24T00:05:00.000Z",
+            check_in_at: "2026-12-24T00:05:00.000Z",
+            check_out_at: "2026-12-24T02:30:00.000Z",
+            work_duration_minutes: 145,
+            method: "barcode",
+            reviewed_at: null,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: prevLineId,
+            employee_id: "EMP-001",
+            division_id: "production",
+            production_type_id: "tapioka-1kg",
+            terminal_id: "TERM-TAPIOKA-1KG-01",
+            attendance_role: "packing",
+            attendance_status: "present",
+            notes: "Dari Absensi Awal · Mesin: MJ1",
+            session_id: "TERM-TAPIOKA-1KG-01:2026-12-24",
+            work_date: "2026-12-24",
+            scanned_at: "2026-12-24T00:05:00.000Z",
+            check_in_at: "2026-12-24T00:05:00.000Z",
+            check_out_at: null,
+            work_duration_minutes: null,
+            method: "barcode",
+            reviewed_at: null,
+          },
+        ],
+      });
+
+    const res = await DELETE(
+      new Request(
+        `http://localhost/api/operations/attendance/${wrongTransferId}`,
+        { method: "DELETE" },
+      ),
+      { params: Promise.resolve({ id: wrongTransferId }) },
+    );
+
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.success).toBe(true);
+    expect(json.reopenedRecord.id).toBe(prevLineId);
+    expect(json.reopenedRecord.notes).toBe("Dari Absensi Awal · Mesin: MJ1");
+
+    const reopenCall = mockQuery.mock.calls[6];
+    expect(reopenCall[1]).toEqual([
+      prevLineId,
+      "Dari Absensi Awal · Mesin: MJ1",
+    ]);
+  });
 });

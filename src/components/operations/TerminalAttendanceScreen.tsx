@@ -84,9 +84,11 @@ export default function TerminalAttendanceScreen({
 }) {
   const { data, ready, updateAttendanceRecord, deleteAttendanceRecord } =
     useOperations();
-  const { authEnforced, authenticated, role } = useAuthSession();
+  const { authEnforced, authenticated, role, devManualToolsEnabled } =
+    useAuthSession();
   const activeRole = authenticated ? role : null;
   const isDeveloper = authenticated && role === "developer";
+  const showDevManual = isDeveloper && devManualToolsEnabled;
   const [devManualOpen, setDevManualOpen] = useState(false);
   const canManageRecords =
     !authEnforced ||
@@ -379,7 +381,7 @@ export default function TerminalAttendanceScreen({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {isDeveloper && (
+            {showDevManual && (
               <Button
                 variant="primary"
                 size="sm"
@@ -904,14 +906,16 @@ export default function TerminalAttendanceScreen({
                             </span>
                           ) : (
                             <>
-                              <button
-                                type="button"
-                                onClick={() => setEditingRecord(record)}
-                                aria-label={`Edit absensi ${employee?.name ?? record.employeeId}`}
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
-                              >
-                                <Pencil size={15} />
-                              </button>
+                              {!isWorkUnitTerminal && (
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingRecord(record)}
+                                  aria-label={`Edit absensi ${employee?.name ?? record.employeeId}`}
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                                >
+                                  <Pencil size={15} />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 disabled={deletingRecordId === record.id}
@@ -919,6 +923,11 @@ export default function TerminalAttendanceScreen({
                                   void removeAttendanceRecord(record)
                                 }
                                 aria-label={`Hapus absensi ${employee?.name ?? record.employeeId}`}
+                                title={
+                                  isWorkUnitTerminal
+                                    ? "Hapus posisi salah agar bisa langsung input posisi baru"
+                                    : undefined
+                                }
                                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
                               >
                                 <Trash2 size={15} />
@@ -960,7 +969,7 @@ export default function TerminalAttendanceScreen({
         />
       )}
 
-      {isDeveloper && devManualOpen && (
+      {showDevManual && devManualOpen && (
         <DevManualAttendanceModal
           open
           onClose={() => setDevManualOpen(false)}

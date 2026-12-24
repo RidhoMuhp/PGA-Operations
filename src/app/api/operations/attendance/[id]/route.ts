@@ -575,6 +575,29 @@ export async function PATCH(
   }
 }
 
+function stripAutoCloseTransitionNote(
+  notes: string | null | undefined,
+): string | null {
+  if (!notes) return null;
+  const parts = notes
+    .split("·")
+    .map((part) => part.trim())
+    .filter(
+      (part) =>
+        part.length > 0 &&
+        !/^(?:Masuk lini|Masuk unit|Pindah ke)\s+/i.test(part),
+    );
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+function hasAutoCloseTransitionNote(notes: string | null | undefined): boolean {
+  if (!notes) return false;
+  return (
+    /(?:^|·\s*)(?:Masuk lini|Masuk unit|Pindah ke)\s+/i.test(notes) &&
+    !/Pulang via/i.test(notes)
+  );
+}
+
 export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -593,8 +616,8 @@ export async function DELETE(
   }
 
   try {
-    const { rows } = await query<{ id: string; reviewed_at: string | null }>(
-      "select id, reviewed_at from public.operations_attendance_records where id = $1",
+    const { rows } = await query<AttendanceRow>(
+      "select * from public.operations_attendance_records where id = $1",
       [id],
     );
     const current = rows[0];
@@ -679,7 +702,60 @@ export async function DELETE(
         { status: 409 },
       );
     }
-    return Response.json({ success: true });
+
+    // Jika catatan posisi produksi / unit kerja dihapus, buka kembali sesi sebelumnya
+    // (Absensi Awal / lini sebelumnya) yang otomatis ditutup saat masuk posisi tersebut,
+    // agar pegawai TIDAK dianggap sudah Absen Pulang dan bisa langsung diabsen ke posisi baru.
+    let reopenedRecord = null;
+    const isDeletedMorningSession =
+      current.terminal_id === GENERAL_ATTENDANCE_TERMINAL_ID ||
+      (current.division_id === "operations" && !current.terminal_id);
+    const isDeletedWorkUnitSession =
+      (current.division_id === "production" ||
+        current.division_id === "operations") &&
+      !isDeletedMorningSession;
+
+    if (isDeletedWorkUnitSession) {
+      const { rows: remainingRows } = await query<AttendanceRow>(
+        `select * from public.operations_attendance_records
+         where employee_id = $1
+           and division_id in ('production', 'operations')
+           and work_date = $2
+         order by coalesce(check_out_at, check_in_at, scanned_at) desc`,
+        [current.employee_id, current.work_date],
+      );
+
+      const hasOpenSession = remainingRows.some((row) => !row.check_out_at);
+      if (!hasOpenSession && remainingRows.length > 0) {
+        const latestClosed = remainingRows[0];
+        const shouldReopen =
+          !latestClosed.reviewed_at &&
+          (current.check_out_at === null ||
+            hasAutoCloseTransitionNote(latestClosed.notes));
+
+        if (shouldReopen) {
+          const cleanedNotes = stripAutoCloseTransitionNote(latestClosed.notes);
+          const { rows: reopenedRows } = await query<AttendanceRow>(
+            `update public.operations_attendance_records
+             set check_out_at = null,
+                 work_duration_minutes = null,
+                 notes = $2
+             where id = $1
+               and reviewed_at is null
+             returning *`,
+            [latestClosed.id, cleanedNotes],
+          );
+          if (reopenedRows[0]) {
+            reopenedRecord = mapAttendanceRow(reopenedRows[0]);
+          }
+        }
+      }
+    }
+
+    return Response.json({
+      success: true,
+      ...(reopenedRecord ? { reopenedRecord } : {}),
+    });
   } catch (error) {
     if (isPostgresErrorCode(error, "23503")) {
       return Response.json(

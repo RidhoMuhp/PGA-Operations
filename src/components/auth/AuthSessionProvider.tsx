@@ -16,6 +16,7 @@ type SessionSnapshot = {
   authEnforced: boolean;
   configStatus: string | null;
   authenticated: boolean;
+  devManualToolsEnabled: boolean;
   role: AuthRole | null;
   label: string | null;
   shortLabel: string | null;
@@ -30,6 +31,7 @@ const unauthenticatedSnapshot: SessionSnapshot = {
   authEnforced: true,
   configStatus: null,
   authenticated: false,
+  devManualToolsEnabled: false,
   role: null,
   label: null,
   shortLabel: null,
@@ -40,6 +42,7 @@ const defaultSessionState: AuthSessionState = {
   authEnforced: true,
   configStatus: null,
   authenticated: false,
+  devManualToolsEnabled: false,
   role: null,
   label: null,
   shortLabel: null,
@@ -71,6 +74,7 @@ async function fetchAuthSessionSnapshot(): Promise<SessionSnapshot> {
       configStatus:
         typeof record.configStatus === "string" ? record.configStatus : null,
       authenticated,
+      devManualToolsEnabled: Boolean(record.devManualToolsEnabled),
       role: authenticated ? role : null,
       label: authenticated && meta ? meta.label : null,
       shortLabel: authenticated && meta ? meta.shortLabel : null,
@@ -87,6 +91,7 @@ export function AuthSessionProvider({ children }: { children: ReactNode }) {
     authEnforced: true,
     configStatus: null,
     authenticated: false,
+    devManualToolsEnabled: false,
     role: null,
     label: null,
     shortLabel: null,

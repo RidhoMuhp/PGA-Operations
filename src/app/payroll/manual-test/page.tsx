@@ -142,9 +142,16 @@ function makeId(prefix: string): string {
 }
 
 export default function PayrollManualTestPage() {
-  const { loading: authLoading, authenticated, role } = useAuthSession();
+  const {
+    loading: authLoading,
+    authenticated,
+    role,
+    devManualToolsEnabled,
+  } = useAuthSession();
   const isAllowedManualTest =
-    authenticated && canRoleAccessPath(role, "/payroll/manual-test");
+    devManualToolsEnabled &&
+    authenticated &&
+    canRoleAccessPath(role, "/payroll/manual-test");
   const [dataset, setDataset] = useState<ManualTestDataset>(() =>
     createEmptyManualTestDataset(),
   );
@@ -715,7 +722,9 @@ export default function PayrollManualTestPage() {
     return (
       <div className="space-y-4">
         <Alert tone="danger" title="Akses Dibatasi">
-          Halaman Sandbox Uji Input Manual Penggajian hanya tersedia untuk akun Developer.
+          {!devManualToolsEnabled
+            ? "Fitur Sandbox Uji Input Manual Penggajian dinonaktifkan pada mode Production."
+            : "Halaman Sandbox Uji Input Manual Penggajian hanya tersedia untuk akun Developer."}
         </Alert>
       </div>
     );

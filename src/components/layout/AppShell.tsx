@@ -158,6 +158,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     authEnforced,
     configStatus,
     authenticated,
+    devManualToolsEnabled,
     role,
     label: roleLabel,
     shortLabel: roleShortLabel,
@@ -607,10 +608,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   ) {
                     return false;
                   }
-                  // Menu Uji Input Manual Penggajian khusus untuk role Developer
+                  // Menu Uji Input Manual Penggajian khusus Developer di non-Production
                   if (
                     href === "/payroll/manual-test" &&
-                    !canRoleAccessPath(activeRole, href)
+                    (!devManualToolsEnabled ||
+                      !canRoleAccessPath(activeRole, href))
                   ) {
                     return false;
                   }

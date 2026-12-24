@@ -378,6 +378,7 @@ export default function HomeLauncher({
   const {
     authEnforced,
     authenticated,
+    devManualToolsEnabled,
     role,
     shortLabel: roleShortLabel,
     refreshSession,
@@ -431,7 +432,9 @@ export default function HomeLauncher({
     const shouldHideRoute = (href: string) => {
       if (
         href.startsWith("/payroll/manual-test") &&
-        (!authenticated || !canRoleAccessPath(activeRole, href))
+        (!devManualToolsEnabled ||
+          !authenticated ||
+          !canRoleAccessPath(activeRole, href))
       ) {
         return true;
       }
@@ -543,6 +546,7 @@ export default function HomeLauncher({
     canAccessPayroll,
     data.employees,
     data.reports,
+    devManualToolsEnabled,
     isAdminStaff,
     normalizedQuery,
   ]);

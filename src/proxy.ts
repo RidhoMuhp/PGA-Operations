@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { canRoleAccessPath, isPublicPagePath } from "@/lib/authRoles";
+import { isDevManualToolsEnabled } from "@/lib/devToolsAccess";
 import {
   isOperationsAuthConfigured,
   isOperationsAuthEnforced,
@@ -8,9 +9,18 @@ import {
 } from "@/lib/operationsAuth";
 
 export function proxy(request: NextRequest) {
-  if (!isOperationsAuthEnforced()) return NextResponse.next();
-
   const { pathname, search } = request.nextUrl;
+
+  // Disable Developer manual payroll sandbox completely in Production mode
+  if (
+    (pathname === "/payroll/manual-test" ||
+      pathname.startsWith("/payroll/manual-test/")) &&
+    !isDevManualToolsEnabled()
+  ) {
+    return NextResponse.redirect(new URL("/payroll", request.url));
+  }
+
+  if (!isOperationsAuthEnforced()) return NextResponse.next();
 
   // Public pages (/ , /home, /dashboard, /login, /terminals/TERM-GENERAL-01)
   // Still enforce role restrictions if a logged-in user (e.g. admin_staff) opens a restricted terminal.
