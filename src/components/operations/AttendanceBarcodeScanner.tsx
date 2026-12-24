@@ -1,8 +1,17 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { IScannerControls } from "@zxing/browser";
-import { Barcode, Camera, LogIn, LogOut, Nfc } from "lucide-react";
+import {
+  Barcode,
+  Camera,
+  ChevronDown,
+  LogIn,
+  LogOut,
+  Nfc,
+  UserCheck,
+  X,
+} from "lucide-react";
 import BarcodeGraphic from "@/components/operations/BarcodeGraphic";
 import DownloadBarcodeButton from "@/components/operations/DownloadBarcodeButton";
 import { useOperations } from "@/components/operations/OperationsProvider";
@@ -10,9 +19,12 @@ import {
   formatWorkDuration,
   getAttendanceCheckInAt,
   getAttendanceDurationMinutes,
+  getAttendanceUnitShortCode,
   workMachineOptionsForRole,
 } from "@/lib/attendance";
 import {
+  GENERAL_ATTENDANCE_TERMINAL_ID,
+  getLocalDateString,
   isGeneralAttendanceTerminal,
   isOperationalWorkUnitTerminal,
 } from "@/data/mockOperations";
@@ -91,8 +103,9 @@ export default function AttendanceBarcodeScanner({
   positionOptions?: ScannerPositionOption[];
   onSelectTerminal?: (terminalId: string) => void;
 }) {
-  const { ready, persistenceError, recordAttendance } = useOperations();
+  const { data, ready, persistenceError, recordAttendance } = useOperations();
   const inputRef = useRef<HTMLInputElement>(null);
+  const comboboxRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const scannerControlsRef = useRef<IScannerControls | null>(null);
   const scanInProgressRef = useRef(false);
@@ -100,6 +113,14 @@ export default function AttendanceBarcodeScanner({
   const wedgeBufferRef = useRef("");
   const wedgeLastKeyAtRef = useRef(0);
   const [barcode, setBarcode] = useState("");
+  const [selectedEmployee, setSelectedEmployee] = useState<{
+    id: string;
+    name: string;
+    barcode: string;
+    statusLabel: string;
+  } | null>(null);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [scanning, setScanning] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState("");
@@ -118,6 +139,171 @@ export default function AttendanceBarcodeScanner({
   const isOperationalWorkUnit = isOperationalWorkUnitTerminal(terminal);
   const supportsCheckInOut =
     isProductionTerminal || isGeneralTerminal || isOperationalWorkUnit;
+  // Combobox ketik nama + dropdown khusus Absensi Produksi / Unit Kerja (bukan Absensi Awal publik)
+  const enableNameSearch = supportsCheckInOut && !isGeneralTerminal;
+  const today = getLocalDateString();
+
+  // Build eligible employee list: ONLY employees who already did Absensi Awal today & haven't checked out yet
+  const { eligibleMorningEmployees, checkedOutEmployeeIds, allRealEmployees } =
+    useMemo(() => {
+      if (!enableNameSearch) {
+        return {
+          eligibleMorningEmployees: [] as {
+            employee: Employee;
+            isUnassigned: boolean;
+            statusLabel: string;
+            activeUnitCode: string | null;
+          }[],
+          checkedOutEmployeeIds: new Set<string>(),
+          allRealEmployees: [] as Employee[],
+        };
+      }
+
+      const realEmployees = data.employees.filter((emp) => !emp.isTestRecord);
+      const todayRecordsByEmployee = new Map<string, AttendanceRecord[]>();
+      for (const rec of data.attendance) {
+        if (rec.workDate !== today) continue;
+        if (rec.divisionId !== "production" && rec.divisionId !== "operations") {
+          continue;
+        }
+        const list = todayRecordsByEmployee.get(rec.employeeId) ?? [];
+        list.push(rec);
+        todayRecordsByEmployee.set(rec.employeeId, list);
+      }
+
+      const eligible: {
+        employee: Employee;
+        isUnassigned: boolean;
+        statusLabel: string;
+        activeUnitCode: string | null;
+      }[] = [];
+      const checkedOut = new Set<string>();
+
+      for (const employee of realEmployees) {
+        const records = todayRecordsByEmployee.get(employee.id) ?? [];
+        const hasMorning = records.some(
+          (rec) =>
+            rec.terminalId === GENERAL_ATTENDANCE_TERMINAL_ID ||
+            (rec.divisionId === "operations" && !rec.terminalId),
+        );
+        if (!hasMorning) continue;
+
+        const openSessions = records.filter((rec) => !rec.checkOutAt);
+        if (openSessions.length === 0) {
+          checkedOut.add(employee.id);
+          continue;
+        }
+
+        const openWorkUnit = openSessions.find(
+          (rec) =>
+            rec.terminalId !== GENERAL_ATTENDANCE_TERMINAL_ID &&
+            !(rec.divisionId === "operations" && !rec.terminalId),
+        );
+
+        if (openWorkUnit) {
+          const unitCode = getAttendanceUnitShortCode(openWorkUnit);
+          const roleText = openWorkUnit.attendanceRole
+            ? ` · ${getAttendanceRoleLabel(openWorkUnit.attendanceRole)}`
+            : "";
+          eligible.push({
+            employee,
+            isUnassigned: false,
+            statusLabel: `Aktif di ${unitCode}${roleText}`,
+            activeUnitCode: unitCode,
+          });
+        } else {
+          eligible.push({
+            employee,
+            isUnassigned: true,
+            statusLabel: "Belum dibagi",
+            activeUnitCode: null,
+          });
+        }
+      }
+
+      // Sort: "Belum dibagi" first, then alphabetically by name
+      eligible.sort((a, b) => {
+        if (a.isUnassigned !== b.isUnassigned) {
+          return a.isUnassigned ? -1 : 1;
+        }
+        return a.employee.name.localeCompare(b.employee.name, "id-ID");
+      });
+
+      return {
+        eligibleMorningEmployees: eligible,
+        checkedOutEmployeeIds: checkedOut,
+        allRealEmployees: realEmployees,
+      };
+    }, [data.attendance, data.employees, enableNameSearch, today]);
+
+  const normalizedSearchQuery = barcode.trim().toLocaleLowerCase();
+  const filteredNameSuggestions = useMemo(() => {
+    if (!enableNameSearch) return [];
+    if (!normalizedSearchQuery) return eligibleMorningEmployees;
+    return eligibleMorningEmployees.filter(({ employee, statusLabel }) => {
+      const haystack = `${employee.name} ${employee.id} ${employee.barcode} ${statusLabel}`
+        .toLocaleLowerCase();
+      return haystack.includes(normalizedSearchQuery);
+    });
+  }, [eligibleMorningEmployees, enableNameSearch, normalizedSearchQuery]);
+
+  // Helpful diagnostic hint when typed name matches a real employee who hasn't done Absensi Awal or already checked out
+  const blockedNameHint = useMemo(() => {
+    if (
+      !enableNameSearch ||
+      !normalizedSearchQuery ||
+      filteredNameSuggestions.length > 0
+    ) {
+      return null;
+    }
+    const matchedReal = allRealEmployees.find((emp) =>
+      emp.name.toLocaleLowerCase().includes(normalizedSearchQuery),
+    );
+    if (!matchedReal) return null;
+    if (checkedOutEmployeeIds.has(matchedReal.id)) {
+      return `${matchedReal.name} sudah melakukan Absen Pulang hari ini.`;
+    }
+    return `${matchedReal.name} belum melakukan Absensi Awal hari ini.`;
+  }, [
+    allRealEmployees,
+    checkedOutEmployeeIds,
+    enableNameSearch,
+    filteredNameSuggestions.length,
+    normalizedSearchQuery,
+  ]);
+
+  // Close suggestions dropdown on outside click
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        comboboxRef.current &&
+        event.target instanceof Node &&
+        !comboboxRef.current.contains(event.target)
+      ) {
+        setDropdownOpen(false);
+        setHighlightedIndex(-1);
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, [dropdownOpen]);
+
+  const selectEmployeeFromList = useCallback(
+    (item: (typeof eligibleMorningEmployees)[number]) => {
+      setSelectedEmployee({
+        id: item.employee.id,
+        name: item.employee.name,
+        barcode: item.employee.barcode,
+        statusLabel: item.statusLabel,
+      });
+      setBarcode(item.employee.name);
+      setDropdownOpen(false);
+      setHighlightedIndex(-1);
+      setFeedback(null);
+    },
+    [],
+  );
   const hasPositionSelector = Boolean(
     positionOptions && positionOptions.length > 0 && onSelectTerminal,
   );
@@ -220,6 +406,9 @@ export default function AttendanceBarcodeScanner({
         setFeedback(result);
         if (result.success) {
           setBarcode("");
+          setSelectedEmployee(null);
+          setDropdownOpen(false);
+          setHighlightedIndex(-1);
           if (result.record) onSaved?.(result.record);
         }
       } catch (error) {
@@ -253,6 +442,29 @@ export default function AttendanceBarcodeScanner({
   const submitScan = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const rawValue = (inputRef.current?.value ?? barcode).trim();
+    if (enableNameSearch) {
+      // Option B (2-click safe): if user selected an employee from the combobox, submit their barcode
+      if (
+        selectedEmployee &&
+        (rawValue.toLocaleLowerCase() ===
+          selectedEmployee.name.toLocaleLowerCase() ||
+          rawValue.toLocaleUpperCase() ===
+            selectedEmployee.barcode.toLocaleUpperCase())
+      ) {
+        await submitBarcode(selectedEmployee.barcode);
+        return;
+      }
+      // If user typed an exact eligible employee name directly without clicking dropdown, resolve cleanly
+      const exactNameMatch = eligibleMorningEmployees.find(
+        (item) =>
+          item.employee.name.toLocaleLowerCase() ===
+          rawValue.toLocaleLowerCase(),
+      );
+      if (exactNameMatch) {
+        await submitBarcode(exactNameMatch.employee.barcode);
+        return;
+      }
+    }
     await submitBarcode(rawValue);
   };
 
@@ -715,31 +927,242 @@ export default function AttendanceBarcodeScanner({
             </div>
           )}
 
-          {/* 3. Input / Scanner Barcode & Kartu NFC Pekerja */}
-          <input
-            ref={inputRef}
-            autoComplete="off"
-            value={barcode}
-            onChange={(event) => setBarcode(event.target.value)}
-            disabled={controlsDisabled}
-            placeholder={
-              supportsCheckInOut
-                ? isCheckOutMode
-                  ? "Scan barcode atau tap kartu NFC untuk PULANG (Check Out)..."
-                  : isGeneralTerminal
-                    ? "Scan barcode atau tap kartu NFC untuk ABSENSI AWAL..."
-                    : "Scan barcode atau tap kartu NFC untuk MASUK (Check In)..."
-                : "Siap menerima scan barcode USB atau tap kartu NFC..."
-            }
-            aria-label="Input barcode atau kartu NFC pegawai"
-            className={`w-full rounded-xl border-2 bg-white px-4 py-4 font-mono text-lg font-semibold tracking-wide text-slate-900 transition-colors placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-4 disabled:bg-slate-50 sm:text-xl ${
-              supportsCheckInOut
-                ? isCheckOutMode
-                  ? "border-blue-300 focus:border-blue-600 focus:ring-blue-100"
-                  : "border-emerald-300 focus:border-emerald-600 focus:ring-emerald-100"
-                : "border-brand-200 focus:border-brand-600 focus:ring-brand-100"
-            }`}
-          />
+          {/* 3. Input / Scanner Barcode, Kartu NFC & Pilih Nama Pegawai (Sudah Absensi Awal) */}
+          <div ref={comboboxRef} className="relative space-y-2">
+            <div className="relative flex items-center">
+              <input
+                ref={inputRef}
+                autoComplete="off"
+                value={barcode}
+                onClick={() => {
+                  if (enableNameSearch) {
+                    setDropdownOpen(true);
+                  }
+                }}
+                onChange={(event) => {
+                  const nextVal = event.target.value;
+                  setBarcode(nextVal);
+                  setSelectedEmployee(null);
+                  if (enableNameSearch) {
+                    setDropdownOpen(true);
+                    setHighlightedIndex(-1);
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (!enableNameSearch) return;
+                  if (event.key === "Escape") {
+                    setDropdownOpen(false);
+                    setHighlightedIndex(-1);
+                    return;
+                  }
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    setDropdownOpen(true);
+                    if (filteredNameSuggestions.length > 0) {
+                      setHighlightedIndex((prev) =>
+                        prev < filteredNameSuggestions.length - 1 ? prev + 1 : 0,
+                      );
+                    }
+                    return;
+                  }
+                  if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    if (filteredNameSuggestions.length > 0) {
+                      setHighlightedIndex((prev) =>
+                        prev > 0 ? prev - 1 : filteredNameSuggestions.length - 1,
+                      );
+                    }
+                    return;
+                  }
+                  if (
+                    event.key === "Enter" &&
+                    dropdownOpen &&
+                    highlightedIndex >= 0 &&
+                    filteredNameSuggestions[highlightedIndex]
+                  ) {
+                    // Option B: Enter on highlighted dropdown item selects it first (user confirms with Catat Absen)
+                    event.preventDefault();
+                    selectEmployeeFromList(
+                      filteredNameSuggestions[highlightedIndex],
+                    );
+                  }
+                }}
+                disabled={controlsDisabled}
+                placeholder={
+                  supportsCheckInOut
+                    ? isCheckOutMode
+                      ? enableNameSearch
+                        ? "Ketik nama, pilih pegawai, scan barcode, atau tap NFC untuk PULANG..."
+                        : "Scan barcode atau tap kartu NFC untuk PULANG (Check Out)..."
+                      : isGeneralTerminal
+                        ? "Scan barcode atau tap kartu NFC untuk ABSENSI AWAL..."
+                        : "Ketik nama, pilih pegawai, scan barcode, atau tap NFC..."
+                    : "Siap menerima scan barcode USB atau tap kartu NFC..."
+                }
+                aria-label={
+                  enableNameSearch
+                    ? "Ketik nama pegawai, scan barcode, atau tap kartu NFC"
+                    : "Input barcode atau kartu NFC pegawai"
+                }
+                className={`w-full rounded-xl border-2 bg-white py-4 pl-4 font-mono text-lg font-semibold tracking-wide text-slate-900 transition-colors placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-4 disabled:bg-slate-50 sm:text-xl ${
+                  enableNameSearch ? "pr-20" : "pr-4"
+                } ${
+                  supportsCheckInOut
+                    ? isCheckOutMode
+                      ? "border-blue-300 focus:border-blue-600 focus:ring-blue-100"
+                      : "border-emerald-300 focus:border-emerald-600 focus:ring-emerald-100"
+                    : "border-brand-200 focus:border-brand-600 focus:ring-brand-100"
+                }`}
+              />
+
+              {enableNameSearch && (
+                <div className="absolute right-2.5 flex items-center gap-1">
+                  {barcode && (
+                    <button
+                      type="button"
+                      disabled={controlsDisabled}
+                      onClick={() => {
+                        setBarcode("");
+                        setSelectedEmployee(null);
+                        setHighlightedIndex(-1);
+                        inputRef.current?.focus();
+                      }}
+                      aria-label="Hapus input"
+                      className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      <X size={16} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={controlsDisabled}
+                    onClick={() => {
+                      setDropdownOpen((prev) => !prev);
+                      setHighlightedIndex(-1);
+                    }}
+                    aria-label="Tampilkan daftar pegawai yang sudah Absensi Awal"
+                    title="Pilih pegawai yang sudah Absensi Awal hari ini"
+                    className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <ChevronDown
+                      size={17}
+                      className={`transition-transform ${
+                        dropdownOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {enableNameSearch && selectedEmployee && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <UserCheck size={14} className="text-emerald-600" />
+                  Pegawai terpilih:{" "}
+                  <strong>{selectedEmployee.name}</strong> (
+                  <span className="font-mono">{selectedEmployee.id}</span> ·{" "}
+                  {selectedEmployee.statusLabel}) — klik{" "}
+                  <strong>
+                    {isCheckOutMode ? "Catat Absen Pulang" : "Catat Absen Masuk"}
+                  </strong>{" "}
+                  untuk menyimpan.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedEmployee(null);
+                    setBarcode("");
+                    setDropdownOpen(true);
+                    inputRef.current?.focus();
+                  }}
+                  className="font-semibold text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
+                >
+                  Ganti
+                </button>
+              </div>
+            )}
+
+            {enableNameSearch && dropdownOpen && !controlsDisabled && (
+              <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10">
+                <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/90 px-3.5 py-2 text-[11px] font-semibold text-slate-500">
+                  <span>
+                    Pegawai sudah Absensi Awal hari ini (
+                    {filteredNameSuggestions.length} dari{" "}
+                    {eligibleMorningEmployees.length})
+                  </span>
+                  <span className="hidden sm:inline">
+                    Klik nama lalu konfirmasi
+                  </span>
+                </div>
+
+                {filteredNameSuggestions.length > 0 ? (
+                  <ul
+                    role="listbox"
+                    aria-label="Daftar pegawai yang sudah Absensi Awal hari ini"
+                    className="max-h-64 divide-y divide-slate-100 overflow-y-auto"
+                  >
+                    {filteredNameSuggestions.map((item, idx) => {
+                      const isHighlighted = idx === highlightedIndex;
+                      const isSelected =
+                        selectedEmployee?.id === item.employee.id;
+                      return (
+                        <li key={item.employee.id}>
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onMouseEnter={() => setHighlightedIndex(idx)}
+                            onClick={() => selectEmployeeFromList(item)}
+                            className={`flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors ${
+                              isSelected
+                                ? "bg-emerald-50/90"
+                                : isHighlighted
+                                  ? "bg-brand-50/70"
+                                  : "hover:bg-slate-50"
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-slate-900">
+                                {item.employee.name}
+                              </p>
+                              <p className="truncate font-mono text-[11px] text-slate-500">
+                                {item.employee.id} · {item.employee.role}
+                              </p>
+                            </div>
+                            <Badge
+                              tone={item.isUnassigned ? "warning" : "success"}
+                              dot
+                            >
+                              {item.statusLabel}
+                            </Badge>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <div className="px-4 py-5 text-center text-xs text-slate-500">
+                    {blockedNameHint ? (
+                      <p className="font-semibold text-amber-800">
+                        {blockedNameHint}
+                      </p>
+                    ) : eligibleMorningEmployees.length === 0 ? (
+                      <p>
+                        Belum ada pegawai yang melakukan{" "}
+                        <strong>Absensi Awal</strong> (atau semua sudah pulang)
+                        hari ini.
+                      </p>
+                    ) : (
+                      <p>
+                        Tidak ada pegawai (yang sudah Absensi Awal) cocok dengan
+                        &ldquo;{barcode}&rdquo;.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="grid gap-2.5 sm:grid-cols-2">
             {supportsCheckInOut ? (
