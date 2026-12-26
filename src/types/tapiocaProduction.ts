@@ -14,7 +14,8 @@ export const tapiocaCounterProductTypes = [
   "Tepung Tapioka 2 kg",
 ] as const;
 
-export const tapiocaRawMaterialTypes = ["Tapioka", "Tereos"] as const;
+export const tapiocaRawMaterialTypes = ["Tapioka"] as const;
+export const TAPIOCA_RAW_MATERIAL_KG_PER_SACK = 50;
 
 export const tapiocaStaffTaskOptions = [
   { value: "packing", label: "Packing" },
@@ -255,9 +256,14 @@ export function createTapiocaProductionFormValues(
       const savedMaterial = saved?.rawMaterials.find(
         (row) => row.materialType === materialType,
       );
+      const resolvedKg =
+        savedMaterial?.kilograms ??
+        (savedMaterial?.sacks !== null && savedMaterial?.sacks !== undefined
+          ? savedMaterial.sacks * TAPIOCA_RAW_MATERIAL_KG_PER_SACK
+          : null);
       return {
         materialType,
-        kilograms: toInput(savedMaterial?.kilograms),
+        kilograms: toInput(resolvedKg),
         sacks: toInput(savedMaterial?.sacks),
       };
     }),
@@ -284,9 +290,14 @@ export function createTapiocaProductionFormValues(
                     (row) => row.materialType === materialType,
                   )
                 : undefined;
+            const resolvedKg =
+              savedMat?.kilograms ??
+              (savedMat?.sacks !== null && savedMat?.sacks !== undefined
+                ? savedMat.sacks * TAPIOCA_RAW_MATERIAL_KG_PER_SACK
+                : null);
             return {
               materialType,
-              kilograms: toInput(savedMat?.kilograms),
+              kilograms: toInput(resolvedKg),
               sacks: toInput(savedMat?.sacks),
             };
           }),

@@ -5,6 +5,7 @@ export const maizenaProductTypes = [
 ] as const;
 
 export const maizenaRawMaterialTypes = ["Mekar Mas", "Tereos"] as const;
+export const MAIZENA_RAW_MATERIAL_KG_PER_SACK = 25;
 
 export type MaizenaProductType = (typeof maizenaProductTypes)[number];
 export type MaizenaRawMaterialType = (typeof maizenaRawMaterialTypes)[number];

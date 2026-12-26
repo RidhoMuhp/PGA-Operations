@@ -6,6 +6,7 @@ export const saguProductTypes = [
 ] as const;
 
 export const saguRawMaterialTypes = ["Tepung Sagu"] as const;
+export const SAGU_RAW_MATERIAL_KG_PER_SACK = 40;
 
 export type SaguProductType = (typeof saguProductTypes)[number];
 

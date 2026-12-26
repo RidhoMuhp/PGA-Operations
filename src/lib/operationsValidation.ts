@@ -1006,7 +1006,8 @@ export function parseTapiocaProduction(
     !Array.isArray(products) ||
     products.length !== parsedSelectedProductTypes.length ||
     !Array.isArray(rawMaterials) ||
-    rawMaterials.length !== tapiocaRawMaterialTypes.length
+    (rawMaterials.length !== tapiocaRawMaterialTypes.length &&
+      rawMaterials.length !== 2)
   ) {
     return null;
   }
@@ -1215,23 +1216,37 @@ export function parseTapiocaProduction(
     parsedProducts.push({ productType, sacks });
   }
 
-  const parsedRawMaterials: TapiocaProduction["rawMaterials"] = [];
-  for (const [index, material] of rawMaterials.entries()) {
+  // Accepts both current 1-item ["Tapioka"] and legacy 2-item ["Tapioka", "Tereos"] payloads
+  const parseTapiocaRawMaterialRows = (
+    rows: unknown,
+  ): TapiocaProduction["rawMaterials"] | null => {
     if (
-      !isRecord(material) ||
-      material.materialType !== tapiocaRawMaterialTypes[index]
+      !Array.isArray(rows) ||
+      (rows.length !== tapiocaRawMaterialTypes.length && rows.length !== 2)
     ) {
       return null;
     }
-    const kilograms = parseNonNegativeAmount(material.kilograms, false);
-    const sacks = parseNonNegativeAmount(material.sacks, true);
-    if (kilograms === undefined || sacks === undefined) return null;
-    parsedRawMaterials.push({
-      materialType: tapiocaRawMaterialTypes[index],
-      kilograms,
-      sacks,
-    });
-  }
+    const allowedLegacyOrder = ["Tapioka", "Tereos"] as const;
+    let tapiokaRow: TapiocaProduction["rawMaterials"][number] | null = null;
+    for (const [index, material] of rows.entries()) {
+      if (
+        !isRecord(material) ||
+        material.materialType !== allowedLegacyOrder[index]
+      ) {
+        return null;
+      }
+      const kilograms = parseNonNegativeAmount(material.kilograms, false);
+      const sacks = parseNonNegativeAmount(material.sacks, true);
+      if (kilograms === undefined || sacks === undefined) return null;
+      if (material.materialType === "Tapioka") {
+        tapiokaRow = { materialType: "Tapioka", kilograms, sacks };
+      }
+    }
+    return tapiokaRow ? [tapiokaRow] : null;
+  };
+
+  const parsedRawMaterials = parseTapiocaRawMaterialRows(rawMaterials);
+  if (!parsedRawMaterials) return null;
 
   let parsedRawMaterialsByVariant: TapiocaProduction["rawMaterialsByVariant"];
   if (rawMaterialsByVariant !== undefined) {
@@ -1248,32 +1263,12 @@ export function parseTapiocaProduction(
       const productType = tapiocaProductTypes.find(
         (candidate) => candidate === entry.productType,
       );
-      if (
-        !productType ||
-        seenVariants.has(productType) ||
-        !Array.isArray(entry.materials) ||
-        entry.materials.length !== tapiocaRawMaterialTypes.length
-      ) {
+      if (!productType || seenVariants.has(productType)) {
         return null;
       }
+      const variantMaterials = parseTapiocaRawMaterialRows(entry.materials);
+      if (!variantMaterials) return null;
       seenVariants.add(productType);
-      const variantMaterials: TapiocaProduction["rawMaterials"] = [];
-      for (const [index, material] of entry.materials.entries()) {
-        if (
-          !isRecord(material) ||
-          material.materialType !== tapiocaRawMaterialTypes[index]
-        ) {
-          return null;
-        }
-        const kilograms = parseNonNegativeAmount(material.kilograms, false);
-        const sacks = parseNonNegativeAmount(material.sacks, true);
-        if (kilograms === undefined || sacks === undefined) return null;
-        variantMaterials.push({
-          materialType: tapiocaRawMaterialTypes[index],
-          kilograms,
-          sacks,
-        });
-      }
       parsedRawMaterialsByVariant.push({
         productType,
         materials: variantMaterials,
@@ -1315,7 +1310,6 @@ function isCompleteMaizenaProduction(
   return Boolean(
     value &&
       value.operatorName &&
-      value.technicianName &&
       value.machineCounters.length > 0 &&
       value.machineCounters.every(
         (row) => row.machineNumber !== null && row.counter !== null,
@@ -1338,7 +1332,6 @@ function isCompleteSaguProduction(
   return Boolean(
     value &&
       value.operatorNames.length > 0 &&
-      value.technicianNames.length > 0 &&
       value.machineCounters.length > 0 &&
       value.machineCounters.every(
         (row) => row.machineNumber !== null && row.counter !== null,
@@ -1375,7 +1368,6 @@ function isCompleteTapiocaProduction(
   return Boolean(
     value &&
       value.operatorNames.length > 0 &&
-      value.technicianNames.length > 0 &&
       value.machineCounters.length > 0 &&
       value.machineCounters.every(
         (row) => row.machineNumber !== null && row.counter !== null,

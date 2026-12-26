@@ -34,10 +34,12 @@ import AttendanceNameInput from "@/components/operations/AttendanceNameInput";
 import ProductionLineIcon from "@/components/operations/ProductionLineIcon";
 import type { OperationsReport } from "@/types/operations";
 import {
+  MAIZENA_RAW_MATERIAL_KG_PER_SACK,
   maizenaProductTypes,
   maizenaRawMaterialTypes,
 } from "@/types/maizenaProduction";
 import {
+  SAGU_RAW_MATERIAL_KG_PER_SACK,
   saguProductTypes,
   saguRawMaterialTypes,
 } from "@/types/saguProduction";
@@ -152,6 +154,17 @@ function parseSignedAmount(
   return amount;
 }
 
+function calculateRawMaterialKg(
+  sacksInput: string,
+  kgPerSack: number,
+): string {
+  const trimmed = sacksInput.trim();
+  if (!trimmed) return "";
+  const sacks = Number(trimmed);
+  if (!Number.isFinite(sacks) || sacks < 0) return "";
+  return String(Math.round(sacks * kgPerSack * 100) / 100);
+}
+
 function pickNextMachineNumber(
   existingNumbers: readonly string[],
   max = 13,
@@ -235,12 +248,17 @@ export default function ProductionReportForm({
         const material = saved?.rawMaterials.find(
           (item) => item.materialType === materialType,
         );
+        const resolvedKg =
+          material?.kilograms ??
+          (material?.sacks !== null && material?.sacks !== undefined
+            ? material.sacks * MAIZENA_RAW_MATERIAL_KG_PER_SACK
+            : null);
         return {
           materialType,
           kilograms:
-            material?.kilograms === null || material?.kilograms === undefined
+            resolvedKg === null || resolvedKg === undefined
               ? ""
-              : String(material.kilograms),
+              : String(resolvedKg),
           sacks:
             material?.sacks === null || material?.sacks === undefined
               ? ""
@@ -291,12 +309,17 @@ export default function ProductionReportForm({
         const material = saved?.rawMaterials.find(
           (item) => item.materialType === materialType,
         );
+        const resolvedKg =
+          material?.kilograms ??
+          (material?.sacks !== null && material?.sacks !== undefined
+            ? material.sacks * SAGU_RAW_MATERIAL_KG_PER_SACK
+            : null);
         return {
           materialType,
           kilograms:
-            material?.kilograms === null || material?.kilograms === undefined
+            resolvedKg === null || resolvedKg === undefined
               ? ""
-              : String(material.kilograms),
+              : String(resolvedKg),
           sacks:
             material?.sacks === null || material?.sacks === undefined
               ? ""
@@ -919,7 +942,16 @@ export default function ProductionReportForm({
 
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
+  const [missingFields, setMissingFields] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+
+  const reportValidationError = (message: string, missing: string[] = []) => {
+    setError(message);
+    setMissingFields(missing);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
 
   useUnsavedChangesWarning(dirty && !saving);
 
@@ -992,15 +1024,17 @@ export default function ProductionReportForm({
     }));
   };
 
-  const updateMaizenaMaterial = (
-    index: number,
-    field: "kilograms" | "sacks",
-    value: string,
-  ) => {
+  const updateMaizenaMaterialSacks = (index: number, sacksValue: string) => {
+    const kilograms = calculateRawMaterialKg(
+      sacksValue,
+      MAIZENA_RAW_MATERIAL_KG_PER_SACK,
+    );
     setMaizena((current) => ({
       ...current,
       rawMaterials: current.rawMaterials.map((material, materialIndex) =>
-        materialIndex === index ? { ...material, [field]: value } : material,
+        materialIndex === index
+          ? { ...material, sacks: sacksValue, kilograms }
+          : material,
       ),
     }));
   };
@@ -1148,15 +1182,17 @@ export default function ProductionReportForm({
     }));
   };
 
-  const updateSaguMaterial = (
-    index: number,
-    field: "kilograms" | "sacks",
-    value: string,
-  ) => {
+  const updateSaguMaterialSacks = (index: number, sacksValue: string) => {
+    const kilograms = calculateRawMaterialKg(
+      sacksValue,
+      SAGU_RAW_MATERIAL_KG_PER_SACK,
+    );
     setSagu((current) => ({
       ...current,
       rawMaterials: current.rawMaterials.map((material, materialIndex) =>
-        materialIndex === index ? { ...material, [field]: value } : material,
+        materialIndex === index
+          ? { ...material, sacks: sacksValue, kilograms }
+          : material,
       ),
     }));
   };
@@ -1415,28 +1451,48 @@ export default function ProductionReportForm({
         })),
       };
 
-      if (
-        status === "submitted" &&
-        (!maizenaProduction.operatorName ||
-          !maizenaProduction.technicianName ||
-          !maizenaProduction.machineCounters.length ||
+      if (status === "submitted") {
+        const missing: string[] = [];
+        if (!maizenaProduction.operatorName) {
+          missing.push("Nama operator mesin");
+        }
+        if (!maizenaProduction.machineCounters.length) {
+          missing.push("Counter mesin terpakai (minimal 1 mesin)");
+        } else if (
           maizenaProduction.machineCounters.some(
             (row) => row.machineNumber === null || row.counter === null,
-          ) ||
-          maizenaProduction.maizenaRoll === null ||
+          )
+        ) {
+          missing.push("Nomor mesin dan nilai counter mesin yang masih kosong");
+        }
+        if (maizenaProduction.maizenaRoll === null) {
+          missing.push("Jumlah roll Maizena");
+        }
+        if (
           !maizenaProduction.products.some(
             (product) =>
               (product.kilograms ?? 0) > 0 || (product.dus ?? 0) > 0,
-          ) ||
+          )
+        ) {
+          missing.push("Hasil produksi (isi minimal 1 produk dalam kg atau dus)");
+        }
+        if (
           !maizenaProduction.rawMaterials.some(
             (material) =>
               (material.kilograms ?? 0) > 0 || (material.sacks ?? 0) > 0,
-          ))
-      ) {
-        setError(
-          "Untuk submit, isi operator, teknisi, minimal satu counter mesin, roll, minimal satu quantity hasil produksi, serta minimal satu quantity bahan baku.",
-        );
-        return;
+          )
+        ) {
+          missing.push(
+            "Bahan baku terpakai (isi minimal 1 bahan dalam zak)",
+          );
+        }
+        if (missing.length > 0) {
+          reportValidationError(
+            "Belum dapat dikirim — lengkapi bagian berikut terlebih dahulu:",
+            missing,
+          );
+          return;
+        }
       }
     }
 
@@ -1537,26 +1593,46 @@ export default function ProductionReportForm({
         })),
       };
 
-      if (
-        status === "submitted" &&
-        (!saguProduction.operatorNames.length ||
-          !saguProduction.technicianNames.length ||
-          !saguProduction.machineCounters.length ||
+      if (status === "submitted") {
+        const missing: string[] = [];
+        if (!saguProduction.operatorNames.length) {
+          missing.push("Operator mesin (minimal 1 nama)");
+        }
+        if (!saguProduction.responsibleName) {
+          missing.push("Penanggung jawab");
+        }
+        if (!saguProduction.rollCounts.length) {
+          missing.push("Pencatatan roll tepung sagu (minimal 1 baris)");
+        }
+        if (!saguProduction.machineCounters.length) {
+          missing.push("Counter mesin terpakai (minimal 1 mesin)");
+        } else if (
           saguProduction.machineCounters.some(
             (row) => row.machineNumber === null || row.counter === null,
-          ) ||
-          !saguProduction.rollCounts.length ||
-          !saguProduction.responsibleName ||
-          !saguProduction.products.some((product) => (product.dus ?? 0) > 0) ||
+          )
+        ) {
+          missing.push("Nomor mesin dan nilai counter mesin yang masih kosong");
+        }
+        if (!saguProduction.products.some((product) => (product.dus ?? 0) > 0)) {
+          missing.push("Hasil produksi (isi minimal 1 varian dalam dus)");
+        }
+        if (
           !saguProduction.rawMaterials.some(
             (material) =>
               (material.kilograms ?? 0) > 0 || (material.sacks ?? 0) > 0,
-          ))
-      ) {
-        setError(
-          "Untuk submit, isi operator, teknisi, counter mesin, roll, penanggung jawab, minimal satu quantity hasil produksi, dan minimal satu quantity bahan baku.",
-        );
-        return;
+          )
+        ) {
+          missing.push(
+            "Bahan baku terpakai (isi minimal 1 bahan dalam zak)",
+          );
+        }
+        if (missing.length > 0) {
+          reportValidationError(
+            "Belum dapat dikirim — lengkapi bagian berikut terlebih dahulu:",
+            missing,
+          );
+          return;
+        }
       }
     }
 
@@ -1658,23 +1734,42 @@ export default function ProductionReportForm({
         })),
       };
 
-      if (
-        status === "submitted" &&
-        (!cinnamonProduction.operatorNames.length ||
-          !cinnamonProduction.machineCounters.length ||
+      if (status === "submitted") {
+        const missing: string[] = [];
+        if (!cinnamonProduction.operatorNames.length) {
+          missing.push("Operator mesin (minimal 1 nama)");
+        }
+        if (!cinnamonProduction.rollCounts.length) {
+          missing.push("Pencatatan roll (minimal 1 baris jumlah roll)");
+        }
+        if (!cinnamonProduction.machineCounters.length) {
+          missing.push("Counter mesin terpakai (minimal 1 mesin)");
+        } else if (
           cinnamonProduction.machineCounters.some(
             (row) => row.machineNumber === null || row.counter === null,
-          ) ||
-          !cinnamonProduction.rollCounts.length ||
-          !cinnamonProduction.products.some((product) => (product.dus ?? 0) > 0) ||
+          )
+        ) {
+          missing.push("Nomor mesin dan nilai counter mesin yang masih kosong");
+        }
+        if (
+          !cinnamonProduction.products.some((product) => (product.dus ?? 0) > 0)
+        ) {
+          missing.push("Hasil produksi (isi minimal 1 merk dalam dus)");
+        }
+        if (
           !cinnamonProduction.rawMaterials.some(
             (material) => (material.kilograms ?? 0) > 0,
-          ))
-      ) {
-        setError(
-          "Untuk submit, isi operator mesin, counter mesin, pencatatan roll, minimal satu hasil produksi (dus), dan minimal satu bahan baku (kg).",
-        );
-        return;
+          )
+        ) {
+          missing.push("Bahan baku terpakai (isi minimal 1 bahan dalam kg)");
+        }
+        if (missing.length > 0) {
+          reportValidationError(
+            "Belum dapat dikirim — lengkapi bagian berikut terlebih dahulu:",
+            missing,
+          );
+          return;
+        }
       }
     }
 
@@ -1962,46 +2057,86 @@ export default function ProductionReportForm({
           : {}),
       };
 
-      if (
-        status === "submitted" &&
-        (!tapiocaProduction.operatorNames.length ||
-          !tapiocaProduction.technicianNames.length ||
-          !tapiocaProduction.machineCounters.length ||
+      if (status === "submitted") {
+        const missing: string[] = [];
+        if (!tapiocaProduction.operatorNames.length) {
+          missing.push("Operator mesin (minimal 1 nama)");
+        }
+        if (!tapiocaProduction.machineCounters.length) {
+          missing.push("Counter mesin per varian (minimal 1 baris)");
+        } else if (
           tapiocaProduction.machineCounters.some(
             (row) => row.machineNumber === null || row.counter === null,
-          ) ||
-          !tapiocaProduction.staffAssignments.length ||
-          tapiocaProduction.staffAssignments.some(
-            (row) =>
-              !row.name ||
-              (row.task === "packing" &&
-                (row.sewingMachineNumber === null || !row.color)) ||
-              (row.task === "tumpah" && row.machineNumber === null),
-          ) ||
-          tapiocaProduction.conveyorCounter === null ||
-          tapiocaProduction.plasticRollKilograms === null ||
+          )
+        ) {
+          missing.push("Nomor mesin dan nilai counter mesin yang masih kosong");
+        }
+        if (!tapiocaProduction.staffAssignments.length) {
+          missing.push("Pembagian tugas staf (minimal 1 petugas)");
+        } else {
+          for (const [idx, row] of tapiocaProduction.staffAssignments.entries()) {
+            const label = row.name || `baris ${idx + 1}`;
+            if (!row.name) {
+              missing.push(`Nama petugas pada baris ${idx + 1}`);
+            } else if (
+              row.task === "packing" &&
+              (row.sewingMachineNumber === null || !row.color)
+            ) {
+              const parts = [
+                row.sewingMachineNumber === null ? "mesin jahit (MJ)" : null,
+                !row.color ? "warna benang" : null,
+              ].filter(Boolean);
+              missing.push(
+                `Tugas Packing (${label}): lengkapi ${parts.join(" & ")}`,
+              );
+            } else if (row.task === "tumpah" && row.machineNumber === null) {
+              missing.push(`Tugas Tumpah (${label}): pilih mesin tumpah`);
+            }
+          }
+        }
+        if (tapiocaProduction.conveyorCounter === null) {
+          missing.push("Counter conveyor");
+        }
+        if (tapiocaProduction.plasticRollKilograms === null) {
+          missing.push("Berat plastik roll (kg)");
+        }
+        if (
           tapiocaProduction.wasteRecords.some(
             (row) =>
               row.machineNumber === null &&
               [row.usedLeavesKg, row.peSheets].some(
                 (amount) => amount !== null,
               ),
-          ) ||
-          !tapiocaProduction.products.some((row) => (row.sacks ?? 0) > 0) ||
+          )
+        ) {
+          missing.push("Nomor mesin pada catatan waste yang sudah diisi angkanya");
+        }
+        if (!tapiocaProduction.products.some((row) => (row.sacks ?? 0) > 0)) {
+          missing.push("Hasil produksi (isi minimal 1 varian dalam zak)");
+        }
+        if (
           !tapiocaProduction.rawMaterials.some(
             (row) =>
               (row.kilograms ?? 0) > 0 || (row.sacks ?? 0) > 0,
-          ))
-      ) {
-        setError(
-          "Untuk submit, isi operator, teknisi, counter mesin, tugas staf, counter conveyor, timbangan plastik roll, minimal satu hasil produksi, dan minimal satu bahan baku. Lengkapi mesin/warna pada tugas packing dan mesin pada tugas tumpah.",
-        );
-        return;
+          )
+        ) {
+          missing.push(
+            "Bahan baku terpakai (isi minimal 1 bahan dalam zak)",
+          );
+        }
+        if (missing.length > 0) {
+          reportValidationError(
+            "Belum dapat dikirim — lengkapi bagian berikut terlebih dahulu:",
+            missing,
+          );
+          return;
+        }
       }
     }
 
     setSaving(true);
     setError("");
+    setMissingFields([]);
     try {
       const reportData = {
         reportName: type.id.startsWith("tapioka-")
@@ -2290,7 +2425,18 @@ export default function ProductionReportForm({
         }
       />
 
-      {error && <Alert tone="danger">{error}</Alert>}
+      {error && (
+        <Alert tone="danger">
+          <p className="font-semibold">{error}</p>
+          {missingFields.length > 0 && (
+            <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs">
+              {missingFields.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          )}
+        </Alert>
+      )}
 
       {!initialReport && (
         <ProductionQuickSwitcherBar
@@ -2325,7 +2471,7 @@ export default function ProductionReportForm({
             <div className="flex flex-wrap items-center gap-2">
               {!initialReport && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800">
-                  Terisi otomatis dari Absensi ({attendanceByRole.machine_operator.length} operator · {attendanceByRole.technician.length} teknisi · {attendanceByRole.packing.length} packing · {attendanceByRole.tumpah.length} tumpah · {attendanceByRole.pallet_output.length} pallet hasil · {attendanceByRole.pallet_material.length} pallet bahan baku)
+                  Terisi otomatis dari Absensi ({attendanceByRole.machine_operator.length} operator · {attendanceByRole.packing.length} packing · {attendanceByRole.tumpah.length} tumpah · {attendanceByRole.pallet_output.length} pallet hasil)
                 </span>
               )}
               <Button
@@ -2456,7 +2602,7 @@ export default function ProductionReportForm({
           <>
             <section className="border-t border-slate-100 p-5">
               <h3 className="text-[15px] font-semibold text-slate-900">
-                Operator, Teknisi, dan Mesin Sagu
+                Operator dan Mesin Sagu
               </h3>
               <p className="mt-0.5 text-xs text-slate-500">
                 Nama dapat ditambah sesuai jumlah petugas; pilihan dropdown muncul otomatis jika sudah ada absensi.
@@ -2466,11 +2612,6 @@ export default function ProductionReportForm({
                   "operatorNames",
                   "Operator mesin",
                   "machine_operator",
-                )}
-                {renderSaguNames(
-                  "technicianNames",
-                  "Teknisi",
-                  "technician",
                 )}
                 <div className="grid gap-4 sm:grid-cols-2">
                   <FieldLabel label="Penanggung jawab" required>
@@ -2696,7 +2837,7 @@ export default function ProductionReportForm({
                   Bahan Baku Terpakai
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Catat pemakaian tepung sagu dalam kilogram dan karung.
+                  Isi pemakaian tepung sagu dalam zak. Quantity (kg) otomatis dihitung: 1 zak = {SAGU_RAW_MATERIAL_KG_PER_SACK} kg.
                 </p>
               </div>
               <div className="overflow-x-auto">
@@ -2704,8 +2845,10 @@ export default function ProductionReportForm({
                   <thead className="border-y border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
                       <th className="px-5 py-3">Jenis bahan baku</th>
-                      <th className="px-5 py-3">Quantity (kg)</th>
-                      <th className="px-5 py-3">Quantity (karung)</th>
+                      <th className="px-5 py-3">Quantity (zak / karung)</th>
+                      <th className="px-5 py-3">
+                        Quantity (kg) · Otomatis ({SAGU_RAW_MATERIAL_KG_PER_SACK} kg/zak)
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -2718,15 +2861,12 @@ export default function ProductionReportForm({
                           <input
                             type="number"
                             min="0"
-                            step="0.01"
-                            aria-label={`${material.materialType} quantity kilogram`}
-                            value={material.kilograms}
+                            step="1"
+                            placeholder="0"
+                            aria-label={`${material.materialType} quantity zak`}
+                            value={material.sacks}
                             onChange={(event) =>
-                              updateSaguMaterial(
-                                index,
-                                "kilograms",
-                                event.target.value,
-                              )
+                              updateSaguMaterialSacks(index, event.target.value)
                             }
                             className={`${controlCompactClass} tabular min-h-9`}
                           />
@@ -2734,18 +2874,12 @@ export default function ProductionReportForm({
                         <td className="px-5 py-2.5">
                           <input
                             type="number"
-                            min="0"
-                            step="1"
-                            aria-label={`${material.materialType} quantity karung`}
-                            value={material.sacks}
-                            onChange={(event) =>
-                              updateSaguMaterial(
-                                index,
-                                "sacks",
-                                event.target.value,
-                              )
-                            }
-                            className={`${controlCompactClass} tabular min-h-9`}
+                            readOnly
+                            tabIndex={-1}
+                            placeholder="Otomatis"
+                            aria-label={`${material.materialType} quantity kilogram otomatis`}
+                            value={material.kilograms}
+                            className={`${controlCompactClass} tabular min-h-9 cursor-default bg-slate-50 font-medium text-slate-700`}
                           />
                         </td>
                       </tr>
@@ -2771,11 +2905,6 @@ export default function ProductionReportForm({
                   "operatorNames",
                   "Operator mesin",
                   "machine_operator",
-                )}
-                {renderCinnamonNames(
-                  "technicianNames",
-                  "Teknisi (opsional)",
-                  "technician",
                 )}
                 <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3099,7 +3228,7 @@ export default function ProductionReportForm({
               <h3 className="text-[15px] font-semibold text-slate-900">
                 Operator dan Mesin Maizena RK
               </h3>
-              <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[13px] font-medium text-slate-700">
@@ -3126,35 +3255,6 @@ export default function ProductionReportForm({
                     attendedEmployees={attendanceByRole.machine_operator}
                     placeholder="Masukkan nama operator"
                     ariaLabel="Nama operator mesin"
-                    compact={false}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[13px] font-medium text-slate-700">
-                      Teknisi
-                    </span>
-                    <Button
-                      variant="secondary"
-                      size="xs"
-                      disabled={!attendanceByRole.technician.length}
-                      onClick={() => {
-                        const first = attendanceByRole.technician[0];
-                        if (first) updateMaizenaField("technicianName", first.name);
-                      }}
-                      className="border-brand-200 bg-brand-50/60 text-brand-700 hover:bg-brand-50"
-                    >
-                      <Users size={12} /> Isi dari Hadir
-                    </Button>
-                  </div>
-                  <AttendanceNameInput
-                    value={maizena.technicianName}
-                    onChange={(nextName) =>
-                      updateMaizenaField("technicianName", nextName)
-                    }
-                    attendedEmployees={attendanceByRole.technician}
-                    placeholder="Masukkan nama teknisi"
-                    ariaLabel="Teknisi"
                     compact={false}
                   />
                 </div>
@@ -3190,7 +3290,7 @@ export default function ProductionReportForm({
                   </FieldLabel>
                 </div>
 
-                <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4 sm:col-span-3">
+                <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4 sm:col-span-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h4 className="text-sm font-semibold text-slate-900">
@@ -3352,7 +3452,7 @@ export default function ProductionReportForm({
                   Bahan Baku Terpakai
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Catat pemakaian setiap bahan dalam kilogram dan karung.
+                  Isi pemakaian setiap bahan dalam zak. Quantity (kg) otomatis dihitung: 1 zak = {MAIZENA_RAW_MATERIAL_KG_PER_SACK} kg.
                 </p>
               </div>
               <div className="overflow-x-auto">
@@ -3360,8 +3460,10 @@ export default function ProductionReportForm({
                   <thead className="border-y border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
                       <th className="px-5 py-3">Jenis bahan baku</th>
-                      <th className="px-5 py-3">Quantity (kg)</th>
-                      <th className="px-5 py-3">Quantity (karung)</th>
+                      <th className="px-5 py-3">Quantity (zak / karung)</th>
+                      <th className="px-5 py-3">
+                        Quantity (kg) · Otomatis ({MAIZENA_RAW_MATERIAL_KG_PER_SACK} kg/zak)
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -3374,13 +3476,13 @@ export default function ProductionReportForm({
                           <input
                             type="number"
                             min="0"
-                            step="0.01"
-                            aria-label={`${material.materialType} quantity kilogram`}
-                            value={material.kilograms}
+                            step="1"
+                            placeholder="0"
+                            aria-label={`${material.materialType} quantity zak`}
+                            value={material.sacks}
                             onChange={(event) =>
-                              updateMaizenaMaterial(
+                              updateMaizenaMaterialSacks(
                                 index,
-                                "kilograms",
                                 event.target.value,
                               )
                             }
@@ -3390,18 +3492,12 @@ export default function ProductionReportForm({
                         <td className="px-5 py-2.5">
                           <input
                             type="number"
-                            min="0"
-                            step="1"
-                            aria-label={`${material.materialType} quantity karung`}
-                            value={material.sacks}
-                            onChange={(event) =>
-                              updateMaizenaMaterial(
-                                index,
-                                "sacks",
-                                event.target.value,
-                              )
-                            }
-                            className={`${controlCompactClass} tabular min-h-9`}
+                            readOnly
+                            tabIndex={-1}
+                            placeholder="Otomatis"
+                            aria-label={`${material.materialType} quantity kilogram otomatis`}
+                            value={material.kilograms}
+                            className={`${controlCompactClass} tabular min-h-9 cursor-default bg-slate-50 font-medium text-slate-700`}
                           />
                         </td>
                       </tr>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronUp, Plus, Trash2, Users } from "lucide-react";
 import { parseMachineNumberFromLabel } from "@/lib/attendance";
 import {
+  TAPIOCA_RAW_MATERIAL_KG_PER_SACK,
   tapiocaCounterProductTypes,
   tapiocaProductTypes,
   tapiocaRawMaterialTypes,
@@ -165,17 +166,27 @@ export default function TapiocaProductionFields({
       ? activeMaterialVariant
       : tapiocaProductTypes[0];
 
-  const updateMaterialForVariant = (
+  const calculateTapiocaMaterialKg = (sacksInput: string): string => {
+    const trimmed = sacksInput.trim();
+    if (!trimmed) return "";
+    const sacks = Number(trimmed);
+    if (!Number.isFinite(sacks) || sacks < 0) return "";
+    return String(Math.round(sacks * TAPIOCA_RAW_MATERIAL_KG_PER_SACK * 100) / 100);
+  };
+
+  const updateMaterialSacksForVariant = (
     productType: TapiocaProductType,
     index: number,
-    field: "kilograms" | "sacks",
-    nextValue: string,
+    nextSacks: string,
   ) => {
+    const nextKilograms = calculateTapiocaMaterialKg(nextSacks);
     const nextByVariant: TapiocaProductionFormValues["rawMaterialsByVariant"] = {
       ...value.rawMaterialsByVariant,
       [productType]: value.rawMaterialsByVariant[productType].map(
         (row, rowIndex) =>
-          rowIndex === index ? { ...row, [field]: nextValue } : row,
+          rowIndex === index
+            ? { ...row, sacks: nextSacks, kilograms: nextKilograms }
+            : row,
       ),
     };
 
@@ -374,10 +385,8 @@ export default function TapiocaProductionFields({
   const [compactTeam, setCompactTeam] = useState(false);
 
   const filledOperatorsCount = value.operatorNames.filter((n) => n.trim()).length;
-  const filledTechniciansCount = value.technicianNames.filter((n) => n.trim()).length;
   const filledStaffRows = value.staffAssignments.filter((row) => row.name.trim());
-  const totalTeamCount =
-    filledOperatorsCount + filledTechniciansCount + filledStaffRows.length;
+  const totalTeamCount = filledOperatorsCount + filledStaffRows.length;
 
   const sumIntInputs = (inputs: string[]): number | null => {
     const filled = inputs.map((s) => s.trim()).filter(Boolean);
@@ -483,10 +492,10 @@ export default function TapiocaProductionFields({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-[15px] font-semibold text-slate-900">
-              Operator, Teknisi, dan Counter Mesin
+              Operator dan Counter Mesin
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Tambahkan semua operator dan teknisi. Counter dicatat per varian dan mesin M1–M13.
+              Tambahkan semua operator mesin. Counter dicatat per varian dan mesin M1–M13.
             </p>
           </div>
         </div>
@@ -495,9 +504,6 @@ export default function TapiocaProductionFields({
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span>
                 Operator mesin: <strong>{filledOperatorsCount}</strong>
-              </span>
-              <span>
-                Teknisi: <strong>{filledTechniciansCount}</strong>
               </span>
               {filledOperatorsCount > 0 && (
                 <span className="text-emerald-800">
@@ -512,13 +518,12 @@ export default function TapiocaProductionFields({
               size="xs"
               onClick={() => setCompactTeam(false)}
             >
-              Edit Operator &amp; Teknisi
+              Edit Operator
             </Button>
           </div>
         ) : (
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="mt-4">
             {renderNames("operatorNames", "Operator mesin", "machine_operator")}
-            {renderNames("technicianNames", "Teknisi", "technician")}
           </div>
         )}
         <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/40 p-4">
@@ -1290,7 +1295,7 @@ export default function TapiocaProductionFields({
             Bahan Baku Terpakai per Varian Tapioka
           </h3>
           <p className="mt-0.5 text-xs text-slate-500">
-            Pilih varian Tapioka (1 kg, 2 kg, 200 gr, atau 500 gr), isi pemakaian Tapioka &amp; Tereos dalam kg dan karung, lalu pilih varian lain bila perlu diisi juga.
+            Pilih varian Tapioka (1 kg, 2 kg, 200 gr, atau 500 gr) lalu isi jumlah bahan baku dalam zak. Quantity (kg) otomatis dihitung: 1 zak = {TAPIOCA_RAW_MATERIAL_KG_PER_SACK} kg.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {tapiocaProductTypes.map((productType) => {
@@ -1344,8 +1349,10 @@ export default function TapiocaProductionFields({
                 <th className="px-5 py-3">
                   Bahan baku — {effectiveMaterialVariant}
                 </th>
-                <th className="px-5 py-3">Quantity (kg)</th>
-                <th className="px-5 py-3">Quantity (karung)</th>
+                <th className="px-5 py-3">Quantity (zak / karung)</th>
+                <th className="px-5 py-3">
+                  Quantity (kg) · Otomatis ({TAPIOCA_RAW_MATERIAL_KG_PER_SACK} kg/zak)
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1359,36 +1366,29 @@ export default function TapiocaProductionFields({
                       <input
                         type="number"
                         min="0"
-                        step="0.01"
-                        value={row.kilograms}
+                        step="1"
+                        placeholder="0"
+                        value={row.sacks}
                         onChange={(event) =>
-                          updateMaterialForVariant(
+                          updateMaterialSacksForVariant(
                             effectiveMaterialVariant,
                             index,
-                            "kilograms",
                             event.target.value,
                           )
                         }
-                        aria-label={`${effectiveMaterialVariant} ${row.materialType} quantity kilogram`}
+                        aria-label={`${effectiveMaterialVariant} ${row.materialType} quantity zak`}
                         className={`${controlCompactClass} tabular min-h-9`}
                       />
                     </td>
                     <td className="px-5 py-2.5">
                       <input
                         type="number"
-                        min="0"
-                        step="1"
-                        value={row.sacks}
-                        onChange={(event) =>
-                          updateMaterialForVariant(
-                            effectiveMaterialVariant,
-                            index,
-                            "sacks",
-                            event.target.value,
-                          )
-                        }
-                        aria-label={`${effectiveMaterialVariant} ${row.materialType} quantity karung`}
-                        className={`${controlCompactClass} tabular min-h-9`}
+                        readOnly
+                        tabIndex={-1}
+                        placeholder="Otomatis"
+                        value={row.kilograms}
+                        aria-label={`${effectiveMaterialVariant} ${row.materialType} quantity kilogram otomatis`}
+                        className={`${controlCompactClass} tabular min-h-9 cursor-default bg-slate-50 font-medium text-slate-700`}
                       />
                     </td>
                   </tr>

@@ -514,26 +514,22 @@ describe("operationsValidation", () => {
       ],
       rawMaterials: [
         { materialType: "Tapioka", kilograms: 350, sacks: 14 },
-        { materialType: "Tereos", kilograms: 50, sacks: 2 },
       ],
       rawMaterialsByVariant: [
         {
           productType: "Tepung Tapioka 1 kg",
-          materials: [
-            { materialType: "Tapioka", kilograms: 200, sacks: 8 },
-            { materialType: "Tereos", kilograms: 50, sacks: 2 },
-          ],
+          materials: [{ materialType: "Tapioka", kilograms: 200, sacks: 8 }],
         },
         {
           productType: "Tepung Tapioka 500 gr",
-          materials: [
-            { materialType: "Tapioka", kilograms: 150, sacks: 6 },
-            { materialType: "Tereos", kilograms: null, sacks: null },
-          ],
+          materials: [{ materialType: "Tapioka", kilograms: 150, sacks: 6 }],
         },
       ],
     });
     expect(parsedWithVariants).not.toBeNull();
+    expect(parsedWithVariants?.rawMaterials).toEqual([
+      { materialType: "Tapioka", kilograms: 350, sacks: 14 },
+    ]);
     expect(parsedWithVariants?.rawMaterialsByVariant).toHaveLength(2);
     expect(parsedWithVariants?.rawMaterialsByVariant?.[0].productType).toBe(
       "Tepung Tapioka 1 kg",
@@ -541,5 +537,43 @@ describe("operationsValidation", () => {
     expect(parsedWithVariants?.rawMaterialsByVariant?.[1].materials[0].sacks).toBe(
       6,
     );
+
+    // Legacy 2-item ["Tapioka", "Tereos"] payload remains backward-compatible
+    const parsedLegacy = parseTapiocaProduction({
+      selectedProductTypes: ["Tepung Tapioka 1 kg"],
+      operatorNames: ["Andi"],
+      technicianNames: [],
+      machineCounters: [
+        { productType: "Tepung Tapioka 1 kg", machineNumber: 1, counter: 100 },
+      ],
+      staffAssignments: [
+        {
+          name: "Siti",
+          task: "packing",
+          machineNumber: null,
+          sewingMachineNumber: 1,
+          color: "hijau",
+        },
+      ],
+      conveyorCounter: 100,
+      counterDifference: null,
+      plasticRollKilograms: 10,
+      wasteTotals: {
+        rejectSheets: 0,
+        wastePeKg: 0,
+        wasteCoverRollKg: 0,
+        wasteCardboardRollKg: 0,
+      },
+      wasteRecords: [],
+      products: [{ productType: "Tepung Tapioka 1 kg", sacks: 50 }],
+      rawMaterials: [
+        { materialType: "Tapioka", kilograms: 200, sacks: 8 },
+        { materialType: "Tereos", kilograms: 0, sacks: 0 },
+      ],
+    });
+    expect(parsedLegacy).not.toBeNull();
+    expect(parsedLegacy?.rawMaterials).toEqual([
+      { materialType: "Tapioka", kilograms: 200, sacks: 8 },
+    ]);
   });
 });

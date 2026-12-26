@@ -43,6 +43,9 @@ function getCurrentLocalTimeHHMM(): string {
   return `${hh}:${mm}`;
 }
 
+const DEFAULT_HANDOVER_GIVER = "SPV";
+const DEFAULT_HANDOVER_RECEIVER = "Admin Gudang";
+
 export default function ProductionHandoverForm({
   onSave,
   initialReport,
@@ -51,6 +54,10 @@ export default function ProductionHandoverForm({
   initialReport?: OperationsReport;
 }) {
   const { data } = useOperations();
+  const realEmployees = useMemo(
+    () => data.employees.filter((employee) => !employee.isTestRecord),
+    [data.employees],
+  );
   const [reportDate, setReportDate] = useState(
     () => initialReport?.reportDate ?? getLocalDateString(),
   );
@@ -67,8 +74,16 @@ export default function ProductionHandoverForm({
           false;
         return {
           time: handover ? "" : getCurrentLocalTimeHHMM(),
-          giver: hasSavedQuantity ? (handover?.giver ?? "") : "",
-          receiver: hasSavedQuantity ? (handover?.receiver ?? "") : "",
+          giver: handover
+            ? hasSavedQuantity
+              ? (handover.giver ?? DEFAULT_HANDOVER_GIVER)
+              : ""
+            : DEFAULT_HANDOVER_GIVER,
+          receiver: handover
+            ? hasSavedQuantity
+              ? (handover.receiver ?? DEFAULT_HANDOVER_RECEIVER)
+              : ""
+            : DEFAULT_HANDOVER_RECEIVER,
         };
       });
     },
@@ -282,8 +297,8 @@ export default function ProductionHandoverForm({
         ...current,
         {
           time: getCurrentLocalTimeHHMM(),
-          giver: previous?.giver ?? "",
-          receiver: previous?.receiver ?? "",
+          giver: previous?.giver || DEFAULT_HANDOVER_GIVER,
+          receiver: previous?.receiver || DEFAULT_HANDOVER_RECEIVER,
         },
       ];
     });
@@ -349,23 +364,18 @@ export default function ProductionHandoverForm({
       const time = recording.time.trim();
       const recordingGiver = recording.giver.trim();
       const recordingReceiver = recording.receiver.trim();
-      const hasMetadata =
-        time !== "" || recordingGiver !== "" || recordingReceiver !== "";
 
-      if (!hasQuantityInColumn && hasMetadata) {
-        setError(
-          `Pencatatan ${index + 1} memiliki nama atau jam, tetapi belum ada quantity.`,
-        );
-        return;
+      if (!hasQuantityInColumn) {
+        savedRecordings.push({ time: "", giver: "", receiver: "" });
+        continue;
       }
       if (
-        hasQuantityInColumn &&
-        (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) ||
-          !recordingGiver ||
-          !recordingReceiver)
+        !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) ||
+        !recordingGiver ||
+        !recordingReceiver
       ) {
         setError(
-          `Pencatatan ${index + 1} dengan quantity wajib memiliki jam, nama pemberi, dan nama penerima.`,
+          `Pencatatan ${index + 1} dengan quantity wajib memiliki jam, pemberi (SPV), dan penerima (Admin Gudang).`,
         );
         return;
       }
@@ -515,7 +525,7 @@ export default function ProductionHandoverForm({
                     className={`${controlCompactClass} min-h-9`}
                   />
                 </FieldLabel>
-                <FieldLabel label="Pemberi" required={hasQuantity}>
+                <FieldLabel label="Pemberi (SPV)" required={hasQuantity}>
                   <select
                     required={hasQuantity}
                     value={recording.giver}
@@ -524,15 +534,24 @@ export default function ProductionHandoverForm({
                     }
                     className={`${controlCompactClass} min-h-9`}
                   >
-                    <option value="">Pilih pemberi</option>
-                    {data.employees.map((employee) => (
-                      <option key={employee.id} value={employee.name}>
-                        {employee.name}
-                      </option>
-                    ))}
+                    <option value={DEFAULT_HANDOVER_GIVER}>SPV</option>
+                    {recording.giver &&
+                      recording.giver !== DEFAULT_HANDOVER_GIVER &&
+                      !realEmployees.some((e) => e.name === recording.giver) && (
+                        <option value={recording.giver}>{recording.giver}</option>
+                      )}
+                    {realEmployees.length > 0 && (
+                      <optgroup label="Atau pilih nama pegawai">
+                        {realEmployees.map((employee) => (
+                          <option key={employee.id} value={employee.name}>
+                            {employee.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                 </FieldLabel>
-                <FieldLabel label="Penerima" required={hasQuantity}>
+                <FieldLabel label="Penerima (Admin Gudang)" required={hasQuantity}>
                   <select
                     required={hasQuantity}
                     value={recording.receiver}
@@ -541,12 +560,27 @@ export default function ProductionHandoverForm({
                     }
                     className={`${controlCompactClass} min-h-9`}
                   >
-                    <option value="">Pilih penerima</option>
-                    {data.employees.map((employee) => (
-                      <option key={employee.id} value={employee.name}>
-                        {employee.name}
-                      </option>
-                    ))}
+                    <option value={DEFAULT_HANDOVER_RECEIVER}>
+                      Admin Gudang
+                    </option>
+                    {recording.receiver &&
+                      recording.receiver !== DEFAULT_HANDOVER_RECEIVER &&
+                      !realEmployees.some(
+                        (e) => e.name === recording.receiver,
+                      ) && (
+                        <option value={recording.receiver}>
+                          {recording.receiver}
+                        </option>
+                      )}
+                    {realEmployees.length > 0 && (
+                      <optgroup label="Atau pilih nama pegawai">
+                        {realEmployees.map((employee) => (
+                          <option key={employee.id} value={employee.name}>
+                            {employee.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                 </FieldLabel>
               </fieldset>
