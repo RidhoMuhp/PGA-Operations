@@ -152,6 +152,7 @@ const PRODUCTION_LINE_LABELS: Record<ProductionTypeId, string> = {
   "tapioka-2kg": "Tapioka 2 kg",
   maizena: "Produksi Maizena",
   "maizena-rk": "Produksi Maizena RK",
+  "kayu-manis": "Produksi Kayu Manis",
 };
 
 const DIVISION_LABELS: Record<DivisionId, string> = {
@@ -710,6 +711,73 @@ export function calculatePayrollPeriod(
         productLabel: mappedVariant.label,
         outputQuantity: sacks,
         outputUnit: "zak",
+        rateConfigId: rate?.id ?? null,
+        rateSnapshot: rate?.rateAmount ?? null,
+        totalProductionValue,
+        allocationStatus: allocation.allocationStatus,
+        allocationRuleCode: allocation.allocationRuleCode,
+        validationNote: allocation.validationNote,
+        createdBy: input.calculatedBy,
+        participants: allocation.participants,
+      });
+    }
+  }
+
+  // 1b. Kayu Manis reports in period (auto-feed Borongan Kayu Manis from approved/collected reports)
+  const cinnamonReports = input.operationsReports.filter(
+    (report) =>
+      report.reportDate >= input.startDate &&
+      report.reportDate <= input.endDate &&
+      Boolean(report.cinnamonProduction),
+  );
+
+  for (const report of cinnamonReports) {
+    if (report.status !== "approved" && report.status !== "collected") {
+      warnings.push({
+        code: "unapproved_cinnamon_report",
+        severity: "warning",
+        workDate: report.reportDate,
+        reportNumber: report.reportNumber,
+        message: `Laporan Produksi Kayu Manis ${report.reportNumber} (${report.reportDate}) masih berstatus '${report.status}' sehingga belum dihitung ke Borongan Kayu Manis.`,
+      });
+      continue;
+    }
+
+    const cinnamon = report.cinnamonProduction!;
+    const participants = buildParticipantsFromAttendance(
+      report.reportDate,
+      "piecework_cinnamon",
+    );
+
+    const rate = resolveEffectiveRate(input.rateConfigs, {
+      rateCategory: "piecework_cinnamon",
+      workDate: report.reportDate,
+      productVariant: "cinnamon_dus",
+    });
+
+    for (const product of cinnamon.products) {
+      const dus = product.dus ?? 0;
+      if (dus <= 0) continue;
+
+      const totalProductionValue = rate
+        ? multiplyQuantityByRate(dus, rate.rateAmount)
+        : 0;
+
+      const allocation = allocationStrategy.allocate({
+        totalProductionValue,
+        hasValidRate: Boolean(rate),
+        participants,
+      });
+
+      pieceworkBatches.push({
+        workDate: report.reportDate,
+        payrollScheme: "piecework_cinnamon",
+        sourceType: "operations_report",
+        sourceReportId: report.id,
+        productVariant: "cinnamon_dus",
+        productLabel: product.productType,
+        outputQuantity: dus,
+        outputUnit: "dus",
         rateConfigId: rate?.id ?? null,
         rateSnapshot: rate?.rateAmount ?? null,
         totalProductionValue,

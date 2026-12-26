@@ -1584,4 +1584,142 @@ describe("Payroll RBAC (HRD, Manager, Developer) & Server Validation", () => {
     expect(emp3.totalConfirmedPay).toBe(131000);
     expect(emp3.status).toBe("ready");
   });
+
+  it("calculates Borongan Kayu Manis from approved cinnamonProduction report and line-free Pallet Bahan Baku as daily_standard", () => {
+    const cinnamonRules: PayrollActivityRule[] = [
+      ...BASE_RULES,
+      {
+        id: "rule-ops-pallet-material",
+        ruleCode: "RULE-OPS-PALLET-MATERIAL",
+        label: "Pallet Bahan Baku (Umum / Tanpa Lini)",
+        divisionId: null,
+        terminalId: "TERM-PALLET-MATERIAL-01",
+        productionTypeId: null,
+        attendanceRole: null,
+        payrollScheme: "daily_standard",
+        priority: 32,
+        isActive: true,
+        notes: null,
+        updatedBy: "Sistem",
+        updatedAt: "2026-12-26T00:00:00Z",
+      },
+      {
+        id: "rule-kayu-manis-packing",
+        ruleCode: "RULE-KAYU-MANIS-PACKING",
+        label: "Packing — Produksi Kayu Manis",
+        divisionId: "production",
+        terminalId: null,
+        productionTypeId: "kayu-manis",
+        attendanceRole: "packing",
+        payrollScheme: "piecework_cinnamon",
+        priority: 48,
+        isActive: true,
+        notes: null,
+        updatedBy: "Sistem",
+        updatedAt: "2026-12-26T00:00:00Z",
+      },
+    ];
+
+    const result = calculatePayrollPeriod({
+      startDate: "2026-12-26",
+      endDate: "2026-12-26",
+      employees: EMPLOYEES,
+      attendanceRecords: [
+        // EMP-001 & EMP-002 pack Kayu Manis (piecework_cinnamon)
+        {
+          id: "att-km-1",
+          employeeId: "EMP-001",
+          divisionId: "production",
+          productionTypeId: "kayu-manis",
+          terminalId: "TERM-KAYU-MANIS-01",
+          attendanceRole: "packing",
+          workDate: "2026-12-26",
+          scannedAt: "2026-12-26T00:00:00Z",
+          checkInAt: "2026-12-26T00:00:00Z",
+          checkOutAt: "2026-12-26T08:00:00Z",
+          workDurationMinutes: 480,
+          method: "barcode",
+        },
+        {
+          id: "att-km-2",
+          employeeId: "EMP-002",
+          divisionId: "production",
+          productionTypeId: "kayu-manis",
+          terminalId: "TERM-KAYU-MANIS-01",
+          attendanceRole: "packing",
+          workDate: "2026-12-26",
+          scannedAt: "2026-12-26T00:00:00Z",
+          checkInAt: "2026-12-26T00:00:00Z",
+          checkOutAt: "2026-12-26T08:00:00Z",
+          workDurationMinutes: 480,
+          method: "barcode",
+        },
+        // EMP-003 works line-free Pallet Bahan Baku (TERM-PALLET-MATERIAL-01) -> daily_standard Rp131.000
+        {
+          id: "att-plb-1",
+          employeeId: "EMP-003",
+          divisionId: "operations",
+          terminalId: "TERM-PALLET-MATERIAL-01",
+          workDate: "2026-12-26",
+          scannedAt: "2026-12-26T00:00:00Z",
+          checkInAt: "2026-12-26T00:00:00Z",
+          checkOutAt: "2026-12-26T08:00:00Z",
+          workDurationMinutes: 480,
+          method: "barcode",
+        },
+      ],
+      operationsReports: [
+        {
+          id: "rep-km-1",
+          reportNumber: "PRD-KYM-001",
+          reportName: "Laporan Harian Kayu Manis",
+          department: "Produksi",
+          divisionId: "production",
+          productionTypeId: "kayu-manis",
+          reportTypeSlug: "kayu-manis",
+          reportDate: "2026-12-26",
+          submittedBy: "SPV Produksi",
+          status: "approved",
+          createdAt: "2026-12-26T09:00:00Z",
+          cinnamonProduction: {
+            operatorNames: ["Andi"],
+            technicianNames: [],
+            machineCounters: [{ machineNumber: 1, counter: 1200 }],
+            productionStaffNames: ["Andi", "Budi"],
+            rollCounts: [2],
+            rollWeightsKg: [15.5],
+            responsibleName: "",
+            products: [
+              { productType: "Kayu Manis Jangkar", dus: 6 },
+              { productType: "Bumbu Spekuk Cap Jangkar", dus: 4 },
+            ],
+            rawMaterials: [
+              { materialType: "Kayu Manis", kilograms: 40 },
+              { materialType: "Cengkeh", kilograms: 10 },
+              { materialType: "Pala", kilograms: 8 },
+              { materialType: "Kapulaga", kilograms: 5 },
+            ],
+          },
+        },
+      ],
+      rateConfigs: BASE_RATES,
+      activityRules: cinnamonRules,
+      calculatedBy: "HRD",
+    });
+
+    // 6 + 4 = 10 dus * Rp38.400 = Rp384.000 split equally between 2 workers -> Rp192.000 each
+    expect(result.pieceworkBatches).toHaveLength(2);
+    const emp1 = result.employeeSummaries.find((s) => s.employeeId === "EMP-001")!;
+    const emp2 = result.employeeSummaries.find((s) => s.employeeId === "EMP-002")!;
+    const emp3 = result.employeeSummaries.find((s) => s.employeeId === "EMP-003")!;
+
+    expect(emp1.pieceworkAllocatedAmount).toBe(192000);
+    expect(emp1.totalConfirmedPay).toBe(192000);
+    expect(emp2.pieceworkAllocatedAmount).toBe(192000);
+    expect(emp2.totalConfirmedPay).toBe(192000);
+
+    expect(emp3.dailyStandardDays).toBe(1);
+    expect(emp3.dailyStandardAmount).toBe(131000);
+    expect(emp3.totalConfirmedPay).toBe(131000);
+  });
 });

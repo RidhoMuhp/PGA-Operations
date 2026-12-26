@@ -13,6 +13,7 @@ import {
 import { wasteMaterialTypes } from "@/types/wasteMaterial";
 import type { Json } from "@/types/database";
 import {
+  parseCinnamonProduction,
   parseKanjiReworkHandover,
   parseMaizenaProduction,
   parseProductionHandover,
@@ -172,6 +173,7 @@ export function mapOperationsReportRow(row: OperationsReportRow): OperationsRepo
   const kanjiReworkHandover = parseKanjiReworkHandover(payload.kanjiReworkHandover);
   const maizenaProduction = parseMaizenaProduction(payload.maizenaProduction);
   const saguProduction = parseSaguProduction(payload.saguProduction);
+  const cinnamonProduction = parseCinnamonProduction(payload.cinnamonProduction);
   const tapiocaProduction = parseTapiocaProduction(payload.tapiocaProduction);
   const productionMaterialUsage = parseProductionMaterialUsage(
     payload.productionMaterialUsage,
@@ -191,6 +193,9 @@ export function mapOperationsReportRow(row: OperationsReportRow): OperationsRepo
   }
   if (payload.saguProduction !== undefined && !saguProduction) {
     throw new Error("Payload saguProduction laporan tidak valid.");
+  }
+  if (payload.cinnamonProduction !== undefined && !cinnamonProduction) {
+    throw new Error("Payload cinnamonProduction laporan tidak valid.");
   }
   if (payload.tapiocaProduction !== undefined && !tapiocaProduction) {
     throw new Error("Payload tapiocaProduction laporan tidak valid.");
@@ -230,6 +235,7 @@ export function mapOperationsReportRow(row: OperationsReportRow): OperationsRepo
     ...(kanjiReworkHandover ? { kanjiReworkHandover } : {}),
     ...(maizenaProduction ? { maizenaProduction } : {}),
     ...(saguProduction ? { saguProduction } : {}),
+    ...(cinnamonProduction ? { cinnamonProduction } : {}),
     ...(tapiocaProduction ? { tapiocaProduction } : {}),
     ...(productionMaterialUsage ? { productionMaterialUsage } : {}),
     ...(productionWeighing ? { productionWeighing } : {}),
@@ -364,6 +370,30 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
       })),
     };
   }
+  if (report.cinnamonProduction) {
+    payload.cinnamonProduction = {
+      operatorNames: report.cinnamonProduction.operatorNames,
+      technicianNames: report.cinnamonProduction.technicianNames,
+      machineCounters: report.cinnamonProduction.machineCounters.map((row) => ({
+        machineNumber: row.machineNumber,
+        counter: row.counter,
+      })),
+      productionStaffNames: report.cinnamonProduction.productionStaffNames,
+      rollCounts: report.cinnamonProduction.rollCounts,
+      ...(report.cinnamonProduction.rollWeightsKg !== undefined
+        ? { rollWeightsKg: report.cinnamonProduction.rollWeightsKg }
+        : {}),
+      responsibleName: report.cinnamonProduction.responsibleName,
+      products: report.cinnamonProduction.products.map((product) => ({
+        productType: product.productType,
+        dus: product.dus,
+      })),
+      rawMaterials: report.cinnamonProduction.rawMaterials.map((material) => ({
+        materialType: material.materialType,
+        kilograms: material.kilograms,
+      })),
+    };
+  }
   if (report.tapiocaProduction) {
     payload.tapiocaProduction = {
       selectedProductTypes: report.tapiocaProduction.selectedProductTypes,
@@ -427,6 +457,19 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
         kilograms: row.kilograms,
         sacks: row.sacks,
       })),
+      ...(report.tapiocaProduction.rawMaterialsByVariant !== undefined
+        ? {
+            rawMaterialsByVariant:
+              report.tapiocaProduction.rawMaterialsByVariant.map((entry) => ({
+                productType: entry.productType,
+                materials: entry.materials.map((row) => ({
+                  materialType: row.materialType,
+                  kilograms: row.kilograms,
+                  sacks: row.sacks,
+                })),
+              })),
+          }
+        : {}),
     };
   }
   if (report.productionMaterialUsage) {

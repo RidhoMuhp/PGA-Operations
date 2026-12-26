@@ -26,6 +26,7 @@ import {
 import {
   getLocalDateString,
   isTapiocaProductionTypeId,
+  PALLET_MATERIAL_TERMINAL_ID,
   ProductionType,
   TECHNICIAN_TERMINAL_ID,
 } from "@/data/mockOperations";
@@ -40,6 +41,10 @@ import {
   saguProductTypes,
   saguRawMaterialTypes,
 } from "@/types/saguProduction";
+import {
+  cinnamonProductTypes,
+  cinnamonRawMaterialTypes,
+} from "@/types/cinnamonProduction";
 import {
   createTapiocaProductionFormValues,
   tapiocaProductTypes,
@@ -94,6 +99,27 @@ type SaguFormValues = {
   }[];
 };
 
+type CinnamonFormValues = {
+  operatorNames: string[];
+  technicianNames: string[];
+  machineCounters: {
+    machineNumber: string;
+    counter: string;
+  }[];
+  productionStaffNames: string[];
+  rollCounts: string[];
+  rollWeightsKg: string[];
+  responsibleName: string;
+  products: {
+    productType: (typeof cinnamonProductTypes)[number];
+    dus: string;
+  }[];
+  rawMaterials: {
+    materialType: (typeof cinnamonRawMaterialTypes)[number];
+    kilograms: string;
+  }[];
+};
+
 function parseAmount(
   value: string,
   mustBeInteger: boolean,
@@ -128,7 +154,7 @@ function parseSignedAmount(
 
 function pickNextMachineNumber(
   existingNumbers: readonly string[],
-  max = 12,
+  max = 13,
 ): string {
   const used = new Set(existingNumbers.map((val) => val.trim()).filter(Boolean));
   for (let num = 1; num <= max; num += 1) {
@@ -282,6 +308,61 @@ export default function ProductionReportForm({
   const [tapioca, setTapioca] = useState<TapiocaProductionFormValues>(() =>
     createTapiocaProductionFormValues(initialReport?.tapiocaProduction),
   );
+  const [cinnamon, setCinnamon] = useState<CinnamonFormValues>(() => {
+    const saved = initialReport?.cinnamonProduction;
+    return {
+      operatorNames: saved?.operatorNames.length
+        ? [...saved.operatorNames]
+        : [""],
+      technicianNames: saved?.technicianNames.length
+        ? [...saved.technicianNames]
+        : [""],
+      machineCounters: saved?.machineCounters.length
+        ? saved.machineCounters.map((row) => ({
+            machineNumber:
+              row.machineNumber === null ? "" : String(row.machineNumber),
+            counter: row.counter === null ? "" : String(row.counter),
+          }))
+        : [{ machineNumber: "", counter: "" }],
+      productionStaffNames: saved?.productionStaffNames.length
+        ? [...saved.productionStaffNames]
+        : [""],
+      rollCounts: saved?.rollCounts.length
+        ? saved.rollCounts.map(String)
+        : [""],
+      rollWeightsKg: saved?.rollCounts.length
+        ? saved.rollCounts.map((_, idx) => {
+            const weight = saved.rollWeightsKg?.[idx];
+            return weight === null || weight === undefined ? "" : String(weight);
+          })
+        : [""],
+      responsibleName: saved?.responsibleName ?? "",
+      products: cinnamonProductTypes.map((productType) => {
+        const product = saved?.products.find(
+          (item) => item.productType === productType,
+        );
+        return {
+          productType,
+          dus:
+            product?.dus === null || product?.dus === undefined
+              ? ""
+              : String(product.dus),
+        };
+      }),
+      rawMaterials: cinnamonRawMaterialTypes.map((materialType) => {
+        const material = saved?.rawMaterials.find(
+          (item) => item.materialType === materialType,
+        );
+        return {
+          materialType,
+          kilograms:
+            material?.kilograms === null || material?.kilograms === undefined
+              ? ""
+              : String(material.kilograms),
+        };
+      }),
+    };
+  });
   const updateTapiocaProductSelection = (
     productType: TapiocaProductType,
     isSelected: boolean,
@@ -333,7 +414,12 @@ export default function ProductionReportForm({
     };
 
     const isTapioca = isTapiocaProductionTypeId(type.id);
-    if (type.id === "maizena-rk" || type.id === "sagu" || isTapioca) {
+    if (
+      type.id === "maizena-rk" ||
+      type.id === "sagu" ||
+      type.id === "kayu-manis" ||
+      isTapioca
+    ) {
       for (const record of data.attendance) {
         if (
           record.workDate !== reportDate ||
@@ -341,17 +427,21 @@ export default function ProductionReportForm({
         ) {
           continue;
         }
-        // Line-free Teknisi (TERM-TECHNICIAN-01) can work across all production lines
+        // Line-free Teknisi & Pallet Bahan Baku can work across all production lines
         const isLineFreeTechnician = record.terminalId === TECHNICIAN_TERMINAL_ID;
+        const isLineFreePalletMaterial =
+          record.terminalId === PALLET_MATERIAL_TERMINAL_ID;
         const matchesLine = isTapioca
           ? isTapiocaProductionTypeId(record.productionTypeId)
           : record.productionTypeId === type.id;
 
         const targetRole: AttendanceRole | null = isLineFreeTechnician
           ? "technician"
-          : matchesLine && record.attendanceRole
-            ? record.attendanceRole
-            : null;
+          : isLineFreePalletMaterial
+            ? "pallet_material"
+            : matchesLine && record.attendanceRole
+              ? record.attendanceRole
+              : null;
         if (!targetRole) {
           continue;
         }
@@ -498,6 +588,28 @@ export default function ProductionReportForm({
 
       if (type.id === "sagu") {
         setSagu((current) => {
+          const countersAreEmpty = current.machineCounters.every(
+            (row) => !row.machineNumber.trim() && !row.counter.trim(),
+          );
+          return {
+            ...current,
+            operatorNames: operators.length > 0 ? operators : [""],
+            technicianNames: technicians.length > 0 ? technicians : [""],
+            productionStaffNames: combinedWorkers,
+            machineCounters:
+              countersAreEmpty && attendedMachineNumbers.length > 0
+                ? attendedMachineNumbers.map((machineNumber) => ({
+                    machineNumber,
+                    counter: "",
+                  }))
+                : current.machineCounters,
+          };
+        });
+        return;
+      }
+
+      if (type.id === "kayu-manis") {
+        setCinnamon((current) => {
           const countersAreEmpty = current.machineCounters.every(
             (row) => !row.machineNumber.trim() && !row.counter.trim(),
           );
@@ -698,6 +810,19 @@ export default function ProductionReportForm({
       return;
     }
 
+    if (type.id === "kayu-manis") {
+      setCinnamon((current) => ({
+        ...current,
+        operatorNames: mergeUniqueNames(current.operatorNames, operators),
+        technicianNames: mergeUniqueNames(current.technicianNames, technicians),
+        productionStaffNames: mergeUniqueNames(
+          current.productionStaffNames,
+          combinedWorkers,
+        ).filter(Boolean),
+      }));
+      return;
+    }
+
     if (type.id === "maizena-rk") {
       setMaizena((current) => ({
         ...current,
@@ -828,7 +953,7 @@ export default function ProductionReportForm({
   const addMaizenaCounter = () => {
     setDirty(true);
     setMaizena((current) =>
-      current.machineCounters.length >= 12
+      current.machineCounters.length >= 13
         ? current
         : {
             ...current,
@@ -988,7 +1113,7 @@ export default function ProductionReportForm({
   const addSaguCounter = () => {
     setDirty(true);
     setSagu((current) =>
-      current.machineCounters.length >= 12
+      current.machineCounters.length >= 13
         ? current
         : {
             ...current,
@@ -1032,6 +1157,162 @@ export default function ProductionReportForm({
       ...current,
       rawMaterials: current.rawMaterials.map((material, materialIndex) =>
         materialIndex === index ? { ...material, [field]: value } : material,
+      ),
+    }));
+  };
+
+  const updateCinnamonName = (
+    field: "operatorNames" | "technicianNames" | "productionStaffNames",
+    index: number,
+    value: string,
+  ) => {
+    teamManuallyEditedRef.current = true;
+    setCinnamon((current) => ({
+      ...current,
+      [field]: current[field].map((name, rowIndex) =>
+        rowIndex === index ? value : name,
+      ),
+    }));
+  };
+
+  const addCinnamonName = (
+    field: "operatorNames" | "technicianNames" | "productionStaffNames",
+  ) => {
+    teamManuallyEditedRef.current = true;
+    setCinnamon((current) => ({
+      ...current,
+      [field]: [...current[field], ""],
+    }));
+  };
+
+  const removeCinnamonName = (
+    field: "operatorNames" | "technicianNames" | "productionStaffNames",
+    index: number,
+  ) => {
+    teamManuallyEditedRef.current = true;
+    setCinnamon((current) => ({
+      ...current,
+      [field]: current[field].filter((_, rowIndex) => rowIndex !== index),
+    }));
+  };
+
+  const addAttendedCinnamonNames = (
+    field: "operatorNames" | "technicianNames" | "productionStaffNames",
+    role: AttendanceRole,
+  ) => {
+    const presentNames = attendanceByRole[role].map((employee) => employee.name);
+    setCinnamon((current) => {
+      const currentNames = current[field]
+        .map((name) => name.trim())
+        .filter(Boolean);
+      const existingNames = new Set(
+        currentNames.map((name) => name.toLocaleLowerCase()),
+      );
+      const newNames = presentNames.filter(
+        (name) => !existingNames.has(name.toLocaleLowerCase()),
+      );
+      return { ...current, [field]: [...currentNames, ...newNames] };
+    });
+  };
+
+  const updateCinnamonCounter = (
+    index: number,
+    field: "machineNumber" | "counter",
+    value: string,
+  ) => {
+    setCinnamon((current) => ({
+      ...current,
+      machineCounters: current.machineCounters.map((row, rowIndex) =>
+        rowIndex === index ? { ...row, [field]: value } : row,
+      ),
+    }));
+  };
+
+  const addCinnamonCounter = () => {
+    setDirty(true);
+    setCinnamon((current) =>
+      current.machineCounters.length >= 13
+        ? current
+        : {
+            ...current,
+            machineCounters: [
+              ...current.machineCounters,
+              {
+                machineNumber: pickNextMachineNumber(
+                  current.machineCounters.map((row) => row.machineNumber),
+                ),
+                counter: "",
+              },
+            ],
+          },
+    );
+  };
+
+  const removeCinnamonCounter = (index: number) => {
+    setCinnamon((current) => ({
+      ...current,
+      machineCounters: current.machineCounters.filter(
+        (_, rowIndex) => rowIndex !== index,
+      ),
+    }));
+  };
+
+  const updateCinnamonRoll = (index: number, value: string) => {
+    setCinnamon((current) => ({
+      ...current,
+      rollCounts: current.rollCounts.map((count, rowIndex) =>
+        rowIndex === index ? value : count,
+      ),
+    }));
+  };
+
+  const updateCinnamonRollWeight = (index: number, value: string) => {
+    setCinnamon((current) => ({
+      ...current,
+      rollWeightsKg: current.rollWeightsKg.map((weight, rowIndex) =>
+        rowIndex === index ? value : weight,
+      ),
+    }));
+  };
+
+  const addCinnamonRoll = () => {
+    setCinnamon((current) =>
+      current.rollCounts.length >= 10
+        ? current
+        : {
+            ...current,
+            rollCounts: [...current.rollCounts, ""],
+            rollWeightsKg: [...current.rollWeightsKg, ""],
+          },
+    );
+  };
+
+  const removeCinnamonRoll = (index: number) => {
+    setCinnamon((current) => ({
+      ...current,
+      rollCounts: current.rollCounts.filter((_, rowIndex) => rowIndex !== index),
+      rollWeightsKg: current.rollWeightsKg.filter(
+        (_, rowIndex) => rowIndex !== index,
+      ),
+    }));
+  };
+
+  const updateCinnamonProduct = (index: number, value: string) => {
+    setCinnamon((current) => ({
+      ...current,
+      products: current.products.map((product, productIndex) =>
+        productIndex === index ? { ...product, dus: value } : product,
+      ),
+    }));
+  };
+
+  const updateCinnamonMaterial = (index: number, value: string) => {
+    setCinnamon((current) => ({
+      ...current,
+      rawMaterials: current.rawMaterials.map((material, materialIndex) =>
+        materialIndex === index
+          ? { ...material, kilograms: value }
+          : material,
       ),
     }));
   };
@@ -1084,7 +1365,7 @@ export default function ProductionReportForm({
             (row.machineNumber !== null &&
               (!Number.isInteger(row.machineNumber) ||
                 row.machineNumber < 1 ||
-                row.machineNumber > 12)),
+                row.machineNumber > 13)),
         ) ||
         products.some(
           (product) => product.kilograms === undefined || product.dus === undefined,
@@ -1206,7 +1487,7 @@ export default function ProductionReportForm({
             (row.machineNumber !== null &&
               (!Number.isInteger(row.machineNumber) ||
                 row.machineNumber < 1 ||
-                row.machineNumber > 12)),
+                row.machineNumber > 13)),
         ) ||
         products.some((product) => product.dus === undefined) ||
         rawMaterials.some(
@@ -1279,6 +1560,124 @@ export default function ProductionReportForm({
       }
     }
 
+    let cinnamonProduction: OperationsReport["cinnamonProduction"];
+    if (type.id === "kayu-manis") {
+      const activeRollEntries = cinnamon.rollCounts
+        .map((count, index) => ({
+          countRaw: count.trim(),
+          weightRaw: (cinnamon.rollWeightsKg[index] ?? "").trim(),
+        }))
+        .filter((entry) => entry.countRaw !== "" || entry.weightRaw !== "");
+      const rollCounts = activeRollEntries.map((entry) =>
+        parseAmount(entry.countRaw, true),
+      );
+      const rollWeightsKg = activeRollEntries.map((entry) =>
+        parseAmount(entry.weightRaw, false),
+      );
+      const validRollCounts = rollCounts.filter(
+        (count): count is number => typeof count === "number",
+      );
+      const totalRollCount = validRollCounts.reduce(
+        (total, count) => total + count,
+        0,
+      );
+      const machineCounters = cinnamon.machineCounters
+        .filter((row) => row.machineNumber !== "" || row.counter.trim() !== "")
+        .map((row) => ({
+          machineNumber: row.machineNumber ? Number(row.machineNumber) : null,
+          counter: parseAmount(row.counter, true),
+        }));
+      const products = cinnamon.products.map((product) => ({
+        productType: product.productType,
+        dus: parseAmount(product.dus, true),
+      }));
+      const rawMaterials = cinnamon.rawMaterials.map((material) => ({
+        materialType: material.materialType,
+        kilograms: parseAmount(material.kilograms, false),
+      }));
+
+      if (
+        rollCounts.some((count) => count === undefined || count === null) ||
+        rollWeightsKg.some((weight) => weight === undefined) ||
+        !Number.isSafeInteger(totalRollCount) ||
+        machineCounters.some(
+          (row) =>
+            row.counter === undefined ||
+            (row.machineNumber !== null &&
+              (!Number.isInteger(row.machineNumber) ||
+                row.machineNumber < 1 ||
+                row.machineNumber > 13)),
+        ) ||
+        products.some((product) => product.dus === undefined) ||
+        rawMaterials.some((material) => material.kilograms === undefined)
+      ) {
+        setError(
+          "Pastikan counter, roll, berat roll (kg), hasil produksi (dus), dan bahan baku (kg) berisi angka yang valid.",
+        );
+        return;
+      }
+
+      const selectedMachines = machineCounters
+        .map((row) => row.machineNumber)
+        .filter((machineNumber): machineNumber is number => machineNumber !== null);
+      if (new Set(selectedMachines).size !== selectedMachines.length) {
+        setError("Mesin yang sama tidak boleh dipilih lebih dari satu kali.");
+        return;
+      }
+
+      const normalizedRollWeights = rollWeightsKg.map(
+        (weight) => weight ?? null,
+      );
+      const hasAnyRollWeight = normalizedRollWeights.some(
+        (weight) => weight !== null,
+      );
+      cinnamonProduction = {
+        operatorNames: cinnamon.operatorNames
+          .map((name) => name.trim())
+          .filter(Boolean),
+        technicianNames: cinnamon.technicianNames
+          .map((name) => name.trim())
+          .filter(Boolean),
+        machineCounters: machineCounters.map((row) => ({
+          machineNumber: row.machineNumber,
+          counter: row.counter ?? null,
+        })),
+        productionStaffNames: cinnamon.productionStaffNames
+          .map((name) => name.trim())
+          .filter(Boolean),
+        rollCounts: validRollCounts,
+        ...(hasAnyRollWeight ? { rollWeightsKg: normalizedRollWeights } : {}),
+        responsibleName: cinnamon.responsibleName.trim(),
+        products: products.map((product) => ({
+          productType: product.productType,
+          dus: product.dus ?? null,
+        })),
+        rawMaterials: rawMaterials.map((material) => ({
+          materialType: material.materialType,
+          kilograms: material.kilograms ?? null,
+        })),
+      };
+
+      if (
+        status === "submitted" &&
+        (!cinnamonProduction.operatorNames.length ||
+          !cinnamonProduction.machineCounters.length ||
+          cinnamonProduction.machineCounters.some(
+            (row) => row.machineNumber === null || row.counter === null,
+          ) ||
+          !cinnamonProduction.rollCounts.length ||
+          !cinnamonProduction.products.some((product) => (product.dus ?? 0) > 0) ||
+          !cinnamonProduction.rawMaterials.some(
+            (material) => (material.kilograms ?? 0) > 0,
+          ))
+      ) {
+        setError(
+          "Untuk submit, isi operator mesin, counter mesin, pencatatan roll, minimal satu hasil produksi (dus), dan minimal satu bahan baku (kg).",
+        );
+        return;
+      }
+    }
+
     let tapiocaProduction: TapiocaProduction | undefined;
     if (type.id.startsWith("tapioka-")) {
       const machineCounters = tapioca.machineCounters
@@ -1331,6 +1730,39 @@ export default function ProductionReportForm({
         productType: row.productType,
         sacks: parseAmount(row.sacks, true),
       }));
+      const parsedMaterialsByVariant = tapiocaProductTypes
+        .map((productType) => {
+          const rows = tapioca.rawMaterialsByVariant[productType] ?? [];
+          const hasAnyInput = rows.some(
+            (row) => row.kilograms.trim() !== "" || row.sacks.trim() !== "",
+          );
+          if (!hasAnyInput) return null;
+          return {
+            productType,
+            materials: rows.map((row) => ({
+              materialType: row.materialType,
+              kilograms: parseAmount(row.kilograms, false),
+              sacks: parseAmount(row.sacks, true),
+            })),
+          };
+        })
+        .filter(
+          (
+            entry,
+          ): entry is {
+            productType: TapiocaProductType;
+            materials: {
+              materialType: (typeof tapioca.rawMaterials)[number]["materialType"];
+              kilograms: number | null | undefined;
+              sacks: number | null | undefined;
+            }[];
+          } => entry !== null,
+        );
+      const hasInvalidVariantMaterial = parsedMaterialsByVariant.some((entry) =>
+        entry.materials.some(
+          (row) => row.kilograms === undefined || row.sacks === undefined,
+        ),
+      );
       const rawMaterials = tapioca.rawMaterials.map((row) => ({
         materialType: row.materialType,
         kilograms: parseAmount(row.kilograms, false),
@@ -1403,17 +1835,17 @@ export default function ProductionReportForm({
             (row.machineNumber !== null &&
               (!Number.isSafeInteger(row.machineNumber) ||
                 row.machineNumber < 1 ||
-                row.machineNumber > 12)),
+                row.machineNumber > 13)),
         ) ||
         staffAssignments.some(
           (row) =>
             row.machineNumber === undefined ||
             row.sewingMachineNumber === undefined ||
             (row.machineNumber !== null &&
-              (row.machineNumber < 1 || row.machineNumber > 12)) ||
+              (row.machineNumber < 1 || row.machineNumber > 13)) ||
             (row.sewingMachineNumber !== null &&
               (row.sewingMachineNumber < 1 ||
-                row.sewingMachineNumber > 12)),
+                row.sewingMachineNumber > 13)),
         ) ||
         wasteRecords.some(
           (row) =>
@@ -1422,7 +1854,7 @@ export default function ProductionReportForm({
             (row.machineNumber !== null &&
               (!Number.isInteger(row.machineNumber) ||
                 row.machineNumber < 1 ||
-                row.machineNumber > 12)),
+                row.machineNumber > 13)),
         ) ||
         Object.values(wasteTotals).some((amount) => amount === undefined) ||
         products.some((row) => row.sacks === undefined) ||
@@ -1430,6 +1862,7 @@ export default function ProductionReportForm({
           (row) =>
             row.kilograms === undefined || row.sacks === undefined,
         ) ||
+        hasInvalidVariantMaterial ||
         conveyorCounter === undefined ||
         counterDifference === undefined ||
         plasticRollCount === undefined ||
@@ -1515,6 +1948,18 @@ export default function ProductionReportForm({
           kilograms: row.kilograms ?? null,
           sacks: row.sacks ?? null,
         })),
+        ...(parsedMaterialsByVariant.length > 0
+          ? {
+              rawMaterialsByVariant: parsedMaterialsByVariant.map((entry) => ({
+                productType: entry.productType,
+                materials: entry.materials.map((row) => ({
+                  materialType: row.materialType,
+                  kilograms: row.kilograms ?? null,
+                  sacks: row.sacks ?? null,
+                })),
+              })),
+            }
+          : {}),
       };
 
       if (
@@ -1576,6 +2021,7 @@ export default function ProductionReportForm({
         notes: notes.trim() || undefined,
         ...(maizenaProduction ? { maizenaProduction } : {}),
         ...(saguProduction ? { saguProduction } : {}),
+        ...(cinnamonProduction ? { cinnamonProduction } : {}),
         ...(tapiocaProduction ? { tapiocaProduction } : {}),
       } satisfies Omit<OperationsReport, "id" | "reportNumber" | "createdAt">;
       if (initialReport) await updateReport(initialReport.id, reportData);
@@ -1704,6 +2150,103 @@ export default function ProductionReportForm({
           )
         ? "—"
         : parsedSaguRollWeightTotal.toLocaleString("id-ID", {
+            maximumFractionDigits: 2,
+          });
+
+  const renderCinnamonNames = (
+    field: "operatorNames" | "technicianNames" | "productionStaffNames",
+    label: string,
+    role: AttendanceRole,
+  ) => (
+    <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-semibold text-slate-900">{label}</h4>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            size="xs"
+            onClick={() => addCinnamonName(field)}
+          >
+            <Plus size={13} /> Tambah Nama
+          </Button>
+          <Button
+            variant="secondary"
+            size="xs"
+            disabled={!attendanceByRole[role].length}
+            onClick={() => addAttendedCinnamonNames(field, role)}
+            className="border-brand-200 bg-brand-50/60 text-brand-700 hover:bg-brand-50"
+          >
+            <Users size={13} /> Tambahkan yang Hadir
+          </Button>
+        </div>
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {cinnamon[field].map((name, index) => (
+          <div key={index} className="flex items-end gap-2">
+            <FieldLabel label={`${label} ${index + 1}`} className="flex-1">
+              <AttendanceNameInput
+                value={name}
+                onChange={(nextName) =>
+                  updateCinnamonName(field, index, nextName)
+                }
+                attendedEmployees={attendanceByRole[role]}
+                placeholder={`Masukkan nama ${label.toLocaleLowerCase()}`}
+              />
+            </FieldLabel>
+            <Button
+              variant="danger-outline"
+              size="xs"
+              onClick={() => removeCinnamonName(field, index)}
+              className="min-h-9"
+              aria-label={`Hapus ${label.toLocaleLowerCase()} ${index + 1}`}
+            >
+              <Trash2 size={13} />
+            </Button>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2.5 text-xs text-slate-500">
+        Absensi tanggal <span className="tabular font-medium">{reportDate}</span>:{" "}
+        <strong className="tabular text-slate-700">
+          {ready ? attendanceByRole[role].length : "—"}
+        </strong>{" "}
+        hadir.{" "}
+        {attendanceByRole[role].length
+          ? "Pilih dari dropdown atau gunakan Input manual."
+          : "Nama dapat dimasukkan manual."}
+      </p>
+    </section>
+  );
+
+  const parsedCinnamonRollInputs = cinnamon.rollCounts
+    .filter((count) => count.trim() !== "")
+    .map((count) => parseAmount(count, true));
+  const parsedCinnamonRollTotal = parsedCinnamonRollInputs.reduce<number>(
+    (total, count) => total + (count ?? 0),
+    0,
+  );
+  const cinnamonRollTotal =
+    parsedCinnamonRollInputs.some(
+      (count) => count === undefined || count === null,
+    ) || !Number.isSafeInteger(parsedCinnamonRollTotal)
+      ? "—"
+      : parsedCinnamonRollTotal.toLocaleString("id-ID");
+
+  const parsedCinnamonRollWeightInputs = cinnamon.rollWeightsKg
+    .filter((weight) => weight.trim() !== "")
+    .map((weight) => parseAmount(weight, false));
+  const parsedCinnamonRollWeightTotal = parsedCinnamonRollWeightInputs.reduce<number>(
+    (total, weight) => total + (weight ?? 0),
+    0,
+  );
+  const cinnamonRollWeightTotal =
+    parsedCinnamonRollWeightInputs.length === 0
+      ? "—"
+      : parsedCinnamonRollWeightInputs.some(
+            (weight) => weight === undefined || weight === null,
+          )
+        ? "—"
+        : parsedCinnamonRollWeightTotal.toLocaleString("id-ID", {
             maximumFractionDigits: 2,
           });
 
@@ -2021,13 +2564,13 @@ export default function ProductionReportForm({
                         Counter Mesin Terpakai
                       </h4>
                       <p className="mt-0.5 text-xs text-slate-500">
-                        Pilih mesin M1–M12 dan masukkan nilai counternya.
+                        Pilih mesin M1–M13 dan masukkan nilai counternya.
                       </p>
                     </div>
                     <Button
                       variant="secondary"
                       size="xs"
-                      disabled={sagu.machineCounters.length >= 12}
+                      disabled={sagu.machineCounters.length >= 13}
                       onClick={addSaguCounter}
                     >
                       <Plus size={13} /> Tambah Mesin
@@ -2052,7 +2595,7 @@ export default function ProductionReportForm({
                             className={`${controlCompactClass} min-h-9`}
                           >
                             <option value="">Pilih mesin</option>
-                            {Array.from({ length: 12 }, (_, machineIndex) => {
+                            {Array.from({ length: 13 }, (_, machineIndex) => {
                               const machineNumber = machineIndex + 1;
                               const value = String(machineNumber);
                               const alreadySelected = sagu.machineCounters.some(
@@ -2214,6 +2757,342 @@ export default function ProductionReportForm({
           </>
         )}
 
+        {type.id === "kayu-manis" && (
+          <>
+            <section className="border-t border-slate-100 p-5">
+              <h3 className="text-[15px] font-semibold text-slate-900">
+                Operator, Mesin, dan Roll Kayu Manis
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Terisi otomatis dari Absensi Produksi Kayu Manis; nama &amp; mesin tetap dapat diedit manual.
+              </p>
+              <div className="mt-4 space-y-4">
+                {renderCinnamonNames(
+                  "operatorNames",
+                  "Operator mesin",
+                  "machine_operator",
+                )}
+                {renderCinnamonNames(
+                  "technicianNames",
+                  "Teknisi (opsional)",
+                  "technician",
+                )}
+                <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-semibold text-slate-900">
+                      Staf Produksi / Packing &amp; Tumpah
+                    </h4>
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      onClick={() => addCinnamonName("productionStaffNames")}
+                    >
+                      <Plus size={13} /> Tambah Nama
+                    </Button>
+                  </div>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    {cinnamon.productionStaffNames.map((name, index) => (
+                      <div key={index} className="flex items-end gap-2">
+                        <FieldLabel
+                          label={`Staf produksi ${index + 1}`}
+                          className="flex-1"
+                        >
+                          <AttendanceNameInput
+                            value={name}
+                            onChange={(nextName) =>
+                              updateCinnamonName(
+                                "productionStaffNames",
+                                index,
+                                nextName,
+                              )
+                            }
+                            attendedEmployees={allAttendedInLine}
+                            placeholder="Masukkan nama staf produksi"
+                          />
+                        </FieldLabel>
+                        <Button
+                          variant="danger-outline"
+                          size="xs"
+                          onClick={() =>
+                            removeCinnamonName("productionStaffNames", index)
+                          }
+                          className="min-h-9"
+                          aria-label={`Hapus staf produksi ${index + 1}`}
+                        >
+                          <Trash2 size={13} />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <FieldLabel label="Penanggung jawab (opsional)">
+                    <AttendanceNameInput
+                      value={cinnamon.responsibleName}
+                      onChange={(nextName) =>
+                        setCinnamon((current) => ({
+                          ...current,
+                          responsibleName: nextName,
+                        }))
+                      }
+                      attendedEmployees={allAttendedInLine}
+                      placeholder="Masukkan nama penanggung jawab"
+                      compact={false}
+                    />
+                  </FieldLabel>
+                  <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4 sm:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-semibold text-slate-900">
+                          Pencatatan Roll (Jumlah &amp; Berat kg)
+                        </h4>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          Catat jumlah roll dan beratnya (kg). Tambahkan baris jika perlu.
+                        </p>
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        disabled={cinnamon.rollCounts.length >= 10}
+                        onClick={addCinnamonRoll}
+                      >
+                        <Plus size={13} /> Tambah Baris Roll
+                      </Button>
+                    </div>
+                    <div className="mt-3 space-y-2.5">
+                      {cinnamon.rollCounts.map((count, index) => (
+                        <div
+                          key={index}
+                          className="grid gap-2.5 sm:grid-cols-[1fr_1fr_auto]"
+                        >
+                          <FieldLabel label={`Jumlah roll ${index + 1} (roll)`}>
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={count}
+                              onChange={(event) =>
+                                updateCinnamonRoll(index, event.target.value)
+                              }
+                              placeholder="0"
+                              className={`${controlCompactClass} tabular min-h-9`}
+                            />
+                          </FieldLabel>
+                          <FieldLabel label={`Berat roll ${index + 1} (kg)`}>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={cinnamon.rollWeightsKg[index] ?? ""}
+                              onChange={(event) =>
+                                updateCinnamonRollWeight(
+                                  index,
+                                  event.target.value,
+                                )
+                              }
+                              placeholder="0.00"
+                              className={`${controlCompactClass} tabular min-h-9`}
+                            />
+                          </FieldLabel>
+                          <Button
+                            variant="danger-outline"
+                            size="xs"
+                            onClick={() => removeCinnamonRoll(index)}
+                            className="self-end min-h-9"
+                            aria-label={`Hapus roll ${index + 1}`}
+                          >
+                            <Trash2 size={13} />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="tabular mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-900">
+                      Total: {cinnamonRollTotal} roll · Total berat:{" "}
+                      {cinnamonRollWeightTotal} kg
+                    </p>
+                  </section>
+                </div>
+
+                <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-semibold text-slate-900">
+                        Counter Mesin Terpakai
+                      </h4>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        Pilih mesin M1–M13 dan masukkan nilai counternya.
+                      </p>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      disabled={cinnamon.machineCounters.length >= 13}
+                      onClick={addCinnamonCounter}
+                    >
+                      <Plus size={13} /> Tambah Mesin
+                    </Button>
+                  </div>
+                  <div className="mt-3 space-y-3">
+                    {cinnamon.machineCounters.map((row, index) => (
+                      <div
+                        key={index}
+                        className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]"
+                      >
+                        <FieldLabel label="Mesin">
+                          <select
+                            value={row.machineNumber}
+                            onChange={(event) =>
+                              updateCinnamonCounter(
+                                index,
+                                "machineNumber",
+                                event.target.value,
+                              )
+                            }
+                            className={`${controlCompactClass} min-h-9`}
+                          >
+                            <option value="">Pilih mesin</option>
+                            {Array.from({ length: 13 }, (_, machineIndex) => {
+                              const machineNumber = machineIndex + 1;
+                              const value = String(machineNumber);
+                              const alreadySelected =
+                                cinnamon.machineCounters.some(
+                                  (other, otherIndex) =>
+                                    otherIndex !== index &&
+                                    other.machineNumber === value,
+                                );
+                              return (
+                                <option
+                                  key={value}
+                                  value={value}
+                                  disabled={alreadySelected}
+                                >
+                                  M{machineNumber}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </FieldLabel>
+                        <FieldLabel label="Counter">
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={row.counter}
+                            onChange={(event) =>
+                              updateCinnamonCounter(
+                                index,
+                                "counter",
+                                event.target.value,
+                              )
+                            }
+                            className={`${controlCompactClass} tabular min-h-9`}
+                          />
+                        </FieldLabel>
+                        <Button
+                          variant="danger-outline"
+                          size="xs"
+                          onClick={() => removeCinnamonCounter(index)}
+                          className="self-end min-h-9"
+                          aria-label={`Hapus mesin ${index + 1}`}
+                        >
+                          <Trash2 size={13} />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            </section>
+
+            <section className="border-t border-slate-100">
+              <div className="px-5 py-4">
+                <h3 className="text-[15px] font-semibold text-slate-900">
+                  Hasil Produksi
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Catat jumlah hasil produksi Kayu Manis Jangkar dan Bumbu Spekuk Cap Jangkar dalam satuan dus.
+                </p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[460px] text-sm">
+                  <thead className="border-y border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-5 py-3">Merk / Jenis produk</th>
+                      <th className="px-5 py-3">Quantity (dus)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {cinnamon.products.map((product, index) => (
+                      <tr key={product.productType}>
+                        <th className="px-5 py-2.5 text-left font-medium text-slate-800">
+                          {product.productType}
+                        </th>
+                        <td className="px-5 py-2.5">
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            aria-label={`${product.productType} quantity dus`}
+                            value={product.dus}
+                            onChange={(event) =>
+                              updateCinnamonProduct(index, event.target.value)
+                            }
+                            className={`${controlCompactClass} tabular min-h-9`}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section className="border-t border-slate-100">
+              <div className="px-5 py-4">
+                <h3 className="text-[15px] font-semibold text-slate-900">
+                  Bahan Baku Terpakai
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Catat pemakaian bahan baku (Kayu Manis, Cengkeh, Pala, Kapulaga) dalam satuan kilogram (kg).
+                </p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[460px] text-sm">
+                  <thead className="border-y border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-5 py-3">Jenis bahan baku</th>
+                      <th className="px-5 py-3">Quantity (kg)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {cinnamon.rawMaterials.map((material, index) => (
+                      <tr key={material.materialType}>
+                        <th className="px-5 py-2.5 text-left font-medium text-slate-800">
+                          {material.materialType}
+                        </th>
+                        <td className="px-5 py-2.5">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            aria-label={`${material.materialType} quantity kilogram`}
+                            value={material.kilograms}
+                            onChange={(event) =>
+                              updateCinnamonMaterial(index, event.target.value)
+                            }
+                            className={`${controlCompactClass} tabular min-h-9`}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </>
+        )}
+
         {type.id === "maizena-rk" && (
           <>
             <section className="border-t border-slate-100 p-5">
@@ -2318,13 +3197,13 @@ export default function ProductionReportForm({
                         Counter Mesin Terpakai
                       </h4>
                       <p className="mt-0.5 text-xs text-slate-500">
-                        Pilih mesin M1–M12 dan masukkan nilai counternya.
+                        Pilih mesin M1–M13 dan masukkan nilai counternya.
                       </p>
                     </div>
                     <Button
                       variant="secondary"
                       size="xs"
-                      disabled={maizena.machineCounters.length >= 12}
+                      disabled={maizena.machineCounters.length >= 13}
                       onClick={addMaizenaCounter}
                     >
                       <Plus size={13} /> Tambah Mesin
@@ -2349,7 +3228,7 @@ export default function ProductionReportForm({
                             className={`${controlCompactClass} min-h-9`}
                           >
                             <option value="">Pilih mesin</option>
-                            {Array.from({ length: 12 }, (_, machineIndex) => {
+                            {Array.from({ length: 13 }, (_, machineIndex) => {
                               const machineNumber = machineIndex + 1;
                               const value = String(machineNumber);
                               const alreadySelected =

@@ -175,10 +175,10 @@ function determineGridLayout(reports: OperationsReport[]): {
     Boolean(r.productionMaterialUsage),
   );
   if (hasRawMaterialMatrix) {
-    // 14 cols: Keterangan | M1..M12 | Total
+    // 15 cols: Keterangan | M1..M13 | Total
     return {
-      gridCols: 14,
-      colWidths: [24, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 13],
+      gridCols: 15,
+      colWidths: [24, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 13],
     };
   }
 
@@ -1328,6 +1328,82 @@ export function renderDetailLaporanSheet(
       );
     }
 
+    // 6b. Cinnamon Production
+    if (report.cinnamonProduction) {
+      const cm = report.cinnamonProduction;
+      addSectionTitle("Data Produksi Kayu Manis");
+
+      const countersText = cm.machineCounters.length
+        ? cm.machineCounters
+            .map(
+              (row) =>
+                `${row.machineNumber === null ? "Belum dipilih" : `M${row.machineNumber}`}: ${row.counter !== null ? row.counter.toLocaleString("id-ID") : "—"}`,
+            )
+            .join("  ·  ")
+        : "—";
+
+      const rollTotal = cm.rollCounts.reduce((s, c) => s + c, 0);
+      const rollWeightTotal = (cm.rollWeightsKg ?? []).reduce<number>(
+        (s, w) => s + (w ?? 0),
+        0,
+      );
+      const hasRollWeights = Boolean(
+        cm.rollWeightsKg?.some((w) => w !== null && w !== undefined),
+      );
+      const rollText = cm.rollCounts.length
+        ? `${cm.rollCounts
+            .map((c, i) => {
+              const w = cm.rollWeightsKg?.[i];
+              return `Baris ${i + 1}: ${c.toLocaleString("id-ID")} roll${w !== null && w !== undefined ? ` (${w.toLocaleString("id-ID")} kg)` : ""}`;
+            })
+            .join(" · ")}  (Total: ${rollTotal.toLocaleString("id-ID")} roll${hasRollWeights ? ` · ${rollWeightTotal.toLocaleString("id-ID", { maximumFractionDigits: 2 })} kg` : ""})`
+        : "—";
+
+      addKeyValueRows([
+        { label: "Operator mesin", value: cm.operatorNames.join(", ") || "—" },
+        { label: "Teknisi", value: cm.technicianNames.join(", ") || "—" },
+        {
+          label: "Staf produksi",
+          value: cm.productionStaffNames.join(", ") || "—",
+        },
+        ...(cm.responsibleName
+          ? [{ label: "Penanggung jawab", value: cm.responsibleName }]
+          : []),
+        { label: "Counter mesin terpakai", value: countersText },
+        { label: "Pencatatan roll", value: rollText },
+      ]);
+
+      addSectionTitle("Hasil Produksi");
+      const totalDus = cm.products.reduce((s, p) => s + (p.dus ?? 0), 0);
+      addSubTable(
+        [
+          { header: "Merk / Jenis produk", align: "left" },
+          { header: "Qty (dus)", align: "right", numFmt: "#,##0" },
+        ],
+        [
+          ...cm.products.map((p) => ({
+            cells: [p.productType, p.dus],
+          })),
+          { cells: ["TOTAL", totalDus], isTotal: true },
+        ],
+      );
+
+      addSectionTitle("Bahan Baku Terpakai");
+      const totalMatKg = cm.rawMaterials.reduce((s, m) => s + (m.kilograms ?? 0), 0);
+      addSubTable(
+        [
+          { header: "Bahan baku", align: "left" },
+          { header: "Qty (kg)", align: "right", numFmt: "#,##0.##" },
+        ],
+        [
+          ...cm.rawMaterials.map((m) => ({
+            cells: [m.materialType, m.kilograms],
+          })),
+          { cells: ["TOTAL", totalMatKg], isTotal: true },
+        ],
+      );
+    }
+
     // 7. Tapioca Production
     if (report.tapiocaProduction) {
       const tp = report.tapiocaProduction;
@@ -1501,22 +1577,48 @@ export function renderDetailLaporanSheet(
       addSectionTitle("Bahan Baku Terpakai");
       const totalMatKg = tp.rawMaterials.reduce((s, r) => s + (r.kilograms ?? 0), 0);
       const totalMatSacks = tp.rawMaterials.reduce((s, r) => s + (r.sacks ?? 0), 0);
-      addSubTable(
-        [
-          { header: "Bahan baku", align: "left" },
-          { header: "Qty (kg)", align: "right", numFmt: "#,##0.##" },
-          { header: "Qty (karung)", align: "right", numFmt: "#,##0" },
-        ],
-        [
-          ...tp.rawMaterials.map((row) => ({
-            cells: [row.materialType, row.kilograms, row.sacks],
-          })),
-          { cells: ["TOTAL", totalMatKg, totalMatSacks], isTotal: true },
-        ],
-      );
+      if (tp.rawMaterialsByVariant?.length) {
+        addSubTable(
+          [
+            { header: "Varian", align: "left" },
+            { header: "Bahan baku", align: "left" },
+            { header: "Qty (kg)", align: "right", numFmt: "#,##0.##" },
+            { header: "Qty (karung)", align: "right", numFmt: "#,##0" },
+          ],
+          [
+            ...tp.rawMaterialsByVariant.flatMap((entry) =>
+              entry.materials
+                .filter((m) => m.kilograms !== null || m.sacks !== null)
+                .map((row) => ({
+                  cells: [
+                    entry.productType.replace("Tepung Tapioka ", "Tapioka "),
+                    row.materialType,
+                    row.kilograms,
+                    row.sacks,
+                  ],
+                })),
+            ),
+            { cells: ["TOTAL", "Semua Bahan", totalMatKg, totalMatSacks], isTotal: true },
+          ],
+        );
+      } else {
+        addSubTable(
+          [
+            { header: "Bahan baku", align: "left" },
+            { header: "Qty (kg)", align: "right", numFmt: "#,##0.##" },
+            { header: "Qty (karung)", align: "right", numFmt: "#,##0" },
+          ],
+          [
+            ...tp.rawMaterials.map((row) => ({
+              cells: [row.materialType, row.kilograms, row.sacks],
+            })),
+            { cells: ["TOTAL", totalMatKg, totalMatSacks], isTotal: true },
+          ],
+        );
+      }
     }
 
-    // 8. Production Material Usage (12-machine matrix per material)
+    // 8. Production Material Usage (13-machine matrix per material)
     if (report.productionMaterialUsage) {
       addSectionTitle("Catatan Pemakaian Bahan Baku Produksi (zak)");
       for (const material of report.productionMaterialUsage.materials) {

@@ -44,6 +44,7 @@ import {
   getLocalDateString,
   HELPER_GUDANG_TERMINAL_ID,
   HELPER_TECHNICIAN_TERMINAL_ID,
+  PALLET_MATERIAL_TERMINAL_ID,
   PLASTIC_PRESS_TERMINAL_ID,
   SACK_FOLDING_TERMINAL_ID,
   SIFTING_TERMINAL_ID,
@@ -140,6 +141,18 @@ const WORK_POSITION_ORDER: WorkPositionDefinition[] = [
     },
   },
   {
+    terminalId: "TERM-KAYU-MANIS-01",
+    productionTypeId: "kayu-manis",
+    label: "Produksi Kayu Manis",
+    group: "Lini Produksi",
+    fallbackTerminal: {
+      id: "TERM-KAYU-MANIS-01",
+      divisionId: "production",
+      productionTypeId: "kayu-manis",
+      location: "Area Produksi Kayu Manis",
+    },
+  },
+  {
     terminalId: HELPER_GUDANG_TERMINAL_ID,
     productionTypeId: null,
     label: "Helper Gudang",
@@ -185,6 +198,18 @@ const WORK_POSITION_ORDER: WorkPositionDefinition[] = [
       divisionId: "operations",
       productionTypeId: null,
       location: "Lipat Karung",
+    },
+  },
+  {
+    terminalId: PALLET_MATERIAL_TERMINAL_ID,
+    productionTypeId: null,
+    label: "Pallet Bahan Baku",
+    group: "Pekerjaan Lainnya",
+    fallbackTerminal: {
+      id: PALLET_MATERIAL_TERMINAL_ID,
+      divisionId: "operations",
+      productionTypeId: null,
+      location: "Pallet Bahan Baku",
     },
   },
   {
@@ -569,7 +594,7 @@ export default function ProductionAttendanceCenterPage() {
           </span>
           {activePosition.terminal.id === SIFTING_TERMINAL_ID && (
             <Link
-              href="/reports/laporan-ayakan"
+              href="/divisions/production/forms/laporan-ayakan"
               className="rounded-md border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-100 transition-colors hover:bg-emerald-500/30"
             >
               Buka Laporan Ayakan →
@@ -611,11 +636,11 @@ export default function ProductionAttendanceCenterPage() {
         <Alert tone="warning">
           Posisi berikut memerlukan migrasi database (
           <code className="font-mono text-xs">
-            20261212_attendance_center_terminals.sql
+            20261224_technician_and_checker_terminals.sql
           </code>{" "}
           /{" "}
           <code className="font-mono text-xs">
-            20261224_technician_and_checker_terminals.sql
+            20261226_kayu_manis_and_pallet_material.sql
           </code>
           ):{" "}
           <strong>{missingPositions.map((item) => item.label).join(", ")}</strong>.

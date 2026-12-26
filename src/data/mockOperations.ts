@@ -118,6 +118,14 @@ export const productionTypes: ProductionType[] = [
     icon: "factory",
     tone: "rose",
   },
+  {
+    id: "kayu-manis",
+    name: "Produksi Kayu Manis",
+    product: "Kayu Manis",
+    description: "Absensi dan catatan harian produksi kayu manis & bumbu spekuk.",
+    icon: "package",
+    tone: "amber",
+  },
 ];
 
 /** Hides obsolete Maizena and Tapioka cards while retaining their IDs for existing records. */
@@ -269,6 +277,7 @@ export const attendanceTerminals: AttendanceTerminal[] = [
   { id: "TERM-TAPIOKA-2KG-01", divisionId: "production", productionTypeId: "tapioka-2kg", location: "Area Produksi Tapioka 2 kg" },
   { id: "TERM-MAIZENA-01", divisionId: "production", productionTypeId: "maizena", location: "Area Produksi Maizena" },
   { id: "TERM-MAIZENA-RK-01", divisionId: "production", productionTypeId: "maizena-rk", location: "Area Produksi Maizena RK" },
+  { id: "TERM-KAYU-MANIS-01", divisionId: "production", productionTypeId: "kayu-manis", location: "Area Produksi Kayu Manis" },
   { id: "TERM-WAREHOUSE-01", divisionId: "warehouse", productionTypeId: null, location: "Area Gudang" },
   { id: "TERM-CLEANING-01", divisionId: "cleaning", productionTypeId: null, location: "Area Kebersihan" },
 ];

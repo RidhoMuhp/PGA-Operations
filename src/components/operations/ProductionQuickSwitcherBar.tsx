@@ -13,6 +13,7 @@ export type SwitcherItemKey =
   | "tapioka"
   | "sagu"
   | "maizena-rk"
+  | "kayu-manis"
   | "timbangan-hasil-produksi"
   | "pemakaian-bahan-baku-produksi"
   | "laporan-ayakan"
@@ -57,60 +58,68 @@ export const PRODUCTION_SWITCHER_ITEMS: readonly SwitcherNavItem[] = [
     workspaceHref: "/divisions/production/maizena-rk",
   },
   {
+    key: "kayu-manis",
+    label: "Kayu Manis",
+    shortLabel: "Kayu Manis",
+    group: "production",
+    href: "/divisions/production/kayu-manis/reports/new",
+    workspaceHref: "/divisions/production/kayu-manis",
+  },
+  {
     key: "timbangan-hasil-produksi",
     label: "Timbangan Hasil",
     shortLabel: "Timbangan",
     group: "daily",
-    href: "/reports/timbangan-hasil-produksi?new=1",
+    href: "/divisions/production/forms/timbangan-hasil-produksi",
   },
   {
     key: "pemakaian-bahan-baku-produksi",
     label: "Bahan Baku",
     shortLabel: "Bahan Baku",
     group: "daily",
-    href: "/reports/pemakaian-bahan-baku-produksi?new=1",
+    href: "/divisions/production/forms/pemakaian-bahan-baku-produksi",
   },
   {
     key: "laporan-ayakan",
     label: "Laporan Ayakan",
     shortLabel: "Ayakan",
     group: "daily",
-    href: "/reports/laporan-ayakan?new=1",
+    href: "/divisions/production/forms/laporan-ayakan",
   },
   {
     key: "pemakaian-benang",
     label: "Pemakaian Benang",
     shortLabel: "Benang",
     group: "daily",
-    href: "/reports/pemakaian-benang?new=1",
+    href: "/divisions/production/forms/pemakaian-benang",
   },
   {
     key: "pemakaian-karung",
     label: "Pemakaian Karung",
     shortLabel: "Karung",
     group: "daily",
-    href: "/reports/pemakaian-karung?new=1",
+    href: "/divisions/production/forms/pemakaian-karung",
   },
   {
     key: "serah-terima-hasil-produksi",
     label: "Serah Terima",
     shortLabel: "Serah Terima",
     group: "daily",
-    href: "/reports/serah-terima-hasil-produksi?new=1",
+    href: "/divisions/production/forms/serah-terima-hasil-produksi",
   },
   {
     key: "perbaikan-kanji",
     label: "Kanji Perbaikan",
     shortLabel: "Perbaikan",
     group: "daily",
-    href: "/reports/perbaikan-kanji?new=1",
+    href: "/divisions/production/forms/perbaikan-kanji",
   },
   {
     key: "laporan-plastik-kardus-bekas",
     label: "Plastik / Kardus",
     shortLabel: "Plastik/Kardus",
     group: "daily",
-    href: "/reports/laporan-plastik-kardus-bekas?new=1",
+    href: "/divisions/production/forms/laporan-plastik-kardus-bekas",
   },
 ];
 
@@ -120,6 +129,7 @@ export function normalizeSwitcherKeyFromProductionType(
   if (isTapiocaProductionTypeId(typeId)) return "tapioka";
   if (typeId === "sagu") return "sagu";
   if (typeId === "maizena-rk") return "maizena-rk";
+  if (typeId === "kayu-manis") return "kayu-manis";
   return null;
 }
 
@@ -145,7 +155,7 @@ function getDailyStatusForKey(
           isTapiocaProductionTypeId(report.productionTypeId),
       );
     }
-    if (key === "sagu" || key === "maizena-rk") {
+    if (key === "sagu" || key === "maizena-rk" || key === "kayu-manis") {
       return report.productionTypeId === key;
     }
     return report.reportTypeSlug === key;

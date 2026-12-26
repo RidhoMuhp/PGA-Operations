@@ -409,6 +409,119 @@ function buildSaguSheets(reports: OperationsReport[]): ExportSheetDefinition[] {
   ];
 }
 
+function buildCinnamonSheets(reports: OperationsReport[]): ExportSheetDefinition[] {
+  const summaryRows: Record<string, ExportCellValue>[] = [];
+  const itemRows: Record<string, ExportCellValue>[] = [];
+  const counterRows: Record<string, ExportCellValue>[] = [];
+
+  for (const report of reports) {
+    const cm = report.cinnamonProduction;
+    const totalRoll = cm ? sumNullable(cm.rollCounts) : 0;
+    const totalRollKg = cm ? sumNullable(cm.rollWeightsKg ?? []) : 0;
+    const totalDus = cm ? sumNullable(cm.products.map((p) => p.dus)) : 0;
+    const totalMaterialKg = cm
+      ? sumNullable(cm.rawMaterials.map((m) => m.kilograms))
+      : 0;
+
+    summaryRows.push({
+      reportNumber: report.reportNumber,
+      reportDate: formatIdDate(report.reportDate),
+      submittedBy: report.submittedBy,
+      operators: cm?.operatorNames.join(", ") ?? "",
+      technicians: cm?.technicianNames.join(", ") ?? "",
+      staff: cm?.productionStaffNames.join(", ") ?? "",
+      totalRoll,
+      totalRollKg,
+      totalDus,
+      totalMaterialKg,
+      status: formatReportStatusLabel(report.status),
+      notes: report.notes ?? "",
+    });
+
+    if (cm) {
+      for (const product of cm.products) {
+        if (product.dus === null) continue;
+        itemRows.push({
+          reportNumber: report.reportNumber,
+          reportDate: formatIdDate(report.reportDate),
+          category: "Hasil Produksi",
+          itemName: product.productType,
+          dus: product.dus,
+          kilograms: null,
+        });
+      }
+      for (const material of cm.rawMaterials) {
+        if (material.kilograms === null) continue;
+        itemRows.push({
+          reportNumber: report.reportNumber,
+          reportDate: formatIdDate(report.reportDate),
+          category: "Bahan Baku",
+          itemName: material.materialType,
+          dus: null,
+          kilograms: material.kilograms,
+        });
+      }
+      for (const counter of cm.machineCounters) {
+        counterRows.push({
+          reportNumber: report.reportNumber,
+          reportDate: formatIdDate(report.reportDate),
+          machine: counter.machineNumber ? `M${counter.machineNumber}` : "—",
+          counter: counter.counter,
+        });
+      }
+    }
+  }
+
+  return [
+    {
+      name: "Ringkasan Kayu Manis",
+      columns: [
+        { key: "reportNumber", header: "No. Laporan", width: 24 },
+        { key: "reportDate", header: "Tanggal", type: "date", width: 15 },
+        { key: "submittedBy", header: "Pelapor", width: 20 },
+        { key: "operators", header: "Operator Mesin", width: 24 },
+        { key: "technicians", header: "Teknisi", width: 22 },
+        { key: "staff", header: "Staf Produksi", width: 28 },
+        { key: "totalRoll", header: "Total Roll", type: "integer", width: 13 },
+        { key: "totalRollKg", header: "Berat Roll (Kg)", type: "decimal", width: 16 },
+        { key: "totalDus", header: "Total Hasil (Dus)", type: "integer", width: 16 },
+        { key: "totalMaterialKg", header: "Bahan Baku (Kg)", type: "decimal", width: 16 },
+        { key: "status", header: "Status", width: 15 },
+        { key: "notes", header: "Catatan", width: 28 },
+      ],
+      rows: summaryRows,
+      totalsRow: buildTotalsRow(summaryRows, "reportNumber", [
+        "totalRoll",
+        "totalRollKg",
+        "totalDus",
+        "totalMaterialKg",
+      ]),
+    },
+    {
+      name: "Produk & Bahan Baku",
+      columns: [
+        { key: "reportNumber", header: "No. Laporan", width: 24 },
+        { key: "reportDate", header: "Tanggal", type: "date", width: 15 },
+        { key: "category", header: "Kategori", width: 16 },
+        { key: "itemName", header: "Nama Produk / Bahan", width: 28 },
+        { key: "dus", header: "Qty (Dus)", type: "integer", width: 13 },
+        { key: "kilograms", header: "Qty (Kg)", type: "decimal", width: 13 },
+      ],
+      rows: itemRows,
+    },
+    {
+      name: "Counter Mesin",
+      columns: [
+        { key: "reportNumber", header: "No. Laporan", width: 24 },
+        { key: "reportDate", header: "Tanggal", type: "date", width: 15 },
+        { key: "machine", header: "Mesin", width: 12 },
+        { key: "counter", header: "Nilai Counter", type: "integer", width: 16 },
+      ],
+      rows: counterRows,
+    },
+  ];
+}
+
 function buildMaizenaSheets(reports: OperationsReport[]): ExportSheetDefinition[] {
   const summaryRows: Record<string, ExportCellValue>[] = [];
   const itemRows: Record<string, ExportCellValue>[] = [];
@@ -713,7 +826,7 @@ function buildRawMaterialUsageSheets(
   return [
     buildGenericReportSummarySheet("Ringkasan Laporan", reports),
     {
-      name: "Rincian Mesin M1-M12",
+      name: "Rincian Mesin M1-M13",
       columns: [
         { key: "reportNumber", header: "No. Laporan", width: 24 },
         { key: "reportDate", header: "Tanggal", type: "date", width: 15 },
@@ -1430,6 +1543,14 @@ export async function buildExportWorkbookPayload(
       });
       detailReports = reports;
       sheets = buildSaguSheets(reports);
+      break;
+    }
+    case "production-kayu-manis": {
+      const reports = await fetchOperationsReports(params, {
+        productionTypeIds: ["kayu-manis"],
+      });
+      detailReports = reports;
+      sheets = buildCinnamonSheets(reports);
       break;
     }
     case "production-maizena": {

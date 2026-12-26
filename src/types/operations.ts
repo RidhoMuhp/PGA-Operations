@@ -5,6 +5,7 @@ import { ProductionHandover } from "@/types/productionHandover";
 import { KanjiReworkHandover } from "@/types/kanjiReworkHandover";
 import { MaizenaProduction } from "@/types/maizenaProduction";
 import { SaguProduction } from "@/types/saguProduction";
+import { CinnamonProduction } from "@/types/cinnamonProduction";
 import { TapiocaProduction } from "@/types/tapiocaProduction";
 import { ProductionMaterialUsage } from "@/types/productionMaterialUsage";
 import { ProductionWeighing } from "@/types/productionWeighing";
@@ -20,7 +21,8 @@ export type ProductionTypeId =
   | "tapioka-500gr"
   | "tapioka-2kg"
   | "maizena"
-  | "maizena-rk";
+  | "maizena-rk"
+  | "kayu-manis";
 
 export function usesAttendanceRole(
   productionTypeId: ProductionTypeId | null | undefined,
@@ -28,6 +30,7 @@ export function usesAttendanceRole(
   return (
     productionTypeId === "maizena-rk" ||
     productionTypeId === "sagu" ||
+    productionTypeId === "kayu-manis" ||
     productionTypeId === "tapioka-1kg" ||
     productionTypeId === "tapioka-200gr" ||
     productionTypeId === "tapioka-500gr" ||
@@ -59,7 +62,6 @@ export const activeAttendanceRoleOptions = [
   { value: "packing", label: "Packing" },
   { value: "tumpah", label: "Tumpah" },
   { value: "pallet_output", label: "Pallet hasil" },
-  { value: "pallet_material", label: "Pallet bahan baku" },
   { value: "machine_operator", label: "Operator mesin" },
 ] as const;
 
@@ -181,6 +183,7 @@ export interface OperationsReport extends Report {
   kanjiReworkHandover?: KanjiReworkHandover;
   maizenaProduction?: MaizenaProduction;
   saguProduction?: SaguProduction;
+  cinnamonProduction?: CinnamonProduction;
   tapiocaProduction?: TapiocaProduction;
   productionMaterialUsage?: ProductionMaterialUsage;
   productionWeighing?: ProductionWeighing;

@@ -404,6 +404,19 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         ],
       };
     }
+    if (pathname.startsWith("/divisions/production/forms/")) {
+      const slug = pathname.split("/")[4];
+      const reportTitle =
+        reportSlugLabels[slug] ?? "Form Laporan Produksi";
+      return {
+        title: reportTitle,
+        breadcrumbs: [
+          { label: "Dashboard", href: "/dashboard" },
+          { label: "Produksi", href: "/divisions/production" },
+          { label: reportTitle },
+        ],
+      };
+    }
     if (pathname.startsWith("/divisions/production")) {
       const segments = pathname.split("/").filter(Boolean);
       const typeId = segments[2];
@@ -475,12 +488,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       const reportTitle =
         reportSlugLabels[slug] ??
         productionTypes.find((type) => type.id === slug)?.name ??
-        "Laporan Divisi";
+        "Riwayat Laporan";
       return {
         title: reportTitle,
         breadcrumbs: [
           { label: "Dashboard", href: "/dashboard" },
-          { label: "Produksi", href: "/divisions/production" },
+          { label: "Semua Laporan", href: "/reports" },
           { label: reportTitle },
         ],
       };

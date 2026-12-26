@@ -132,11 +132,7 @@ export default function ProductionWorkspacePage() {
 
       return {
         id: type.id,
-        label: isTapioca
-          ? "Tapioka"
-          : type.id === "sagu"
-            ? "Sagu"
-            : "Maizena RK",
+        label: isTapioca ? "Tapioka" : type.product,
         href: `/divisions/production/${type.id}/reports/new`,
         status: resolveDailyStatus(todayReports, ready),
       };
@@ -167,7 +163,7 @@ export default function ProductionWorkspacePage() {
 
       {/* Simple 1-by-1 Compact Card Grid */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {/* Card 1: Laporan Produksi (Tapioka, Sagu, Maizena RK) */}
+        {/* Card 1: Laporan Produksi (Tapioka, Sagu, Maizena RK, Kayu Manis) */}
         <div className="flex flex-col justify-between gap-3 rounded-xl border border-brand-200 bg-white p-4 shadow-2xs sm:col-span-2 lg:col-span-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -231,7 +227,7 @@ export default function ProductionWorkspacePage() {
             ready,
           );
           const primaryHref = item.hasForm
-            ? `/reports/${item.slug}?new=1`
+            ? `/divisions/production/forms/${item.slug}`
             : `/reports/${item.slug}`;
 
           return (

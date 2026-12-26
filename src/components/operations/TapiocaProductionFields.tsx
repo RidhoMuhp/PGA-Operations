@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronUp, Plus, Trash2, Users } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, Plus, Trash2, Users } from "lucide-react";
 import { parseMachineNumberFromLabel } from "@/lib/attendance";
 import {
   tapiocaCounterProductTypes,
+  tapiocaProductTypes,
+  tapiocaRawMaterialTypes,
   tapiocaStaffTaskOptions,
+  type TapiocaProductType,
   type TapiocaProductionFormValues,
 } from "@/types/tapiocaProduction";
 import type { AttendanceRole } from "@/types/operations";
@@ -152,16 +155,51 @@ export default function TapiocaProductionFields({
     });
   };
 
-  const updateMaterial = (
+  const [activeMaterialVariant, setActiveMaterialVariant] =
+    useState<TapiocaProductType>(
+      () => value.selectedProductTypes[0] ?? tapiocaProductTypes[0],
+    );
+
+  const effectiveMaterialVariant: TapiocaProductType =
+    value.rawMaterialsByVariant[activeMaterialVariant]
+      ? activeMaterialVariant
+      : tapiocaProductTypes[0];
+
+  const updateMaterialForVariant = (
+    productType: TapiocaProductType,
     index: number,
     field: "kilograms" | "sacks",
     nextValue: string,
   ) => {
+    const nextByVariant: TapiocaProductionFormValues["rawMaterialsByVariant"] = {
+      ...value.rawMaterialsByVariant,
+      [productType]: value.rawMaterialsByVariant[productType].map(
+        (row, rowIndex) =>
+          rowIndex === index ? { ...row, [field]: nextValue } : row,
+      ),
+    };
+
+    // Recompute aggregated rawMaterials totals across all variants automatically
+    const nextTotals = tapiocaRawMaterialTypes.map((materialType, matIdx) => {
+      const kgInputs = tapiocaProductTypes.map(
+        (pt) => nextByVariant[pt][matIdx]?.kilograms ?? "",
+      );
+      const sackInputs = tapiocaProductTypes.map(
+        (pt) => nextByVariant[pt][matIdx]?.sacks ?? "",
+      );
+      const totalKg = sumDecimalInputs(kgInputs);
+      const totalSacks = sumIntInputs(sackInputs);
+      return {
+        materialType,
+        kilograms: totalKg === null ? "" : String(totalKg),
+        sacks: totalSacks === null ? "" : String(totalSacks),
+      };
+    });
+
     onChange({
       ...value,
-      rawMaterials: value.rawMaterials.map((row, rowIndex) =>
-        rowIndex === index ? { ...row, [field]: nextValue } : row,
-      ),
+      rawMaterialsByVariant: nextByVariant,
+      rawMaterials: nextTotals,
     });
   };
 
@@ -448,7 +486,7 @@ export default function TapiocaProductionFields({
               Operator, Teknisi, dan Counter Mesin
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Tambahkan semua operator dan teknisi. Counter dicatat per varian dan mesin M1–M12.
+              Tambahkan semua operator dan teknisi. Counter dicatat per varian dan mesin M1–M13.
             </p>
           </div>
         </div>
@@ -494,7 +532,7 @@ export default function TapiocaProductionFields({
               disabled={
                 !value.selectedProductTypes.length ||
                 value.machineCounters.length >=
-                  value.selectedProductTypes.length * 12
+                  value.selectedProductTypes.length * 13
               }
               onClick={() => {
                 const lastRow =
@@ -512,7 +550,7 @@ export default function TapiocaProductionFields({
                     .filter(Boolean),
                 );
                 let nextMachine = "";
-                for (let m = 1; m <= 12; m += 1) {
+                for (let m = 1; m <= 13; m += 1) {
                   if (!usedMachines.has(String(m))) {
                     nextMachine = String(m);
                     break;
@@ -568,7 +606,7 @@ export default function TapiocaProductionFields({
                     className={`${controlCompactClass} min-h-9`}
                   >
                     <option value="">Pilih mesin</option>
-                    {Array.from({ length: 12 }, (_, machineIndex) => {
+                    {Array.from({ length: 13 }, (_, machineIndex) => {
                       const machineNumber = machineIndex + 1;
                       const alreadySelected = value.machineCounters.some(
                         (other, otherIndex) =>
@@ -632,7 +670,7 @@ export default function TapiocaProductionFields({
               Pembagian Tugas (Packing, Tumpah &amp; Pallet Hasil)
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Terisi otomatis dari Absensi Produksi (Packing, Tumpah &amp; Pallet Hasil). Packing membutuhkan mesin jahit MJ1–MJ12 dan warna; tumpah menggunakan mesin M1–M12.
+              Terisi otomatis dari Absensi Produksi (Packing, Tumpah &amp; Pallet Hasil). Packing membutuhkan mesin jahit MJ1–MJ13 dan warna; tumpah menggunakan mesin M1–M13.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -799,7 +837,7 @@ export default function TapiocaProductionFields({
                       className={`${controlCompactClass} min-h-9`}
                     >
                       <option value="">Pilih mesin jahit</option>
-                      {Array.from({ length: 12 }, (_, machineIndex) => (
+                      {Array.from({ length: 13 }, (_, machineIndex) => (
                         <option key={machineIndex + 1} value={machineIndex + 1}>
                           MJ{machineIndex + 1}
                         </option>
@@ -830,7 +868,7 @@ export default function TapiocaProductionFields({
                     className={`${controlCompactClass} min-h-9`}
                   >
                     <option value="">Pilih mesin</option>
-                    {Array.from({ length: 12 }, (_, machineIndex) => (
+                    {Array.from({ length: 13 }, (_, machineIndex) => (
                       <option key={machineIndex + 1} value={machineIndex + 1}>
                         M{machineIndex + 1}
                       </option>
@@ -1055,13 +1093,13 @@ export default function TapiocaProductionFields({
               Catatan Waste per Mesin
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Hanya daun bekas dan PE lembar yang dirinci per mesin M1–M12.
+              Hanya daun bekas dan PE lembar yang dirinci per mesin M1–M13.
             </p>
           </div>
           <Button
             variant="secondary"
             size="sm"
-            disabled={value.wasteRecords.length >= 12}
+            disabled={value.wasteRecords.length >= 13}
             onClick={() => {
               const used = new Set(
                 value.wasteRecords
@@ -1069,7 +1107,7 @@ export default function TapiocaProductionFields({
                   .filter(Boolean),
               );
               let nextMachine = "";
-              for (let m = 1; m <= 12; m += 1) {
+              for (let m = 1; m <= 13; m += 1) {
                 if (!used.has(String(m))) {
                   nextMachine = String(m);
                   break;
@@ -1114,7 +1152,7 @@ export default function TapiocaProductionFields({
                       className={`${controlCompactClass} min-h-9 w-28`}
                     >
                       <option value="">Pilih</option>
-                      {Array.from({ length: 12 }, (_, machineIndex) => {
+                      {Array.from({ length: 13 }, (_, machineIndex) => {
                         const machineNumber = String(machineIndex + 1);
                         const alreadySelected = value.wasteRecords.some(
                           (other, otherIndex) =>
@@ -1249,57 +1287,164 @@ export default function TapiocaProductionFields({
       <section className="border-t border-slate-100">
         <div className="px-5 py-4">
           <h3 className="text-[15px] font-semibold text-slate-900">
-            Bahan Baku Terpakai
+            Bahan Baku Terpakai per Varian Tapioka
           </h3>
           <p className="mt-0.5 text-xs text-slate-500">
-            Catat bahan Tapioka dan Tereos dalam kg dan karung.
+            Pilih varian Tapioka (1 kg, 2 kg, 200 gr, atau 500 gr), isi pemakaian Tapioka &amp; Tereos dalam kg dan karung, lalu pilih varian lain bila perlu diisi juga.
           </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {tapiocaProductTypes.map((productType) => {
+              const rows = value.rawMaterialsByVariant[productType] ?? [];
+              const isFilled = rows.some(
+                (row) => row.kilograms.trim() !== "" || row.sacks.trim() !== "",
+              );
+              const isSelected = effectiveMaterialVariant === productType;
+              const shortName = productType.replace("Tepung Tapioka ", "");
+              return (
+                <button
+                  key={productType}
+                  type="button"
+                  onClick={() => setActiveMaterialVariant(productType)}
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    isSelected
+                      ? "border-brand-600 bg-brand-600 text-white shadow-2xs"
+                      : isFilled
+                        ? "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:bg-brand-50/50"
+                  }`}
+                >
+                  {isFilled && (
+                    <CheckCircle2
+                      size={13}
+                      className={isSelected ? "text-emerald-200" : "text-emerald-600"}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>Tapioka {shortName}</span>
+                  {isFilled && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                        isSelected
+                          ? "bg-white/20 text-white"
+                          : "bg-emerald-200/70 text-emerald-900"
+                      }`}
+                    >
+                      Terisi
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[540px] text-sm">
             <thead className="border-y border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
-                <th className="px-5 py-3">Jenis bahan baku</th>
+                <th className="px-5 py-3">
+                  Bahan baku — {effectiveMaterialVariant}
+                </th>
                 <th className="px-5 py-3">Quantity (kg)</th>
                 <th className="px-5 py-3">Quantity (karung)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {value.rawMaterials.map((row, index) => (
-                <tr key={row.materialType}>
-                  <th className="px-5 py-2.5 text-left font-medium text-slate-800">
-                    {row.materialType}
-                  </th>
-                  <td className="px-5 py-2.5">
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={row.kilograms}
-                      onChange={(event) =>
-                        updateMaterial(index, "kilograms", event.target.value)
-                      }
-                      aria-label={`${row.materialType} quantity kilogram`}
-                      className={`${controlCompactClass} tabular min-h-9`}
-                    />
-                  </td>
-                  <td className="px-5 py-2.5">
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={row.sacks}
-                      onChange={(event) =>
-                        updateMaterial(index, "sacks", event.target.value)
-                      }
-                      aria-label={`${row.materialType} quantity karung`}
-                      className={`${controlCompactClass} tabular min-h-9`}
-                    />
-                  </td>
-                </tr>
-              ))}
+              {(value.rawMaterialsByVariant[effectiveMaterialVariant] ?? []).map(
+                (row, index) => (
+                  <tr key={`${effectiveMaterialVariant}-${row.materialType}`}>
+                    <th className="px-5 py-2.5 text-left font-medium text-slate-800">
+                      {row.materialType}
+                    </th>
+                    <td className="px-5 py-2.5">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={row.kilograms}
+                        onChange={(event) =>
+                          updateMaterialForVariant(
+                            effectiveMaterialVariant,
+                            index,
+                            "kilograms",
+                            event.target.value,
+                          )
+                        }
+                        aria-label={`${effectiveMaterialVariant} ${row.materialType} quantity kilogram`}
+                        className={`${controlCompactClass} tabular min-h-9`}
+                      />
+                    </td>
+                    <td className="px-5 py-2.5">
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={row.sacks}
+                        onChange={(event) =>
+                          updateMaterialForVariant(
+                            effectiveMaterialVariant,
+                            index,
+                            "sacks",
+                            event.target.value,
+                          )
+                        }
+                        aria-label={`${effectiveMaterialVariant} ${row.materialType} quantity karung`}
+                        className={`${controlCompactClass} tabular min-h-9`}
+                      />
+                    </td>
+                  </tr>
+                ),
+              )}
             </tbody>
           </table>
+        </div>
+        <div className="border-t border-slate-100 bg-slate-50/60 px-5 py-3 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-slate-800">
+              Total Bahan Baku (Semua Varian):
+            </span>
+            <div className="flex flex-wrap gap-3">
+              {value.rawMaterials.map((row) => (
+                <span key={row.materialType} className="tabular">
+                  <strong>{row.materialType}:</strong>{" "}
+                  {row.kilograms ? `${row.kilograms} kg` : "0 kg"} ·{" "}
+                  {row.sacks ? `${row.sacks} karung` : "0 karung"}
+                </span>
+              ))}
+            </div>
+          </div>
+          {tapiocaProductTypes.some((pt) =>
+            (value.rawMaterialsByVariant[pt] ?? []).some(
+              (r) => r.kilograms.trim() !== "" || r.sacks.trim() !== "",
+            ),
+          ) && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {tapiocaProductTypes.map((pt) => {
+                const rows = value.rawMaterialsByVariant[pt] ?? [];
+                const filledParts = rows
+                  .filter(
+                    (r) => r.kilograms.trim() !== "" || r.sacks.trim() !== "",
+                  )
+                  .map(
+                    (r) =>
+                      `${r.materialType} ${r.kilograms || "0"} kg / ${r.sacks || "0"} krg`,
+                  );
+                if (filledParts.length === 0) return null;
+                return (
+                  <button
+                    key={pt}
+                    type="button"
+                    onClick={() => setActiveMaterialVariant(pt)}
+                    className="rounded-md border border-emerald-200 bg-white px-2 py-1 text-[11px] text-slate-700 hover:border-brand-300"
+                  >
+                    <strong className="text-emerald-800">
+                      {pt.replace("Tepung Tapioka ", "")}:
+                    </strong>{" "}
+                    {filledParts.join(" · ")}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
     </>

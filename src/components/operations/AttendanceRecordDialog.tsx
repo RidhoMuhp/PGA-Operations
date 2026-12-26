@@ -583,8 +583,8 @@ export default function AttendanceRecordDialog({
                         onChange={(event) => setWorkMachine(event.target.value)}
                         placeholder={
                           attendanceRole === "packing"
-                            ? "MJ1–MJ12 / ketik"
-                            : "M1–M12 / ketik"
+                            ? "MJ1–MJ13 / ketik"
+                            : "M1–M13 / ketik"
                         }
                         className={`${controlBaseClass} min-h-10 flex-1 bg-white`}
                       />
@@ -813,7 +813,7 @@ export default function AttendanceRecordDialog({
                       disabled={saving}
                       onChange={(event) => setDestMachine(event.target.value)}
                       placeholder={
-                        destRole === "packing" ? "MJ1–MJ12" : "M1–M12"
+                        destRole === "packing" ? "MJ1–MJ13" : "M1–M13"
                       }
                       className={`${controlBaseClass} min-h-10 flex-1`}
                     />

@@ -35,6 +35,7 @@ export const productionLineShortCodes: Record<ProductionTypeId, string> = {
   "tapioka-2kg": "TP-2K",
   maizena: "MZ",
   "maizena-rk": "MZ-RK",
+  "kayu-manis": "KM",
 };
 
 export const divisionShortCodes: Record<DivisionId, string> = {
@@ -904,17 +905,17 @@ export function parseMachineNumberFromLabel(
   const mjMatch = trimmed.match(/^MJ\s*(\d{1,2})$/);
   if (mjMatch) {
     const num = Number(mjMatch[1]);
-    if (num >= 1 && num <= 12) return { prefix: "MJ", number: String(num) };
+    if (num >= 1 && num <= 13) return { prefix: "MJ", number: String(num) };
   }
   const mMatch = trimmed.match(/^M\s*(\d{1,2})$/);
   if (mMatch) {
     const num = Number(mMatch[1]);
-    if (num >= 1 && num <= 12) return { prefix: "M", number: String(num) };
+    if (num >= 1 && num <= 13) return { prefix: "M", number: String(num) };
   }
   const numOnly = trimmed.match(/^(\d{1,2})$/);
   if (numOnly) {
     const num = Number(numOnly[1]);
-    if (num >= 1 && num <= 12) return { prefix: null, number: String(num) };
+    if (num >= 1 && num <= 13) return { prefix: null, number: String(num) };
   }
   return { prefix: null, number: null };
 }
@@ -923,12 +924,12 @@ export function workMachineOptionsForRole(
   role: AttendanceRecord["attendanceRole"] | "" | undefined,
 ): { value: string; label: string }[] {
   if (role === "packing") {
-    return Array.from({ length: 12 }, (_, idx) => ({
+    return Array.from({ length: 13 }, (_, idx) => ({
       value: `MJ${idx + 1}`,
       label: `MJ${idx + 1} (Mesin Jahit ${idx + 1})`,
     }));
   }
-  return Array.from({ length: 12 }, (_, idx) => ({
+  return Array.from({ length: 13 }, (_, idx) => ({
     value: `M${idx + 1}`,
     label: `M${idx + 1} (Mesin ${idx + 1})`,
   }));

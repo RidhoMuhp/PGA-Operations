@@ -68,6 +68,17 @@ export interface TapiocaPlasticRollEntry {
   kilograms: number | null;
 }
 
+export interface TapiocaRawMaterialEntry {
+  materialType: TapiocaRawMaterialType;
+  kilograms: number | null;
+  sacks: number | null;
+}
+
+export interface TapiocaRawMaterialByVariant {
+  productType: TapiocaProductType;
+  materials: TapiocaRawMaterialEntry[];
+}
+
 export interface TapiocaProduction {
   selectedProductTypes: TapiocaProductType[];
   operatorNames: string[];
@@ -86,11 +97,8 @@ export interface TapiocaProduction {
     productType: TapiocaProductType;
     sacks: number | null;
   }[];
-  rawMaterials: {
-    materialType: TapiocaRawMaterialType;
-    kilograms: number | null;
-    sacks: number | null;
-  }[];
+  rawMaterials: TapiocaRawMaterialEntry[];
+  rawMaterialsByVariant?: TapiocaRawMaterialByVariant[];
 }
 
 /** Bentuk string yang dipakai input supaya kolom angka tetap bisa dikosongkan saat mengetik. */
@@ -142,6 +150,14 @@ export interface TapiocaProductionFormValues {
     kilograms: string;
     sacks: string;
   }[];
+  rawMaterialsByVariant: Record<
+    TapiocaProductType,
+    {
+      materialType: TapiocaRawMaterialType;
+      kilograms: string;
+      sacks: string;
+    }[]
+  >;
 }
 
 /** Mengubah laporan tersimpan menjadi nilai input untuk form edit atau form baru. */
@@ -245,5 +261,37 @@ export function createTapiocaProductionFormValues(
         sacks: toInput(savedMaterial?.sacks),
       };
     }),
+    rawMaterialsByVariant: Object.fromEntries(
+      tapiocaProductTypes.map((productType) => {
+        const savedVariant = saved?.rawMaterialsByVariant?.find(
+          (entry) => entry.productType === productType,
+        );
+        // Legacy compatibility: if saved report has rawMaterials without rawMaterialsByVariant
+        // and only 1 selectedProductType matching this variant, prefill that variant cleanly.
+        const useLegacyFallback =
+          !saved?.rawMaterialsByVariant?.length &&
+          saved?.selectedProductTypes.length === 1 &&
+          saved.selectedProductTypes[0] === productType;
+        return [
+          productType,
+          tapiocaRawMaterialTypes.map((materialType) => {
+            const savedMat = savedVariant
+              ? savedVariant.materials.find(
+                  (row) => row.materialType === materialType,
+                )
+              : useLegacyFallback
+                ? saved?.rawMaterials.find(
+                    (row) => row.materialType === materialType,
+                  )
+                : undefined;
+            return {
+              materialType,
+              kilograms: toInput(savedMat?.kilograms),
+              sacks: toInput(savedMat?.sacks),
+            };
+          }),
+        ];
+      }),
+    ) as TapiocaProductionFormValues["rawMaterialsByVariant"],
   };
 }

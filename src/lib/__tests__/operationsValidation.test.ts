@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   isValidDate,
+  parseCinnamonProduction,
   parseKanjiReworkHandover,
   parseMaizenaProduction,
   parseProductionHandover,
@@ -9,6 +10,7 @@ import {
   parseReportSubmission,
   parseSaguProduction,
   parseSiftingReport,
+  parseTapiocaProduction,
   parseWasteMaterialSubmission,
 } from "@/lib/operationsValidation";
 import { handoverProductTypes } from "@/types/productionHandover";
@@ -93,13 +95,17 @@ describe("operationsValidation", () => {
     expect(tooManyDecimals).toBeNull();
   });
 
-  it("validates production material usage matrix and rejects imbalanced remaining stock", () => {
+  it("validates production material usage matrix, allows manual remaining stock, and rejects negative remaining", () => {
     const valid = makeMaterialUsagePayload();
     expect(parseProductionMaterialUsage(valid)).not.toBeNull();
 
-    const imbalanced = makeMaterialUsagePayload();
-    imbalanced.materials[0].machines[0].remaining = 999;
-    expect(parseProductionMaterialUsage(imbalanced)).toBeNull();
+    const manualRemaining = makeMaterialUsagePayload();
+    manualRemaining.materials[0].machines[0].remaining = 999;
+    expect(parseProductionMaterialUsage(manualRemaining)).not.toBeNull();
+
+    const negativeRemaining = makeMaterialUsagePayload();
+    negativeRemaining.materials[0].machines[0].remaining = -1;
+    expect(parseProductionMaterialUsage(negativeRemaining)).toBeNull();
   });
 
   it("validates production weighing and rejects duplicate pallet labels case-insensitively", () => {
@@ -255,7 +261,9 @@ describe("operationsValidation", () => {
     expect(parsedMaterials?.materials.length).toBe(
       productionMaterialTypes.length,
     );
-    expect(parsedMaterials?.materials[4].machines.length).toBe(12);
+    // Legacy 12-machine payload is safely normalized/padded to 13 machines (M1–M13)
+    expect(parsedMaterials?.materials[0].machines.length).toBe(13);
+    expect(parsedMaterials?.materials[4].machines.length).toBe(13);
 
     const legacyMaizena = parseMaizenaProduction({
       operatorName: "Budi",
@@ -388,5 +396,124 @@ describe("operationsValidation", () => {
         notes: "",
       }),
     ).toBeNull();
+  });
+
+  it("validates Kayu Manis production report payload (2 dus products, 4 kg raw materials, roll qty & weight)", () => {
+    const validCinnamon = parseCinnamonProduction({
+      operatorNames: ["Andi"],
+      technicianNames: [],
+      machineCounters: [{ machineNumber: 1, counter: 850 }],
+      productionStaffNames: ["Budi", "Candra"],
+      rollCounts: [2, 1],
+      rollWeightsKg: [12.5, 6.25],
+      responsibleName: "",
+      products: [
+        { productType: "Kayu Manis Jangkar", dus: 12 },
+        { productType: "Bumbu Spekuk Cap Jangkar", dus: 8 },
+      ],
+      rawMaterials: [
+        { materialType: "Kayu Manis", kilograms: 30.5 },
+        { materialType: "Cengkeh", kilograms: 8.25 },
+        { materialType: "Pala", kilograms: 6 },
+        { materialType: "Kapulaga", kilograms: 4.5 },
+      ],
+    });
+    expect(validCinnamon).not.toBeNull();
+    expect(validCinnamon?.products).toHaveLength(2);
+    expect(validCinnamon?.rawMaterials).toHaveLength(4);
+    expect(validCinnamon?.rollWeightsKg).toEqual([12.5, 6.25]);
+
+    const submittedReport = parseReportSubmission({
+      reportName: "Laporan Harian Kayu Manis",
+      department: "Produksi",
+      divisionId: "production",
+      productionTypeId: "kayu-manis",
+      reportTypeSlug: "kayu-manis",
+      reportDate: "2026-12-26",
+      submittedBy: "SPV Produksi",
+      status: "submitted",
+      cinnamonProduction: validCinnamon,
+    });
+    expect(submittedReport).not.toBeNull();
+    expect(submittedReport?.cinnamonProduction?.products[0]).toEqual({
+      productType: "Kayu Manis Jangkar",
+      dus: 12,
+    });
+
+    // Reject unknown product type
+    expect(
+      parseCinnamonProduction({
+        operatorNames: ["Andi"],
+        technicianNames: [],
+        machineCounters: [{ machineNumber: 1, counter: 10 }],
+        productionStaffNames: [],
+        rollCounts: [1],
+        products: [{ productType: "Merk Lain", dus: 5 }],
+        rawMaterials: [{ materialType: "Kayu Manis", kilograms: 10 }],
+      }),
+    ).toBeNull();
+  });
+
+  it("validates Tapioca rawMaterialsByVariant across multiple variants while keeping legacy payloads valid", () => {
+    const parsedWithVariants = parseTapiocaProduction({
+      selectedProductTypes: ["Tepung Tapioka 1 kg", "Tepung Tapioka 500 gr"],
+      operatorNames: ["Andi"],
+      technicianNames: ["Budi"],
+      machineCounters: [
+        { productType: "Tepung Tapioka 1 kg", machineNumber: 13, counter: 500 },
+      ],
+      staffAssignments: [
+        {
+          name: "Siti",
+          task: "packing",
+          machineNumber: null,
+          sewingMachineNumber: 13,
+          color: "hijau",
+        },
+      ],
+      conveyorCounter: 1000,
+      counterDifference: null,
+      plasticRollCount: 4,
+      plasticRollKilograms: 32.5,
+      wasteTotals: {
+        rejectSheets: 0,
+        wastePeKg: 0,
+        wasteCoverRollKg: 0,
+        wasteCardboardRollKg: 0,
+      },
+      wasteRecords: [{ machineNumber: 13, usedLeavesKg: 1.5, peSheets: 2 }],
+      products: [
+        { productType: "Tepung Tapioka 1 kg", sacks: 100 },
+        { productType: "Tepung Tapioka 500 gr", sacks: 60 },
+      ],
+      rawMaterials: [
+        { materialType: "Tapioka", kilograms: 350, sacks: 14 },
+        { materialType: "Tereos", kilograms: 50, sacks: 2 },
+      ],
+      rawMaterialsByVariant: [
+        {
+          productType: "Tepung Tapioka 1 kg",
+          materials: [
+            { materialType: "Tapioka", kilograms: 200, sacks: 8 },
+            { materialType: "Tereos", kilograms: 50, sacks: 2 },
+          ],
+        },
+        {
+          productType: "Tepung Tapioka 500 gr",
+          materials: [
+            { materialType: "Tapioka", kilograms: 150, sacks: 6 },
+            { materialType: "Tereos", kilograms: null, sacks: null },
+          ],
+        },
+      ],
+    });
+    expect(parsedWithVariants).not.toBeNull();
+    expect(parsedWithVariants?.rawMaterialsByVariant).toHaveLength(2);
+    expect(parsedWithVariants?.rawMaterialsByVariant?.[0].productType).toBe(
+      "Tepung Tapioka 1 kg",
+    );
+    expect(parsedWithVariants?.rawMaterialsByVariant?.[1].materials[0].sacks).toBe(
+      6,
+    );
   });
 });

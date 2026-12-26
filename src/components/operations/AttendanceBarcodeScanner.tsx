@@ -139,102 +139,128 @@ export default function AttendanceBarcodeScanner({
   const isOperationalWorkUnit = isOperationalWorkUnitTerminal(terminal);
   const supportsCheckInOut =
     isProductionTerminal || isGeneralTerminal || isOperationalWorkUnit;
-  // Combobox ketik nama + dropdown khusus Absensi Produksi / Unit Kerja (bukan Absensi Awal publik)
-  const enableNameSearch = supportsCheckInOut && !isGeneralTerminal;
+  const isCheckOutMode = supportsCheckInOut && attendanceType === "check_out";
+  // Combobox ketik nama / ID pegawai + dropdown untuk Absensi Awal, Absensi Produksi, dan Unit Kerja
+  const enableNameSearch = supportsCheckInOut;
   const today = getLocalDateString();
 
-  // Build eligible employee list: ONLY employees who already did Absensi Awal today & haven't checked out yet
-  const { eligibleMorningEmployees, checkedOutEmployeeIds, allRealEmployees } =
-    useMemo(() => {
-      if (!enableNameSearch) {
-        return {
-          eligibleMorningEmployees: [] as {
-            employee: Employee;
-            isUnassigned: boolean;
-            statusLabel: string;
-            activeUnitCode: string | null;
-          }[],
-          checkedOutEmployeeIds: new Set<string>(),
-          allRealEmployees: [] as Employee[],
-        };
-      }
-
-      const realEmployees = data.employees.filter((emp) => !emp.isTestRecord);
-      const todayRecordsByEmployee = new Map<string, AttendanceRecord[]>();
-      for (const rec of data.attendance) {
-        if (rec.workDate !== today) continue;
-        if (rec.divisionId !== "production" && rec.divisionId !== "operations") {
-          continue;
-        }
-        const list = todayRecordsByEmployee.get(rec.employeeId) ?? [];
-        list.push(rec);
-        todayRecordsByEmployee.set(rec.employeeId, list);
-      }
-
-      const eligible: {
-        employee: Employee;
-        isUnassigned: boolean;
-        statusLabel: string;
-        activeUnitCode: string | null;
-      }[] = [];
-      const checkedOut = new Set<string>();
-
-      for (const employee of realEmployees) {
-        const records = todayRecordsByEmployee.get(employee.id) ?? [];
-        const hasMorning = records.some(
-          (rec) =>
-            rec.terminalId === GENERAL_ATTENDANCE_TERMINAL_ID ||
-            (rec.divisionId === "operations" && !rec.terminalId),
-        );
-        if (!hasMorning) continue;
-
-        const openSessions = records.filter((rec) => !rec.checkOutAt);
-        if (openSessions.length === 0) {
-          checkedOut.add(employee.id);
-          continue;
-        }
-
-        const openWorkUnit = openSessions.find(
-          (rec) =>
-            rec.terminalId !== GENERAL_ATTENDANCE_TERMINAL_ID &&
-            !(rec.divisionId === "operations" && !rec.terminalId),
-        );
-
-        if (openWorkUnit) {
-          const unitCode = getAttendanceUnitShortCode(openWorkUnit);
-          const roleText = openWorkUnit.attendanceRole
-            ? ` · ${getAttendanceRoleLabel(openWorkUnit.attendanceRole)}`
-            : "";
-          eligible.push({
-            employee,
-            isUnassigned: false,
-            statusLabel: `Aktif di ${unitCode}${roleText}`,
-            activeUnitCode: unitCode,
-          });
-        } else {
-          eligible.push({
-            employee,
-            isUnassigned: true,
-            statusLabel: "Belum dibagi",
-            activeUnitCode: null,
-          });
-        }
-      }
-
-      // Sort: "Belum dibagi" first, then alphabetically by name
-      eligible.sort((a, b) => {
-        if (a.isUnassigned !== b.isUnassigned) {
-          return a.isUnassigned ? -1 : 1;
-        }
-        return a.employee.name.localeCompare(b.employee.name, "id-ID");
-      });
-
+  // Build eligible employee list based on terminal & mode:
+  // - Absensi Awal (check_in): active real employees who have NOT done Absensi Awal today yet
+  // - Absensi Awal (check_out) & Absensi Produksi: active real employees who ALREADY did Absensi Awal today & haven't checked out
+  const {
+    eligibleMorningEmployees,
+    checkedOutEmployeeIds,
+    morningAttendedEmployeeIds,
+    allRealEmployees,
+  } = useMemo(() => {
+    if (!enableNameSearch) {
       return {
-        eligibleMorningEmployees: eligible,
-        checkedOutEmployeeIds: checkedOut,
-        allRealEmployees: realEmployees,
+        eligibleMorningEmployees: [] as {
+          employee: Employee;
+          isUnassigned: boolean;
+          statusLabel: string;
+          activeUnitCode: string | null;
+        }[],
+        checkedOutEmployeeIds: new Set<string>(),
+        morningAttendedEmployeeIds: new Set<string>(),
+        allRealEmployees: [] as Employee[],
       };
-    }, [data.attendance, data.employees, enableNameSearch, today]);
+    }
+
+    const realEmployees = data.employees.filter((emp) => !emp.isTestRecord);
+    const todayRecordsByEmployee = new Map<string, AttendanceRecord[]>();
+    for (const rec of data.attendance) {
+      if (rec.workDate !== today) continue;
+      if (rec.divisionId !== "production" && rec.divisionId !== "operations") {
+        continue;
+      }
+      const list = todayRecordsByEmployee.get(rec.employeeId) ?? [];
+      list.push(rec);
+      todayRecordsByEmployee.set(rec.employeeId, list);
+    }
+
+    const eligible: {
+      employee: Employee;
+      isUnassigned: boolean;
+      statusLabel: string;
+      activeUnitCode: string | null;
+    }[] = [];
+    const checkedOut = new Set<string>();
+    const morningAttended = new Set<string>();
+
+    for (const employee of realEmployees) {
+      const records = todayRecordsByEmployee.get(employee.id) ?? [];
+      const hasMorning = records.some(
+        (rec) =>
+          rec.terminalId === GENERAL_ATTENDANCE_TERMINAL_ID ||
+          (rec.divisionId === "operations" && !rec.terminalId),
+      );
+      if (hasMorning) {
+        morningAttended.add(employee.id);
+      }
+
+      const openSessions = records.filter((rec) => !rec.checkOutAt);
+      if (hasMorning && openSessions.length === 0) {
+        checkedOut.add(employee.id);
+      }
+
+      if (isGeneralTerminal && !isCheckOutMode) {
+        // Absensi Awal Masuk: tampilkan pegawai yang BELUM melakukan Absensi Awal hari ini
+        if (hasMorning) continue;
+        eligible.push({
+          employee,
+          isUnassigned: true,
+          statusLabel: "Belum absen awal",
+          activeUnitCode: null,
+        });
+        continue;
+      }
+
+      // Absensi Produksi / Unit Kerja / Absen Pulang: wajib sudah Absensi Awal & belum pulang
+      if (!hasMorning || openSessions.length === 0) continue;
+
+      const openWorkUnit = openSessions.find(
+        (rec) =>
+          rec.terminalId !== GENERAL_ATTENDANCE_TERMINAL_ID &&
+          !(rec.divisionId === "operations" && !rec.terminalId),
+      );
+
+      if (openWorkUnit) {
+        const unitCode = getAttendanceUnitShortCode(openWorkUnit);
+        const roleText = openWorkUnit.attendanceRole
+          ? ` · ${getAttendanceRoleLabel(openWorkUnit.attendanceRole)}`
+          : "";
+        eligible.push({
+          employee,
+          isUnassigned: false,
+          statusLabel: `Aktif di ${unitCode}${roleText}`,
+          activeUnitCode: unitCode,
+        });
+      } else {
+        eligible.push({
+          employee,
+          isUnassigned: true,
+          statusLabel: isGeneralTerminal ? "Sudah absen awal" : "Belum dibagi",
+          activeUnitCode: null,
+        });
+      }
+    }
+
+    // Sort: unassigned first, then alphabetically by name
+    eligible.sort((a, b) => {
+      if (a.isUnassigned !== b.isUnassigned) {
+        return a.isUnassigned ? -1 : 1;
+      }
+      return a.employee.name.localeCompare(b.employee.name, "id-ID");
+    });
+
+    return {
+      eligibleMorningEmployees: eligible,
+      checkedOutEmployeeIds: checkedOut,
+      morningAttendedEmployeeIds: morningAttended,
+      allRealEmployees: realEmployees,
+    };
+  }, [data.attendance, data.employees, enableNameSearch, isCheckOutMode, isGeneralTerminal, today]);
 
   const normalizedSearchQuery = barcode.trim().toLocaleLowerCase();
   const filteredNameSuggestions = useMemo(() => {
@@ -247,7 +273,7 @@ export default function AttendanceBarcodeScanner({
     });
   }, [eligibleMorningEmployees, enableNameSearch, normalizedSearchQuery]);
 
-  // Helpful diagnostic hint when typed name matches a real employee who hasn't done Absensi Awal or already checked out
+  // Helpful diagnostic hint when typed name/ID matches a real employee who is not eligible in current mode
   const blockedNameHint = useMemo(() => {
     if (
       !enableNameSearch ||
@@ -256,19 +282,28 @@ export default function AttendanceBarcodeScanner({
     ) {
       return null;
     }
-    const matchedReal = allRealEmployees.find((emp) =>
-      emp.name.toLocaleLowerCase().includes(normalizedSearchQuery),
+    const matchedReal = allRealEmployees.find(
+      (emp) =>
+        emp.name.toLocaleLowerCase().includes(normalizedSearchQuery) ||
+        emp.id.toLocaleLowerCase().includes(normalizedSearchQuery) ||
+        emp.barcode.toLocaleLowerCase().includes(normalizedSearchQuery),
     );
     if (!matchedReal) return null;
     if (checkedOutEmployeeIds.has(matchedReal.id)) {
-      return `${matchedReal.name} sudah melakukan Absen Pulang hari ini.`;
+      return `${matchedReal.name} (${matchedReal.id}) sudah melakukan Absen Pulang hari ini.`;
     }
-    return `${matchedReal.name} belum melakukan Absensi Awal hari ini.`;
+    if (isGeneralTerminal && !isCheckOutMode && morningAttendedEmployeeIds.has(matchedReal.id)) {
+      return `${matchedReal.name} (${matchedReal.id}) sudah melakukan Absensi Awal hari ini.`;
+    }
+    return `${matchedReal.name} (${matchedReal.id}) belum melakukan Absensi Awal hari ini.`;
   }, [
     allRealEmployees,
     checkedOutEmployeeIds,
     enableNameSearch,
     filteredNameSuggestions.length,
+    isCheckOutMode,
+    isGeneralTerminal,
+    morningAttendedEmployeeIds,
     normalizedSearchQuery,
   ]);
 
@@ -308,7 +343,6 @@ export default function AttendanceBarcodeScanner({
     positionOptions && positionOptions.length > 0 && onSelectTerminal,
   );
   const categorizedAttendance = usesAttendanceRole(terminal.productionTypeId);
-  const isCheckOutMode = supportsCheckInOut && attendanceType === "check_out";
   const controlsDisabled =
     !ready || Boolean(persistenceError) || scanning || cameraActive;
 
@@ -328,7 +362,6 @@ export default function AttendanceBarcodeScanner({
     "packing",
     "tumpah",
     "pallet_output",
-    "pallet_material",
     "machine_operator",
   ];
   const orderedProductionRoles = productionJobOrder
@@ -368,7 +401,7 @@ export default function AttendanceBarcodeScanner({
         setFeedback({
           success: false,
           message: hasPositionSelector
-            ? "Pilih pekerjaan (Packing / Tumpah / Pallet hasil / Pallet bahan baku / Operator mesin) sebelum memindai barcode."
+            ? "Pilih pekerjaan (Packing / Tumpah / Pallet hasil / Operator mesin) sebelum memindai barcode."
             : "Pilih kategori absensi sebelum memindai barcode.",
         });
         return;
@@ -448,19 +481,31 @@ export default function AttendanceBarcodeScanner({
         (rawValue.toLocaleLowerCase() ===
           selectedEmployee.name.toLocaleLowerCase() ||
           rawValue.toLocaleUpperCase() ===
+            selectedEmployee.id.toLocaleUpperCase() ||
+          rawValue.toLocaleUpperCase() ===
             selectedEmployee.barcode.toLocaleUpperCase())
       ) {
         await submitBarcode(selectedEmployee.barcode);
         return;
       }
-      // If user typed an exact eligible employee name directly without clicking dropdown, resolve cleanly
-      const exactNameMatch = eligibleMorningEmployees.find(
-        (item) =>
-          item.employee.name.toLocaleLowerCase() ===
-          rawValue.toLocaleLowerCase(),
-      );
-      if (exactNameMatch) {
-        await submitBarcode(exactNameMatch.employee.barcode);
+      // If user typed an exact employee name or employee ID directly, resolve cleanly to their barcode
+      const exactMatch =
+        eligibleMorningEmployees.find(
+          (item) =>
+            item.employee.name.toLocaleLowerCase() ===
+              rawValue.toLocaleLowerCase() ||
+            item.employee.id.toLocaleLowerCase() ===
+              rawValue.toLocaleLowerCase(),
+        ) ??
+        allRealEmployees
+          .filter(
+            (emp) =>
+              emp.name.toLocaleLowerCase() === rawValue.toLocaleLowerCase() ||
+              emp.id.toLocaleLowerCase() === rawValue.toLocaleLowerCase(),
+          )
+          .map((employee) => ({ employee }))[0];
+      if (exactMatch) {
+        await submitBarcode(exactMatch.employee.barcode);
         return;
       }
     }
@@ -572,7 +617,7 @@ export default function AttendanceBarcodeScanner({
       setFeedback({
         success: false,
         message: hasPositionSelector
-          ? "Pilih pekerjaan (Packing / Tumpah / Pallet hasil / Pallet bahan baku / Operator mesin) sebelum membuka kamera."
+          ? "Pilih pekerjaan (Packing / Tumpah / Pallet hasil / Operator mesin) sebelum membuka kamera."
           : "Pilih kategori absensi sebelum membuka kamera.",
       });
       return;
@@ -911,9 +956,10 @@ export default function AttendanceBarcodeScanner({
           {isGeneralTerminal && !isCheckOutMode && (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900">
               <strong>Absensi Awal — Seluruh Pegawai (Sebelum 08:00 WITA):</strong>{" "}
-              pindai barcode seluruh pegawai saat tiba sebelum dibagi ke lini
-              produksi. Ketepatan waktu (batas 08:15) otomatis dihitung dari
-              scan ini.
+              pindai barcode, tap kartu NFC, atau{" "}
+              <strong>ketik nama / ID pegawai</strong> secara manual saat tiba
+              sebelum dibagi ke lini produksi. Ketepatan waktu (batas 08:15)
+              otomatis dihitung dari absen ini.
             </div>
           )}
 
@@ -990,17 +1036,15 @@ export default function AttendanceBarcodeScanner({
                 placeholder={
                   supportsCheckInOut
                     ? isCheckOutMode
-                      ? enableNameSearch
-                        ? "Ketik nama, pilih pegawai, scan barcode, atau tap NFC untuk PULANG..."
-                        : "Scan barcode atau tap kartu NFC untuk PULANG (Check Out)..."
+                      ? "Ketik nama / ID pegawai, pilih dari daftar, scan barcode, atau tap NFC untuk PULANG..."
                       : isGeneralTerminal
-                        ? "Scan barcode atau tap kartu NFC untuk ABSENSI AWAL..."
-                        : "Ketik nama, pilih pegawai, scan barcode, atau tap NFC..."
+                        ? "Ketik nama / ID pegawai, scan barcode, atau tap NFC untuk ABSENSI AWAL..."
+                        : "Ketik nama / ID pegawai, pilih pegawai, scan barcode, atau tap NFC..."
                     : "Siap menerima scan barcode USB atau tap kartu NFC..."
                 }
                 aria-label={
                   enableNameSearch
-                    ? "Ketik nama pegawai, scan barcode, atau tap kartu NFC"
+                    ? "Ketik nama atau ID pegawai, scan barcode, atau tap kartu NFC"
                     : "Input barcode atau kartu NFC pegawai"
                 }
                 className={`w-full rounded-xl border-2 bg-white py-4 pl-4 font-mono text-lg font-semibold tracking-wide text-slate-900 transition-colors placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-4 disabled:bg-slate-50 sm:text-xl ${
@@ -1039,8 +1083,16 @@ export default function AttendanceBarcodeScanner({
                       setDropdownOpen((prev) => !prev);
                       setHighlightedIndex(-1);
                     }}
-                    aria-label="Tampilkan daftar pegawai yang sudah Absensi Awal"
-                    title="Pilih pegawai yang sudah Absensi Awal hari ini"
+                    aria-label={
+                      isGeneralTerminal && !isCheckOutMode
+                        ? "Tampilkan daftar pegawai yang belum Absensi Awal"
+                        : "Tampilkan daftar pegawai yang sudah Absensi Awal"
+                    }
+                    title={
+                      isGeneralTerminal && !isCheckOutMode
+                        ? "Pilih pegawai untuk Absensi Awal hari ini"
+                        : "Pilih pegawai yang sudah Absensi Awal hari ini"
+                    }
                     className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
                   >
                     <ChevronDown
@@ -1063,7 +1115,11 @@ export default function AttendanceBarcodeScanner({
                   <span className="font-mono">{selectedEmployee.id}</span> ·{" "}
                   {selectedEmployee.statusLabel}) — klik{" "}
                   <strong>
-                    {isCheckOutMode ? "Catat Absen Pulang" : "Catat Absen Masuk"}
+                    {isCheckOutMode
+                      ? "Catat Absen Pulang"
+                      : isGeneralTerminal
+                        ? "Catat Absensi Awal"
+                        : "Catat Absen Masuk"}
                   </strong>{" "}
                   untuk menyimpan.
                 </span>
@@ -1086,9 +1142,9 @@ export default function AttendanceBarcodeScanner({
               <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10">
                 <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/90 px-3.5 py-2 text-[11px] font-semibold text-slate-500">
                   <span>
-                    Pegawai sudah Absensi Awal hari ini (
-                    {filteredNameSuggestions.length} dari{" "}
-                    {eligibleMorningEmployees.length})
+                    {isGeneralTerminal && !isCheckOutMode
+                      ? `Pegawai belum Absensi Awal hari ini (${filteredNameSuggestions.length} dari ${eligibleMorningEmployees.length})`
+                      : `Pegawai sudah Absensi Awal hari ini (${filteredNameSuggestions.length} dari ${eligibleMorningEmployees.length})`}
                   </span>
                   <span className="hidden sm:inline">
                     Klik nama lalu konfirmasi
@@ -1147,14 +1203,24 @@ export default function AttendanceBarcodeScanner({
                       </p>
                     ) : eligibleMorningEmployees.length === 0 ? (
                       <p>
-                        Belum ada pegawai yang melakukan{" "}
-                        <strong>Absensi Awal</strong> (atau semua sudah pulang)
-                        hari ini.
+                        {isGeneralTerminal && !isCheckOutMode ? (
+                          <>
+                            Seluruh pegawai aktif sudah melakukan{" "}
+                            <strong>Absensi Awal</strong> hari ini.
+                          </>
+                        ) : (
+                          <>
+                            Belum ada pegawai yang melakukan{" "}
+                            <strong>Absensi Awal</strong> (atau semua sudah
+                            pulang) hari ini.
+                          </>
+                        )}
                       </p>
                     ) : (
                       <p>
-                        Tidak ada pegawai (yang sudah Absensi Awal) cocok dengan
-                        &ldquo;{barcode}&rdquo;.
+                        {isGeneralTerminal && !isCheckOutMode
+                          ? `Tidak ada pegawai (belum Absensi Awal) cocok dengan "${barcode}".`
+                          : `Tidak ada pegawai (yang sudah Absensi Awal) cocok dengan "${barcode}".`}
                       </p>
                     )}
                   </div>

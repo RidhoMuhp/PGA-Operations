@@ -26,6 +26,13 @@ import {
   type SaguProduction,
 } from "@/types/saguProduction";
 import {
+  cinnamonProductTypes,
+  cinnamonRawMaterialTypes,
+  type CinnamonProductType,
+  type CinnamonProduction,
+  type CinnamonRawMaterialType,
+} from "@/types/cinnamonProduction";
+import {
   tapiocaCounterProductTypes,
   tapiocaProductTypes,
   tapiocaRawMaterialTypes,
@@ -59,6 +66,7 @@ const productionTypeIds: ProductionTypeId[] = [
   "tapioka-2kg",
   "maizena",
   "maizena-rk",
+  "kayu-manis",
 ];
 const departments: Report["department"][] = [
   "Produksi",
@@ -218,7 +226,7 @@ export function parseProductionMaterialUsage(
     if (
       !isRecord(material) ||
       !Array.isArray(material.machines) ||
-      material.machines.length !== 12
+      (material.machines.length !== 12 && material.machines.length !== 13)
     ) {
       return null;
     }
@@ -262,11 +270,7 @@ export function parseProductionMaterialUsage(
 
       const availableStock =
         openingStock + palletQuantities.reduce((total, quantity) => total + quantity, 0);
-      if (
-        !Number.isSafeInteger(availableStock) ||
-        used > availableStock ||
-        remaining !== availableStock - used
-      ) {
+      if (!Number.isSafeInteger(availableStock)) {
         return null;
       }
 
@@ -279,6 +283,17 @@ export function parseProductionMaterialUsage(
       });
     }
 
+    // Pad legacy 12-machine reports to 13 machines (M1–M13) with empty M13
+    while (parsedMachines.length < 13) {
+      parsedMachines.push({
+        machineNumber: parsedMachines.length + 1,
+        openingStock: 0,
+        palletQuantities: Array.from({ length: 20 }, () => 0),
+        used: 0,
+        remaining: 0,
+      });
+    }
+
     machinesByMaterial.set(matchedType, parsedMachines);
   }
 
@@ -287,7 +302,7 @@ export function parseProductionMaterialUsage(
       materialType,
       machines:
         machinesByMaterial.get(materialType) ??
-        Array.from({ length: 12 }, (_, machineIndex) => ({
+        Array.from({ length: 13 }, (_, machineIndex) => ({
           machineNumber: machineIndex + 1,
           openingStock: 0,
           palletQuantities: Array.from({ length: 20 }, () => 0),
@@ -388,11 +403,11 @@ export function parseProductionWeighing(
   return { products: parsedProducts };
 }
 
-/** Validates M1–M12 readings and rejects repeated machine selections. */
+/** Validates M1–M13 readings and rejects repeated machine selections. */
 function parseProductionMachineCounters(
   value: unknown,
 ): ProductionMachineCounter[] | null {
-  if (!Array.isArray(value) || value.length > 12) return null;
+  if (!Array.isArray(value) || value.length > 13) return null;
 
   const parsed: ProductionMachineCounter[] = [];
   for (const row of value) {
@@ -402,7 +417,7 @@ function parseProductionMachineCounters(
       machineNumber !== null &&
       (!Number.isSafeInteger(machineNumber) ||
         Number(machineNumber) < 1 ||
-        Number(machineNumber) > 12)
+        Number(machineNumber) > 13)
     ) {
       return null;
     }
@@ -706,6 +721,127 @@ export function parseSaguProduction(value: unknown): SaguProduction | null {
   };
 }
 
+/** Validates Kayu Manis production report payload (2 dus products, 4 kg raw materials, multi-row rolls & counters). */
+export function parseCinnamonProduction(
+  value: unknown,
+): CinnamonProduction | null {
+  if (!isRecord(value)) return null;
+  const {
+    operatorNames,
+    technicianNames,
+    machineCounters,
+    productionStaffNames,
+    rollCounts,
+    rollWeightsKg,
+    responsibleName,
+    products,
+    rawMaterials,
+  } = value;
+  const parseNames = (names: unknown): string[] | null => {
+    if (
+      !Array.isArray(names) ||
+      names.length > 100 ||
+      !names.every((name) => typeof name === "string" && name.length <= 120)
+    ) {
+      return null;
+    }
+    return names.map((name) => name.trim()).filter(Boolean);
+  };
+  const parsedOperatorNames = parseNames(operatorNames);
+  const parsedTechnicianNames = parseNames(technicianNames);
+  const parsedStaffNames = parseNames(productionStaffNames);
+  const parsedMachineCounters = parseProductionMachineCounters(machineCounters);
+
+  if (!Array.isArray(rollCounts) || rollCounts.length > 10) return null;
+  const parsedRollValues = rollCounts.map((count) =>
+    parseNonNegativeAmount(count, true),
+  );
+  const parsedRollCounts = parsedRollValues.filter(
+    (count): count is number => count !== undefined && count !== null,
+  );
+  if (parsedRollCounts.length !== parsedRollValues.length) return null;
+
+  let parsedRollWeightsKg: (number | null)[] | undefined;
+  if (rollWeightsKg !== undefined) {
+    if (!Array.isArray(rollWeightsKg) || rollWeightsKg.length > 10) return null;
+    const parsedWeights = rollWeightsKg.map((weight) =>
+      parseNonNegativeAmount(weight, false),
+    );
+    if (parsedWeights.some((weight) => weight === undefined)) return null;
+    parsedRollWeightsKg = parsedWeights.map((weight) => weight ?? null);
+  }
+
+  const parsedResponsible =
+    responsibleName === undefined ? "" : responsibleName;
+  if (
+    !parsedOperatorNames ||
+    !parsedTechnicianNames ||
+    !parsedStaffNames ||
+    !parsedMachineCounters ||
+    typeof parsedResponsible !== "string" ||
+    parsedResponsible.length > 120 ||
+    !Array.isArray(products) ||
+    products.length === 0 ||
+    products.length > cinnamonProductTypes.length ||
+    !Array.isArray(rawMaterials) ||
+    rawMaterials.length === 0 ||
+    rawMaterials.length > cinnamonRawMaterialTypes.length
+  ) {
+    return null;
+  }
+
+  const productDusByType = new Map<CinnamonProductType, number | null>();
+  for (const product of products) {
+    if (!isRecord(product)) return null;
+    const matchedType = cinnamonProductTypes.find(
+      (allowedType) => allowedType === product.productType,
+    );
+    if (!matchedType || productDusByType.has(matchedType)) return null;
+    const dus = parseNonNegativeAmount(product.dus, true);
+    if (dus === undefined) return null;
+    productDusByType.set(matchedType, dus);
+  }
+
+  const parsedProducts: CinnamonProduction["products"] = cinnamonProductTypes.map(
+    (productType) => ({
+      productType,
+      dus: productDusByType.get(productType) ?? null,
+    }),
+  );
+
+  const rawMaterialsByType = new Map<CinnamonRawMaterialType, number | null>();
+  for (const material of rawMaterials) {
+    if (!isRecord(material)) return null;
+    const matchedType = cinnamonRawMaterialTypes.find(
+      (allowedType) => allowedType === material.materialType,
+    );
+    if (!matchedType || rawMaterialsByType.has(matchedType)) return null;
+    const kilograms = parseNonNegativeAmount(material.kilograms, false);
+    if (kilograms === undefined) return null;
+    rawMaterialsByType.set(matchedType, kilograms);
+  }
+
+  const parsedRawMaterials: CinnamonProduction["rawMaterials"] =
+    cinnamonRawMaterialTypes.map((materialType) => ({
+      materialType,
+      kilograms: rawMaterialsByType.get(materialType) ?? null,
+    }));
+
+  return {
+    operatorNames: parsedOperatorNames,
+    technicianNames: parsedTechnicianNames,
+    machineCounters: parsedMachineCounters,
+    productionStaffNames: parsedStaffNames,
+    rollCounts: parsedRollCounts,
+    ...(parsedRollWeightsKg !== undefined
+      ? { rollWeightsKg: parsedRollWeightsKg }
+      : {}),
+    responsibleName: parsedResponsible.trim(),
+    products: parsedProducts,
+    rawMaterials: parsedRawMaterials,
+  };
+}
+
 /** Validates Tapioka production data, including task-specific equipment and waste units. */
 export function parseTapiocaProduction(
   value: unknown,
@@ -727,6 +863,7 @@ export function parseTapiocaProduction(
     wasteRecords,
     products,
     rawMaterials,
+    rawMaterialsByVariant,
   } = value;
   const parseNames = (names: unknown): string[] | null => {
     if (
@@ -809,11 +946,11 @@ export function parseTapiocaProduction(
     parsedPlasticRollCount === undefined ||
     parsedPlasticRollKilograms === undefined ||
     !Array.isArray(machineCounters) ||
-    machineCounters.length > parsedSelectedProductTypes.length * 12 ||
+    machineCounters.length > parsedSelectedProductTypes.length * 13 ||
     !Array.isArray(staffAssignments) ||
     staffAssignments.length > 100 ||
     !Array.isArray(wasteRecords) ||
-    wasteRecords.length > 12 ||
+    wasteRecords.length > 13 ||
     !Array.isArray(products) ||
     products.length !== parsedSelectedProductTypes.length ||
     !Array.isArray(rawMaterials) ||
@@ -836,7 +973,7 @@ export function parseTapiocaProduction(
       (machineNumber !== null &&
         (!Number.isSafeInteger(machineNumber) ||
           Number(machineNumber) < 1 ||
-          Number(machineNumber) > 12)) ||
+          Number(machineNumber) > 13)) ||
       counter === undefined
     ) {
       return null;
@@ -869,11 +1006,11 @@ export function parseTapiocaProduction(
       (machineNumber !== null &&
         (!Number.isSafeInteger(machineNumber) ||
           Number(machineNumber) < 1 ||
-          Number(machineNumber) > 12)) ||
+          Number(machineNumber) > 13)) ||
       (sewingMachineNumber !== null &&
         (!Number.isSafeInteger(sewingMachineNumber) ||
           Number(sewingMachineNumber) < 1 ||
-          Number(sewingMachineNumber) > 12)) ||
+          Number(sewingMachineNumber) > 13)) ||
       (color !== null && (typeof color !== "string" || color.length > 80)) ||
       (task !== "tumpah" && machineNumber !== null) ||
       (task !== "packing" &&
@@ -948,7 +1085,7 @@ export function parseTapiocaProduction(
       (machineNumber !== null &&
         (!Number.isSafeInteger(machineNumber) ||
           Number(machineNumber) < 1 ||
-          Number(machineNumber) > 12)) ||
+          Number(machineNumber) > 13)) ||
       usedLeavesKg === undefined ||
       peSheets === undefined ||
       legacyRejectSheets === undefined ||
@@ -1044,6 +1181,54 @@ export function parseTapiocaProduction(
     });
   }
 
+  let parsedRawMaterialsByVariant: TapiocaProduction["rawMaterialsByVariant"];
+  if (rawMaterialsByVariant !== undefined) {
+    if (
+      !Array.isArray(rawMaterialsByVariant) ||
+      rawMaterialsByVariant.length > tapiocaProductTypes.length
+    ) {
+      return null;
+    }
+    const seenVariants = new Set<string>();
+    parsedRawMaterialsByVariant = [];
+    for (const entry of rawMaterialsByVariant) {
+      if (!isRecord(entry)) return null;
+      const productType = tapiocaProductTypes.find(
+        (candidate) => candidate === entry.productType,
+      );
+      if (
+        !productType ||
+        seenVariants.has(productType) ||
+        !Array.isArray(entry.materials) ||
+        entry.materials.length !== tapiocaRawMaterialTypes.length
+      ) {
+        return null;
+      }
+      seenVariants.add(productType);
+      const variantMaterials: TapiocaProduction["rawMaterials"] = [];
+      for (const [index, material] of entry.materials.entries()) {
+        if (
+          !isRecord(material) ||
+          material.materialType !== tapiocaRawMaterialTypes[index]
+        ) {
+          return null;
+        }
+        const kilograms = parseNonNegativeAmount(material.kilograms, false);
+        const sacks = parseNonNegativeAmount(material.sacks, true);
+        if (kilograms === undefined || sacks === undefined) return null;
+        variantMaterials.push({
+          materialType: tapiocaRawMaterialTypes[index],
+          kilograms,
+          sacks,
+        });
+      }
+      parsedRawMaterialsByVariant.push({
+        productType,
+        materials: variantMaterials,
+      });
+    }
+  }
+
   return {
     selectedProductTypes: parsedSelectedProductTypes,
     operatorNames: parsedOperatorNames,
@@ -1066,6 +1251,9 @@ export function parseTapiocaProduction(
     wasteRecords: parsedWasteRecords,
     products: parsedProducts,
     rawMaterials: parsedRawMaterials,
+    ...(parsedRawMaterialsByVariant !== undefined
+      ? { rawMaterialsByVariant: parsedRawMaterialsByVariant }
+      : {}),
   };
 }
 
@@ -1110,6 +1298,22 @@ function isCompleteSaguProduction(
         (material) =>
           (material.kilograms ?? 0) > 0 || (material.sacks ?? 0) > 0,
       ),
+  );
+}
+
+function isCompleteCinnamonProduction(
+  value: CinnamonProduction | null,
+): value is CinnamonProduction {
+  return Boolean(
+    value &&
+      value.operatorNames.length > 0 &&
+      value.machineCounters.length > 0 &&
+      value.machineCounters.every(
+        (row) => row.machineNumber !== null && row.counter !== null,
+      ) &&
+      value.rollCounts.length > 0 &&
+      value.products.some((product) => (product.dus ?? 0) > 0) &&
+      value.rawMaterials.some((material) => (material.kilograms ?? 0) > 0),
   );
 }
 
@@ -1523,6 +1727,7 @@ export function parseReportSubmission(
     kanjiReworkHandover,
     maizenaProduction,
     saguProduction,
+    cinnamonProduction,
     tapiocaProduction,
     productionMaterialUsage,
     productionWeighing,
@@ -1545,6 +1750,10 @@ export function parseReportSubmission(
     saguProduction === undefined
       ? undefined
       : parseSaguProduction(saguProduction);
+  const parsedCinnamonProduction =
+    cinnamonProduction === undefined
+      ? undefined
+      : parseCinnamonProduction(cinnamonProduction);
   const parsedTapiocaProduction =
     tapiocaProduction === undefined
       ? undefined
@@ -1604,6 +1813,9 @@ export function parseReportSubmission(
     (productionTypeId === "sagu" &&
       status === "submitted" &&
       !isCompleteSaguProduction(parsedSaguProduction ?? null)) ||
+    (productionTypeId === "kayu-manis" &&
+      status === "submitted" &&
+      !isCompleteCinnamonProduction(parsedCinnamonProduction ?? null)) ||
     (typeof productionTypeId === "string" &&
       productionTypeId.startsWith("tapioka-") &&
       status === "submitted" &&
@@ -1614,6 +1826,8 @@ export function parseReportSubmission(
     (maizenaProduction !== undefined && productionTypeId !== "maizena-rk") ||
     (saguProduction !== undefined && !parsedSaguProduction) ||
     (saguProduction !== undefined && productionTypeId !== "sagu") ||
+    (cinnamonProduction !== undefined && !parsedCinnamonProduction) ||
+    (cinnamonProduction !== undefined && productionTypeId !== "kayu-manis") ||
     (tapiocaProduction !== undefined && !parsedTapiocaProduction) ||
     (tapiocaProduction !== undefined &&
       (typeof productionTypeId !== "string" ||
@@ -1658,6 +1872,9 @@ export function parseReportSubmission(
       ? { maizenaProduction: parsedMaizenaProduction }
       : {}),
     ...(parsedSaguProduction ? { saguProduction: parsedSaguProduction } : {}),
+    ...(parsedCinnamonProduction
+      ? { cinnamonProduction: parsedCinnamonProduction }
+      : {}),
     ...(parsedTapiocaProduction
       ? { tapiocaProduction: parsedTapiocaProduction }
       : {}),

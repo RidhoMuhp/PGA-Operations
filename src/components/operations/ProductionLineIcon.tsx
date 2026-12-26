@@ -1,9 +1,10 @@
 import Image from "next/image";
+import { Flame } from "lucide-react";
 
-export type ProductionIconKey = "sagu" | "tapioka" | "maizena";
+export type ProductionIconKey = "sagu" | "tapioka" | "maizena" | "kayu-manis";
 
 const iconAssets: Record<
-  ProductionIconKey,
+  Exclude<ProductionIconKey, "kayu-manis">,
   { src: string; alt: string }
 > = {
   sagu: {
@@ -31,6 +32,7 @@ export function resolveProductionIconKey(
 ): ProductionIconKey | null {
   if (!productionTypeId) return null;
   if (productionTypeId === "sagu") return "sagu";
+  if (productionTypeId === "kayu-manis") return "kayu-manis";
   if (
     productionTypeId === "tapioka" ||
     productionTypeId.startsWith("tapioka-")
@@ -58,8 +60,20 @@ export default function ProductionLineIcon({
   const key = resolveProductionIconKey(productionTypeId);
   if (!key) return null;
 
-  const asset = iconAssets[key];
   const dims = sizeMap[size];
+
+  if (key === "kayu-manis") {
+    return (
+      <span
+        aria-label="Ikon Produksi Kayu Manis"
+        className={`inline-flex shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50 to-orange-100 text-amber-800 shadow-xs ${dims.className} ${className}`}
+      >
+        <Flame size={Math.round(dims.px * 0.5)} strokeWidth={2} />
+      </span>
+    );
+  }
+
+  const asset = iconAssets[key];
 
   return (
     <span

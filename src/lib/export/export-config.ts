@@ -17,6 +17,7 @@ export type ExportModuleId =
   | "production-sagu"
   | "production-maizena"
   | "production-tapioka"
+  | "production-kayu-manis"
   | "raw-material-usage"
   | "production-weighing"
   | "sifting-report"
@@ -69,6 +70,13 @@ export const exportModuleRegistry: Record<ExportModuleId, ExportModuleConfig> = 
     title: "Laporan Produksi Harian Tepung Tapioka",
     moduleName: "Produksi Tepung Tapioka",
     filePrefix: "pga-produksi-tapioka",
+    allowedRoles: OPERATIONAL_ROLES,
+  },
+  "production-kayu-manis": {
+    id: "production-kayu-manis",
+    title: "Laporan Produksi Harian Kayu Manis",
+    moduleName: "Produksi Kayu Manis",
+    filePrefix: "pga-produksi-kayu-manis",
     allowedRoles: OPERATIONAL_ROLES,
   },
   "raw-material-usage": {
@@ -155,6 +163,7 @@ export function resolveExportModuleFromProductionType(
   productionTypeId: string,
 ): ExportModuleId {
   if (productionTypeId === "sagu") return "production-sagu";
+  if (productionTypeId === "kayu-manis") return "production-kayu-manis";
   if (productionTypeId === "maizena-rk" || productionTypeId === "maizena") {
     return "production-maizena";
   }
@@ -182,6 +191,10 @@ export function resolveExportModuleFromSlug(slug: string): ExportModuleId {
       return "waste-materials";
     case "laporan-produksi-sagu":
       return "production-sagu";
+    case "kayu-manis":
+    case "produksi-kayu-manis":
+    case "laporan-produksi-kayu-manis":
+      return "production-kayu-manis";
     case "laporan-produksi-maizena":
     case "laporan-produksi-maizena-rk":
       return "production-maizena";

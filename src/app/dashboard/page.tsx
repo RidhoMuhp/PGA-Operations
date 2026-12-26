@@ -138,6 +138,9 @@ export default function DashboardPage() {
         report.productionTypeId === "maizena-rk",
     )
     .flatMap((report) => report.maizenaProduction?.products ?? []);
+  const cinnamonOutput = todayProductionReports
+    .filter((report) => report.productionTypeId === "kayu-manis")
+    .flatMap((report) => report.cinnamonProduction?.products ?? []);
 
   const productionSummary = [
     {
@@ -168,6 +171,16 @@ export default function DashboardPage() {
       href: "/divisions/production/maizena-rk",
       detail: maizenaOutput.length
         ? `${formatQuantity(sumNullable(maizenaOutput.map((item) => item.dus)))} dus tercatat`
+        : "Belum ada hasil produksi tercatat",
+    },
+    {
+      id: "kayu-manis",
+      name: "Produksi Kayu Manis",
+      value: sumNullable(cinnamonOutput.map((item) => item.dus)),
+      unit: "dus",
+      href: "/divisions/production/kayu-manis",
+      detail: cinnamonOutput.length
+        ? `${formatQuantity(sumNullable(cinnamonOutput.map((item) => (item.dus === null ? 0 : item.dus))))} dus hasil produksi tercatat`
         : "Belum ada hasil produksi tercatat",
     },
   ];
