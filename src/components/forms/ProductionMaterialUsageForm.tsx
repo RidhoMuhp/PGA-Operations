@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent } from "react";
-import { Plus, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Plus, ShieldCheck } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
@@ -13,8 +13,11 @@ import {
 import type { OperationsReport } from "@/types/operations";
 import {
   productionMaterialTypes,
-  type ProductionMaterialUsage,
+  productionMaterialVariantOptions,
   type ProductionMaterialType,
+  type ProductionMaterialUsage,
+  type ProductionMaterialVariant,
+  type ProductionMaterialVariantUsage,
 } from "@/types/productionMaterialUsage";
 import {
   Alert,
@@ -43,6 +46,11 @@ type MaterialFormValues = {
   machines: MachineFormValues[];
 };
 
+type VariantMaterialsState = Record<
+  ProductionMaterialVariant,
+  MaterialFormValues[]
+>;
+
 type UsageTableRow =
   | { key: "openingStock"; label: string; kind: "openingStock" }
   | {
@@ -51,8 +59,8 @@ type UsageTableRow =
       kind: "pallet";
       palletIndex: number;
     }
-  | { key: "used"; label: string; kind: "used" }
-  | { key: "remaining"; label: string; kind: "remaining" };
+  | { key: "remaining"; label: string; kind: "remaining" }
+  | { key: "used"; label: string; kind: "used" };
 
 export interface ProductionMaterialUsageFormData {
   reportDate: string;
@@ -96,41 +104,144 @@ function toBlankIfZero(value: number | null | undefined): string {
   return value && value > 0 ? String(value) : "";
 }
 
-/** Loads that date's saved entry or initializes opening stock from the prior balance (blank for zeros). */
-function createFormValues(
+function createEmptyMaterials(): MaterialFormValues[] {
+  return productionMaterialTypes.map((materialType) => ({
+    materialType,
+    machines: machineNumbers.map(() => ({
+      openingStock: "",
+      palletQuantities: palletNumbers.map(() => ""),
+      remaining: "",
+    })),
+  }));
+}
+
+function mapSavedMaterialsToForm(
+  savedMaterials: ProductionMaterialUsage["materials"],
+): MaterialFormValues[] {
+  return productionMaterialTypes.map((materialType) => {
+    const saved = savedMaterials.find((m) => m.materialType === materialType);
+    return {
+      materialType,
+      machines: machineNumbers.map((machineNumber) => {
+        const machine = saved?.machines.find(
+          (m) => m.machineNumber === machineNumber,
+        );
+        return {
+          openingStock: toBlankIfZero(machine?.openingStock),
+          palletQuantities: palletNumbers.map((_, pIdx) =>
+            toBlankIfZero(machine?.palletQuantities[pIdx]),
+          ),
+          remaining: toBlankIfZero(machine?.remaining),
+        };
+      }),
+    };
+  });
+}
+
+/** Loads saved per-variant entries (or migrates legacy single-sheet data into the default variant). */
+function createVariantFormValues(
   reportDate: string,
   reports: OperationsReport[],
   initialReport?: OperationsReport,
-): MaterialFormValues[] {
+): VariantMaterialsState {
   const savedReport =
     initialReport?.reportDate === reportDate
       ? initialReport
       : findReportForDate(reports, reportDate);
+
+  const state = Object.fromEntries(
+    productionMaterialVariantOptions.map((option) => [
+      option.value,
+      createEmptyMaterials(),
+    ]),
+  ) as VariantMaterialsState;
+
   if (savedReport?.productionMaterialUsage) {
-    return savedReport.productionMaterialUsage.materials.map((material) => ({
-      materialType: material.materialType,
-      machines: material.machines.map((machine) => ({
-        openingStock: toBlankIfZero(machine.openingStock),
-        palletQuantities: machine.palletQuantities.map(toBlankIfZero),
-        remaining: toBlankIfZero(machine.remaining),
-      })),
-    }));
+    const usage = savedReport.productionMaterialUsage;
+    if (usage.variantEntries?.length) {
+      for (const entry of usage.variantEntries) {
+        state[entry.variant] = mapSavedMaterialsToForm(entry.materials);
+      }
+      return state;
+    }
+
+    // Legacy compatibility: restore old report without variantEntries into "1 kg" (or per-machine variant if tagged)
+    const hasPerMachineVariant = usage.materials.some((mat) =>
+      mat.machines.some((m) => m.productVariant),
+    );
+    if (hasPerMachineVariant) {
+      for (const mat of usage.materials) {
+        const matIdx = productionMaterialTypes.indexOf(mat.materialType);
+        if (matIdx < 0) continue;
+        for (const machine of mat.machines) {
+          const targetVariant: ProductionMaterialVariant =
+            machine.productVariant ?? "1 kg";
+          const mIdx = machine.machineNumber - 1;
+          if (mIdx >= 0 && mIdx < machineNumbers.length) {
+            state[targetVariant][matIdx].machines[mIdx] = {
+              openingStock: toBlankIfZero(machine.openingStock),
+              palletQuantities: palletNumbers.map((_, pIdx) =>
+                toBlankIfZero(machine.palletQuantities[pIdx]),
+              ),
+              remaining: toBlankIfZero(machine.remaining),
+            };
+          }
+        }
+      }
+    } else {
+      state["1 kg"] = mapSavedMaterialsToForm(usage.materials);
+    }
+    return state;
   }
 
+  // New date: prefill opening stock from previous report's remaining balance per variant
   const previousReport = findPreviousReport(reports, reportDate);
-  return productionMaterialTypes.map((materialType) => ({
-    materialType,
-    machines: machineNumbers.map((machineNumber) => {
-      const previousMachine = previousReport?.productionMaterialUsage?.materials
-        .find((material) => material.materialType === materialType)
-        ?.machines.find((machine) => machine.machineNumber === machineNumber);
-      return {
-        openingStock: toBlankIfZero(previousMachine?.remaining),
-        palletQuantities: palletNumbers.map(() => ""),
-        remaining: "",
-      };
-    }),
-  }));
+  if (previousReport?.productionMaterialUsage) {
+    const prevUsage = previousReport.productionMaterialUsage;
+    if (prevUsage.variantEntries?.length) {
+      for (const entry of prevUsage.variantEntries) {
+        state[entry.variant] = productionMaterialTypes.map((materialType) => {
+          const prevMat = entry.materials.find(
+            (m) => m.materialType === materialType,
+          );
+          return {
+            materialType,
+            machines: machineNumbers.map((machineNumber) => {
+              const prevMachine = prevMat?.machines.find(
+                (m) => m.machineNumber === machineNumber,
+              );
+              return {
+                openingStock: toBlankIfZero(prevMachine?.remaining),
+                palletQuantities: palletNumbers.map(() => ""),
+                remaining: "",
+              };
+            }),
+          };
+        });
+      }
+    } else {
+      state["1 kg"] = productionMaterialTypes.map((materialType) => {
+        const prevMat = prevUsage.materials.find(
+          (m) => m.materialType === materialType,
+        );
+        return {
+          materialType,
+          machines: machineNumbers.map((machineNumber) => {
+            const prevMachine = prevMat?.machines.find(
+              (m) => m.machineNumber === machineNumber,
+            );
+            return {
+              openingStock: toBlankIfZero(prevMachine?.remaining),
+              palletQuantities: palletNumbers.map(() => ""),
+              remaining: "",
+            };
+          }),
+        };
+      });
+    }
+  }
+
+  return state;
 }
 
 function quantityFromInput(value: string): number | undefined {
@@ -138,6 +249,17 @@ function quantityFromInput(value: string): number | undefined {
   return Number.isSafeInteger(quantity) && quantity >= 0
     ? quantity
     : undefined;
+}
+
+function hasAnyInputInMaterials(materials: MaterialFormValues[]): boolean {
+  return materials.some((mat) =>
+    mat.machines.some(
+      (m) =>
+        m.openingStock.trim() !== "" ||
+        m.remaining.trim() !== "" ||
+        m.palletQuantities.some((q) => q.trim() !== ""),
+    ),
+  );
 }
 
 export default function ProductionMaterialUsageForm({
@@ -156,12 +278,19 @@ export default function ProductionMaterialUsageForm({
   const { data } = useOperations();
   const initialDate = initialReport?.reportDate ?? getLocalDateString();
   const [reportDate, setReportDate] = useState(initialDate);
-  const [materials, setMaterials] = useState(() =>
-    createFormValues(initialDate, data.reports, initialReport),
+  const [variantState, setVariantState] = useState<VariantMaterialsState>(() =>
+    createVariantFormValues(initialDate, data.reports, initialReport),
+  );
+  const [activeVariant, setActiveVariant] = useState<
+    ProductionMaterialVariant | ""
+  >(
+    () =>
+      initialReport?.productionMaterialUsage?.variantEntries?.[0]?.variant ??
+      "",
   );
   const [activeMaterialIndex, setActiveMaterialIndex] = useState(0);
-  const [extraPalletsByMaterial, setExtraPalletsByMaterial] = useState<
-    Record<number, number>
+  const [extraPalletsByKey, setExtraPalletsByKey] = useState<
+    Record<string, number>
   >({});
   const cellRefs = useRef(new Map<string, HTMLInputElement>());
   const [dirty, setDirty] = useState(false);
@@ -183,27 +312,33 @@ export default function ProductionMaterialUsageForm({
     dailyReport.status === "draft" ||
     dailyReport.status === "revision_requested";
 
+  const activeVariantKey: ProductionMaterialVariant = activeVariant || "1 kg";
+  const materials = variantState[activeVariantKey];
+  const canEditCells = canEditDailyReport && activeVariant !== "";
+
   const updateQuantity = (
     materialIndex: number,
     machineIndex: number,
     field: "openingStock" | "remaining",
     value: string,
   ) => {
+    if (!activeVariant) return;
     setDirty(true);
-    setMaterials((current) =>
-      current.map((material, currentMaterialIndex) =>
-        currentMaterialIndex !== materialIndex
+    setVariantState((current) => ({
+      ...current,
+      [activeVariant]: current[activeVariant].map((material, idx) =>
+        idx !== materialIndex
           ? material
           : {
               ...material,
-              machines: material.machines.map((machine, currentMachineIndex) =>
-                currentMachineIndex !== machineIndex
+              machines: material.machines.map((machine, mIdx) =>
+                mIdx !== machineIndex
                   ? machine
                   : { ...machine, [field]: value },
               ),
             },
       ),
-    );
+    }));
   };
 
   const updatePalletQuantity = (
@@ -212,33 +347,35 @@ export default function ProductionMaterialUsageForm({
     palletIndex: number,
     value: string,
   ) => {
+    if (!activeVariant) return;
     setDirty(true);
-    setMaterials((current) =>
-      current.map((material, currentMaterialIndex) =>
-        currentMaterialIndex !== materialIndex
+    setVariantState((current) => ({
+      ...current,
+      [activeVariant]: current[activeVariant].map((material, idx) =>
+        idx !== materialIndex
           ? material
           : {
               ...material,
-              machines: material.machines.map((machine, currentMachineIndex) =>
-                currentMachineIndex !== machineIndex
+              machines: material.machines.map((machine, mIdx) =>
+                mIdx !== machineIndex
                   ? machine
                   : {
                       ...machine,
                       palletQuantities: machine.palletQuantities.map(
-                        (quantity, currentPalletIndex) =>
-                          currentPalletIndex === palletIndex ? value : quantity,
+                        (quantity, pIdx) =>
+                          pIdx === palletIndex ? value : quantity,
                       ),
                     },
               ),
             },
       ),
-    );
+    }));
   };
 
   const changeReportDate = (nextDate: string) => {
     setReportDate(nextDate);
-    setMaterials(createFormValues(nextDate, data.reports, initialReport));
-    setExtraPalletsByMaterial({});
+    setVariantState(createVariantFormValues(nextDate, data.reports, initialReport));
+    setExtraPalletsByKey({});
     setDirty(false);
     setError("");
   };
@@ -268,57 +405,100 @@ export default function ProductionMaterialUsageForm({
       return;
     }
 
-    const parsedMaterials: ProductionMaterialUsage["materials"] = [];
-    for (const material of materials) {
-      const parsedMachines: ProductionMaterialUsage["materials"][number]["machines"] =
-        [];
-      for (const [machineIndex, machine] of material.machines.entries()) {
-        const openingStock = quantityFromInput(machine.openingStock);
-        const remaining = quantityFromInput(machine.remaining);
-        const palletValues: number[] = [];
-        for (const palletQuantity of machine.palletQuantities) {
-          const quantity = quantityFromInput(palletQuantity);
-          if (quantity === undefined) {
+    const parsedVariantEntries: ProductionMaterialVariantUsage[] = [];
+
+    for (const option of productionMaterialVariantOptions) {
+      const variant = option.value;
+      const variantMaterials = variantState[variant];
+      if (!hasAnyInputInMaterials(variantMaterials)) continue;
+
+      const parsedMaterials: ProductionMaterialUsage["materials"] = [];
+      for (const material of variantMaterials) {
+        const parsedMachines: ProductionMaterialUsage["materials"][number]["machines"] =
+          [];
+        for (const [machineIndex, machine] of material.machines.entries()) {
+          const openingStock = quantityFromInput(machine.openingStock);
+          const remaining = quantityFromInput(machine.remaining);
+          const palletValues: number[] = [];
+          for (const palletQuantity of machine.palletQuantities) {
+            const quantity = quantityFromInput(palletQuantity);
+            if (quantity === undefined) {
+              setError(
+                `Quantity harus berupa bilangan bulat nol atau lebih untuk ${option.label} · ${material.materialType}, M${machineIndex + 1}.`,
+              );
+              return;
+            }
+            palletValues.push(quantity);
+          }
+          if (openingStock === undefined || remaining === undefined) {
             setError(
-              `Quantity harus berupa bilangan bulat nol atau lebih untuk ${material.materialType}, M${machineIndex + 1}.`,
+              `Quantity harus berupa bilangan bulat nol atau lebih untuk ${option.label} · ${material.materialType}, M${machineIndex + 1}.`,
             );
             return;
           }
-          palletValues.push(quantity);
-        }
-        if (openingStock === undefined || remaining === undefined) {
-          setError(
-            `Quantity harus berupa bilangan bulat nol atau lebih untuk ${material.materialType}, M${machineIndex + 1}.`,
-          );
-          return;
-        }
 
-        const totalAdded = palletValues.reduce(
-          (total, quantity) => total + quantity,
-          0,
-        );
-        const availableStock = openingStock + totalAdded;
-        if (!Number.isSafeInteger(availableStock) || remaining > availableStock) {
-          setError(
-            `Sisa melebihi stok tersedia (Stok awal + Total tambahan) untuk ${material.materialType}, M${machineIndex + 1}.`,
+          const totalAdded = palletValues.reduce(
+            (total, quantity) => total + quantity,
+            0,
           );
-          return;
-        }
-        const used = availableStock - remaining;
+          const availableStock = openingStock + totalAdded;
+          if (!Number.isSafeInteger(availableStock) || remaining > availableStock) {
+            setError(
+              `Sisa melebihi stok tersedia (Stok awal + Total tambahan) untuk ${option.label} · ${material.materialType}, M${machineIndex + 1}.`,
+            );
+            return;
+          }
+          const used = availableStock - remaining;
 
-        parsedMachines.push({
-          machineNumber: machineIndex + 1,
-          openingStock,
-          palletQuantities: palletValues,
-          used,
-          remaining,
+          parsedMachines.push({
+            machineNumber: machineIndex + 1,
+            openingStock,
+            palletQuantities: palletValues,
+            used,
+            remaining,
+          });
+        }
+        parsedMaterials.push({
+          materialType: material.materialType,
+          machines: parsedMachines,
         });
       }
-      parsedMaterials.push({
-        materialType: material.materialType,
-        machines: parsedMachines,
+
+      parsedVariantEntries.push({
+        variant,
+        materials: parsedMaterials,
       });
     }
+
+    // Aggregate all filled variant entries into top-level materials (backward-compatible summary)
+    const aggregatedMaterials: ProductionMaterialUsage["materials"] =
+      productionMaterialTypes.map((materialType, matIdx) => ({
+        materialType,
+        machines: machineNumbers.map((machineNumber, mIdx) => {
+          let openingStock = 0;
+          let used = 0;
+          let remaining = 0;
+          const palletQuantities = palletNumbers.map(() => 0);
+
+          for (const entry of parsedVariantEntries) {
+            const m = entry.materials[matIdx].machines[mIdx];
+            openingStock += m.openingStock;
+            used += m.used;
+            remaining += m.remaining;
+            for (let p = 0; p < palletNumbers.length; p += 1) {
+              palletQuantities[p] += m.palletQuantities[p] ?? 0;
+            }
+          }
+
+          return {
+            machineNumber,
+            openingStock,
+            palletQuantities,
+            used,
+            remaining,
+          };
+        }),
+      }));
 
     setError("");
     setSaving(true);
@@ -328,7 +508,12 @@ export default function ProductionMaterialUsageForm({
           reportDate,
           submittedBy: submittedBy.trim(),
           status,
-          productionMaterialUsage: { materials: parsedMaterials },
+          productionMaterialUsage: {
+            materials: aggregatedMaterials,
+            ...(parsedVariantEntries.length > 0
+              ? { variantEntries: parsedVariantEntries }
+              : {}),
+          },
         },
         existingReport,
       );
@@ -345,10 +530,11 @@ export default function ProductionMaterialUsageForm({
   };
 
   const activeMaterial = materials[activeMaterialIndex] ?? materials[0];
+  const palletStateKey = `${activeVariantKey}:${activeMaterialIndex}`;
 
   const getVisiblePalletCount = (
     material: MaterialFormValues,
-    materialIdx: number,
+    key: string,
   ) => {
     let highestUsedIndex = -1;
     for (const machine of material.machines) {
@@ -363,13 +549,13 @@ export default function ProductionMaterialUsageForm({
       palletNumbers.length,
       Math.max(5, highestUsedIndex + 2),
     );
-    const manualCount = extraPalletsByMaterial[materialIdx] ?? baseCount;
+    const manualCount = extraPalletsByKey[key] ?? baseCount;
     return Math.min(palletNumbers.length, Math.max(baseCount, manualCount));
   };
 
   const visiblePalletCount = getVisiblePalletCount(
     activeMaterial,
-    activeMaterialIndex,
+    palletStateKey,
   );
 
   const tableRows: UsageTableRow[] = [
@@ -408,12 +594,11 @@ export default function ProductionMaterialUsageForm({
     let targetInput: HTMLInputElement | undefined;
     if (nextKey) {
       targetInput = cellRefs.current.get(
-        `${activeMaterialIndex}:${nextKey}:${machineIndex}`,
+        `${activeVariantKey}:${activeMaterialIndex}:${nextKey}:${machineIndex}`,
       );
     } else if (machineIndex + 1 < machineNumbers.length) {
-      // After last row (Terpakai), move to top row of next machine
       targetInput = cellRefs.current.get(
-        `${activeMaterialIndex}:${editableRowKeys[0]}:${machineIndex + 1}`,
+        `${activeVariantKey}:${activeMaterialIndex}:${editableRowKeys[0]}:${machineIndex + 1}`,
       );
     }
     if (targetInput) {
@@ -443,6 +628,54 @@ export default function ProductionMaterialUsageForm({
   };
 
   const activeMaterialSummary = getMaterialActivitySummary(activeMaterial);
+  const activeVariantMeta = productionMaterialVariantOptions.find(
+    (option) => option.value === activeVariant,
+  );
+
+  // Rekap total bahan baku terpakai (zak) per varian lintas semua merek bahan baku & mesin M1–M13
+  const variantTotalsSummary = (() => {
+    const emptyByMaterial = (): Record<ProductionMaterialType, number> => ({
+      SPM: 0,
+      CAM: 0,
+      "Mekar Mas": 0,
+      Sagu: 0,
+      Tereos: 0,
+    });
+
+    const rows = productionMaterialVariantOptions.map((option) => {
+      const byMaterial = emptyByMaterial();
+      let totalUsed = 0;
+      const variantMaterials = variantState[option.value];
+      const hasInput = hasAnyInputInMaterials(variantMaterials);
+
+      for (const material of variantMaterials) {
+        const summary = getMaterialActivitySummary(material);
+        byMaterial[material.materialType] = summary.totalUsed;
+        totalUsed += summary.totalUsed;
+      }
+
+      return {
+        key: option.value,
+        label: option.label,
+        byMaterial,
+        totalUsed,
+        hasInput,
+      };
+    });
+
+    const grandByMaterial = emptyByMaterial();
+    let grandTotal = 0;
+    for (const row of rows) {
+      grandTotal += row.totalUsed;
+      for (const materialType of productionMaterialTypes) {
+        grandByMaterial[materialType] += row.byMaterial[materialType];
+      }
+    }
+
+    return { rows, grandByMaterial, grandTotal };
+  })();
+
+  const filledVariants = variantTotalsSummary.rows.filter((r) => r.hasInput);
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
@@ -455,7 +688,7 @@ export default function ProductionMaterialUsageForm({
               ? "Edit Catatan Pemakaian Bahan Baku"
               : "Catatan Pemakaian Bahan Baku Produksi"
           }
-          description="Satu laporan untuk setiap tanggal. Quantity dicatat dalam satuan zak."
+          description="Satu laporan untuk setiap tanggal. Pilih varian produk, isi per bahan baku & mesin, lalu ganti varian lain — semua data tetap tersimpan."
         />
         <CardContent className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -474,7 +707,11 @@ export default function ProductionMaterialUsageForm({
               </span>
               <div className="mt-1.5 flex min-h-10 items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800">
                 <span className="inline-flex min-w-0 items-center gap-2 truncate">
-                  <ShieldCheck size={15} className="shrink-0 text-brand-600" aria-hidden="true" />
+                  <ShieldCheck
+                    size={15}
+                    className="shrink-0 text-brand-600"
+                    aria-hidden="true"
+                  />
                   <span className="truncate">{submittedBy}</span>
                 </span>
                 <span className="shrink-0 text-[11px] font-normal text-slate-500">
@@ -483,6 +720,30 @@ export default function ProductionMaterialUsageForm({
               </div>
             </div>
           </div>
+
+          {filledVariants.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs text-emerald-950">
+              <span className="font-semibold">Varian sudah diisi:</span>
+              {filledVariants.map((row) => (
+                <button
+                  key={row.key}
+                  type="button"
+                  onClick={() => setActiveVariant(row.key)}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium transition-colors ${
+                    activeVariant === row.key
+                      ? "border-brand-600 bg-brand-600 text-white"
+                      : "border-emerald-300 bg-white text-emerald-900 hover:border-brand-400"
+                  }`}
+                >
+                  <CheckCircle2 size={12} aria-hidden="true" />
+                  <span>{row.key}</span>
+                  <span className="tabular opacity-80">
+                    ({row.totalUsed.toLocaleString("id-ID")} zak)
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {dailyReport && (
             <Alert tone="warning">
@@ -504,7 +765,7 @@ export default function ProductionMaterialUsageForm({
           )}
           {!dailyReport && !previousReport && (
             <Alert tone="info">
-              Belum ada laporan sebelumnya. Isi stok awal secara manual untuk memulai pencatatan.
+              Belum ada laporan sebelumnya. Pilih varian pada dropdown di tabel lalu isi stok awal, palet, dan sisa secara manual.
             </Alert>
           )}
         </CardContent>
@@ -553,51 +814,96 @@ export default function ProductionMaterialUsageForm({
         })}
       </div>
 
-      <Card key={activeMaterial.materialType}>
+      <Card key={`${activeVariantKey}-${activeMaterial.materialType}`}>
         <CardHeader
-          title={activeMaterial.materialType}
-          description={`Quantity dalam zak · Terpakai dihitung otomatis (Stok awal + Total tambahan − Sisa) · Total terpakai M1–M13: ${activeMaterialSummary.totalUsed.toLocaleString("id-ID")} zak.`}
+          title={
+            activeVariantMeta
+              ? `${activeMaterial.materialType} — ${activeVariantMeta.label}`
+              : activeMaterial.materialType
+          }
+          description={
+            activeVariantMeta
+              ? `Quantity dalam zak · Terpakai otomatis (Stok awal + Total tambahan − Sisa) · Total terpakai ${activeMaterial.materialType} (${activeVariant}): ${activeMaterialSummary.totalUsed.toLocaleString("id-ID")} zak.`
+              : "Pilih Varian lalu isi stok awal, palet, dan sisa."
+          }
           action={
-            visiblePalletCount < palletNumbers.length ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={!canEditDailyReport}
-                  onClick={() =>
-                    setExtraPalletsByMaterial((current) => ({
-                      ...current,
-                      [activeMaterialIndex]: Math.min(
-                        palletNumbers.length,
-                        visiblePalletCount + 1,
-                      ),
-                    }))
-                  }
-                >
-                  <Plus size={14} /> Tambah Palet ({visiblePalletCount + 1})
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={!canEditDailyReport}
-                  onClick={() =>
-                    setExtraPalletsByMaterial((current) => ({
-                      ...current,
-                      [activeMaterialIndex]: palletNumbers.length,
-                    }))
-                  }
-                >
-                  Tampilkan 20 Palet
-                </Button>
-              </div>
-            ) : undefined
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={activeVariant}
+                onChange={(event) =>
+                  setActiveVariant(
+                    event.target.value as ProductionMaterialVariant,
+                  )
+                }
+                aria-label="Varian"
+                className={`h-9 w-32 shrink-0 rounded-lg border bg-white px-2.5 text-xs font-semibold transition-colors focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${
+                  !activeVariant
+                    ? "border-brand-400 text-brand-700"
+                    : "border-slate-300 text-slate-900"
+                }`}
+              >
+                <option value="" disabled>
+                  Varian
+                </option>
+                {productionMaterialVariantOptions.map((option) => {
+                  const row = variantTotalsSummary.rows.find(
+                    (r) => r.key === option.value,
+                  );
+                  return (
+                    <option key={option.value} value={option.value}>
+                      {option.value}
+                      {row?.hasInput ? " ✓" : ""}
+                    </option>
+                  );
+                })}
+              </select>
+              {visiblePalletCount < palletNumbers.length && (
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="h-9 whitespace-nowrap"
+                    disabled={!canEditDailyReport}
+                    onClick={() =>
+                      setExtraPalletsByKey((current) => ({
+                        ...current,
+                        [palletStateKey]: Math.min(
+                          palletNumbers.length,
+                          visiblePalletCount + 1,
+                        ),
+                      }))
+                    }
+                  >
+                    <Plus size={14} /> Tambah Palet ({visiblePalletCount + 1})
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="h-9 whitespace-nowrap"
+                    disabled={!canEditDailyReport}
+                    onClick={() =>
+                      setExtraPalletsByKey((current) => ({
+                        ...current,
+                        [palletStateKey]: palletNumbers.length,
+                      }))
+                    }
+                  >
+                    Tampilkan 20 Palet
+                  </Button>
+                </>
+              )}
+            </div>
           }
         />
         <div className="overflow-x-auto">
           {/* Column-major layout: DOM focus order goes top-to-bottom per machine so Mobile/Tablet Next & Enter always move down to the next pallet row */}
-          <div className="flex min-w-max text-sm" role="grid" aria-label={activeMaterial.materialType}>
+          <div
+            className="flex min-w-max text-sm"
+            role="grid"
+            aria-label={`${activeMaterial.materialType} ${activeVariantMeta?.label ?? "Varian"}`}
+          >
             {/* Sticky Left Label Column */}
             <div className="sticky left-0 z-10 flex w-36 shrink-0 flex-col border-r border-slate-200 bg-white">
               <div className="flex h-10 items-center border-b border-slate-200 bg-slate-50 px-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -651,19 +957,21 @@ export default function ProductionMaterialUsageForm({
                       {row.kind === "used" ? (
                         <span
                           className={`tabular font-semibold ${
-                            !hasAnyInput
+                            !activeVariant || !hasAnyInput
                               ? "text-slate-300"
                               : used < 0
                                 ? "text-red-700"
                                 : "text-emerald-800"
                           }`}
                         >
-                          {hasAnyInput ? used.toLocaleString("id-ID") : ""}
+                          {activeVariant && hasAnyInput
+                            ? used.toLocaleString("id-ID")
+                            : ""}
                         </span>
                       ) : (
                         <input
                           ref={(el) => {
-                            const cellKey = `${activeMaterialIndex}:${row.key}:${machineIndex}`;
+                            const cellKey = `${activeVariantKey}:${activeMaterialIndex}:${row.key}:${machineIndex}`;
                             if (el) cellRefs.current.set(cellKey, el);
                             else cellRefs.current.delete(cellKey);
                           }}
@@ -673,11 +981,13 @@ export default function ProductionMaterialUsageForm({
                           min="0"
                           step="1"
                           value={
-                            row.kind === "openingStock"
-                              ? machine.openingStock
-                              : row.kind === "remaining"
-                                ? machine.remaining
-                                : machine.palletQuantities[row.palletIndex]
+                            !activeVariant
+                              ? ""
+                              : row.kind === "openingStock"
+                                ? machine.openingStock
+                                : row.kind === "remaining"
+                                  ? machine.remaining
+                                  : machine.palletQuantities[row.palletIndex]
                           }
                           onFocus={(event) => event.currentTarget.select()}
                           onKeyDown={(event) =>
@@ -703,8 +1013,8 @@ export default function ProductionMaterialUsageForm({
                               );
                             }
                           }}
-                          disabled={!canEditDailyReport}
-                          aria-label={`${activeMaterial.materialType} ${row.label} M${machineIndex + 1}`}
+                          disabled={!canEditCells}
+                          aria-label={`${activeVariant || "Varian"} ${activeMaterial.materialType} ${row.label} M${machineIndex + 1}`}
                           className={`${controlCompactClass} tabular min-h-9 text-right`}
                         />
                       )}
@@ -714,6 +1024,103 @@ export default function ProductionMaterialUsageForm({
               );
             })}
           </div>
+        </div>
+      </Card>
+
+      {/* Rekap Total Bahan Baku Terpakai per Varian */}
+      <Card>
+        <CardHeader
+          title="Total Bahan Baku Terpakai per Varian"
+          description="Otomatis menjumlahkan Terpakai (Stok awal + Total tambahan − Sisa) untuk setiap varian lintas semua bahan baku & mesin M1–M13. Klik baris varian untuk membuka inputannya."
+        />
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[680px] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="px-5 py-3 text-left">Varian</th>
+                {productionMaterialTypes.map((materialType) => (
+                  <th key={materialType} className="px-3 py-3 text-right">
+                    {materialType}
+                  </th>
+                ))}
+                <th className="px-5 py-3 text-right text-emerald-800">
+                  Total Terpakai (zak)
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {variantTotalsSummary.rows.map((row) => {
+                const isSelected = activeVariant === row.key;
+                return (
+                  <tr
+                    key={row.key}
+                    onClick={() => setActiveVariant(row.key)}
+                    className={`cursor-pointer transition-colors ${
+                      isSelected
+                        ? "bg-brand-50/70"
+                        : row.totalUsed > 0
+                          ? "bg-white hover:bg-slate-50"
+                          : "bg-slate-50/30 text-slate-400 hover:bg-slate-50"
+                    }`}
+                  >
+                    <th
+                      className={`px-5 py-2.5 text-left font-medium ${
+                        isSelected
+                          ? "font-semibold text-brand-900"
+                          : row.totalUsed > 0
+                            ? "text-slate-900"
+                            : "text-slate-400"
+                      }`}
+                    >
+                      {row.label}
+                    </th>
+                    {productionMaterialTypes.map((materialType) => {
+                      const amount = row.byMaterial[materialType];
+                      return (
+                        <td
+                          key={materialType}
+                          className="tabular px-3 py-2.5 text-right"
+                        >
+                          {amount > 0 ? amount.toLocaleString("id-ID") : "—"}
+                        </td>
+                      );
+                    })}
+                    <td
+                      className={`tabular px-5 py-2.5 text-right font-semibold ${
+                        row.totalUsed > 0
+                          ? "text-emerald-800"
+                          : "text-slate-300"
+                      }`}
+                    >
+                      {row.totalUsed > 0
+                        ? `${row.totalUsed.toLocaleString("id-ID")} zak`
+                        : "—"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-emerald-200 bg-emerald-50/80 font-semibold text-emerald-950">
+                <th className="px-5 py-3 text-left">Total Keseluruhan</th>
+                {productionMaterialTypes.map((materialType) => {
+                  const amount =
+                    variantTotalsSummary.grandByMaterial[materialType];
+                  return (
+                    <td
+                      key={materialType}
+                      className="tabular px-3 py-3 text-right"
+                    >
+                      {amount > 0 ? amount.toLocaleString("id-ID") : "—"}
+                    </td>
+                  );
+                })}
+                <td className="tabular px-5 py-3 text-right text-emerald-900">
+                  {variantTotalsSummary.grandTotal.toLocaleString("id-ID")} zak
+                </td>
+              </tr>
+            </tfoot>
+          </table>
         </div>
       </Card>
 

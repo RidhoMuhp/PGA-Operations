@@ -95,13 +95,39 @@ describe("operationsValidation", () => {
     expect(tooManyDecimals).toBeNull();
   });
 
-  it("validates production material usage matrix, allows manual remaining stock, and rejects negative remaining", () => {
+  it("validates production material usage matrix, allows manual remaining stock & productVariant, and rejects invalid values", () => {
     const valid = makeMaterialUsagePayload();
     expect(parseProductionMaterialUsage(valid)).not.toBeNull();
+
+    const withVariant = makeMaterialUsagePayload();
+    (withVariant.materials[0].machines[0] as { productVariant?: string }).productVariant =
+      "MRK 200 gr";
+    const parsedWithVariant = parseProductionMaterialUsage(withVariant);
+    expect(parsedWithVariant).not.toBeNull();
+    expect(parsedWithVariant?.materials[0].machines[0].productVariant).toBe(
+      "MRK 200 gr",
+    );
+
+    const invalidVariant = makeMaterialUsagePayload();
+    (invalidVariant.materials[0].machines[0] as { productVariant?: string }).productVariant =
+      "Varian Tidak Valid";
+    expect(parseProductionMaterialUsage(invalidVariant)).toBeNull();
 
     const manualRemaining = makeMaterialUsagePayload();
     manualRemaining.materials[0].machines[0].remaining = 999;
     expect(parseProductionMaterialUsage(manualRemaining)).not.toBeNull();
+
+    const withVariantEntries = {
+      ...makeMaterialUsagePayload(),
+      variantEntries: [
+        { variant: "1 kg", materials: makeMaterialUsagePayload().materials },
+        { variant: "MRK 1 kg", materials: makeMaterialUsagePayload().materials },
+      ],
+    };
+    const parsedEntries = parseProductionMaterialUsage(withVariantEntries);
+    expect(parsedEntries).not.toBeNull();
+    expect(parsedEntries?.variantEntries).toHaveLength(2);
+    expect(parsedEntries?.variantEntries?.[1].variant).toBe("MRK 1 kg");
 
     const negativeRemaining = makeMaterialUsagePayload();
     negativeRemaining.materials[0].machines[0].remaining = -1;

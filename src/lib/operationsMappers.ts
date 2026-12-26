@@ -478,12 +478,34 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
         materialType: material.materialType,
         machines: material.machines.map((machine) => ({
           machineNumber: machine.machineNumber,
+          ...(machine.productVariant
+            ? { productVariant: machine.productVariant }
+            : {}),
           openingStock: machine.openingStock,
           palletQuantities: machine.palletQuantities,
           used: machine.used,
           remaining: machine.remaining,
         })),
       })),
+      ...(report.productionMaterialUsage.variantEntries !== undefined
+        ? {
+            variantEntries: report.productionMaterialUsage.variantEntries.map(
+              (entry) => ({
+                variant: entry.variant,
+                materials: entry.materials.map((material) => ({
+                  materialType: material.materialType,
+                  machines: material.machines.map((machine) => ({
+                    machineNumber: machine.machineNumber,
+                    openingStock: machine.openingStock,
+                    palletQuantities: machine.palletQuantities,
+                    used: machine.used,
+                    remaining: machine.remaining,
+                  })),
+                })),
+              }),
+            ),
+          }
+        : {}),
     };
   }
   if (report.productionWeighing) {

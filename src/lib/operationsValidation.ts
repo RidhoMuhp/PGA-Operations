@@ -42,8 +42,10 @@ import {
 } from "@/types/tapiocaProduction";
 import {
   productionMaterialTypes,
+  productionMaterialVariants,
   type ProductionMaterialType,
   type ProductionMaterialUsage,
+  type ProductionMaterialVariant,
 } from "@/types/productionMaterialUsage";
 import {
   productionWeighingProductTypes,
@@ -205,14 +207,13 @@ function parseSignedAmount(
  * Validates the material matrices, including each machine's pallet balance.
  * Matches by materialType so saved reports remain readable if new materials are added.
  */
-export function parseProductionMaterialUsage(
-  value: unknown,
-): ProductionMaterialUsage | null {
+function parseProductionMaterialList(
+  rawMaterials: unknown,
+): ProductionMaterialUsage["materials"] | null {
   if (
-    !isRecord(value) ||
-    !Array.isArray(value.materials) ||
-    value.materials.length === 0 ||
-    value.materials.length > productionMaterialTypes.length
+    !Array.isArray(rawMaterials) ||
+    rawMaterials.length === 0 ||
+    rawMaterials.length > productionMaterialTypes.length
   ) {
     return null;
   }
@@ -222,7 +223,7 @@ export function parseProductionMaterialUsage(
     ProductionMaterialUsage["materials"][number]["machines"]
   >();
 
-  for (const material of value.materials) {
+  for (const material of rawMaterials) {
     if (
       !isRecord(material) ||
       !Array.isArray(material.machines) ||
@@ -274,8 +275,20 @@ export function parseProductionMaterialUsage(
         return null;
       }
 
+      const rawVariant = machine.productVariant;
+      let parsedVariant: ProductionMaterialVariant | undefined;
+      if (rawVariant !== undefined && rawVariant !== null && rawVariant !== "") {
+        if (typeof rawVariant !== "string") return null;
+        const matchedVariant = productionMaterialVariants.find(
+          (allowed) => allowed === rawVariant,
+        );
+        if (!matchedVariant) return null;
+        parsedVariant = matchedVariant;
+      }
+
       parsedMachines.push({
         machineNumber: machineIndex + 1,
+        ...(parsedVariant ? { productVariant: parsedVariant } : {}),
         openingStock,
         palletQuantities,
         used,
@@ -297,21 +310,60 @@ export function parseProductionMaterialUsage(
     machinesByMaterial.set(matchedType, parsedMachines);
   }
 
-  const parsedMaterials: ProductionMaterialUsage["materials"] =
-    productionMaterialTypes.map((materialType) => ({
-      materialType,
-      machines:
-        machinesByMaterial.get(materialType) ??
-        Array.from({ length: 13 }, (_, machineIndex) => ({
-          machineNumber: machineIndex + 1,
-          openingStock: 0,
-          palletQuantities: Array.from({ length: 20 }, () => 0),
-          used: 0,
-          remaining: 0,
-        })),
-    }));
+  return productionMaterialTypes.map((materialType) => ({
+    materialType,
+    machines:
+      machinesByMaterial.get(materialType) ??
+      Array.from({ length: 13 }, (_, machineIndex) => ({
+        machineNumber: machineIndex + 1,
+        openingStock: 0,
+        palletQuantities: Array.from({ length: 20 }, () => 0),
+        used: 0,
+        remaining: 0,
+      })),
+  }));
+}
 
-  return { materials: parsedMaterials };
+export function parseProductionMaterialUsage(
+  value: unknown,
+): ProductionMaterialUsage | null {
+  if (!isRecord(value)) return null;
+
+  const parsedMaterials = parseProductionMaterialList(value.materials);
+  if (!parsedMaterials) return null;
+
+  let parsedVariantEntries: ProductionMaterialUsage["variantEntries"];
+  if (value.variantEntries !== undefined) {
+    if (
+      !Array.isArray(value.variantEntries) ||
+      value.variantEntries.length > productionMaterialVariants.length
+    ) {
+      return null;
+    }
+    const seenVariants = new Set<string>();
+    parsedVariantEntries = [];
+    for (const entry of value.variantEntries) {
+      if (!isRecord(entry) || typeof entry.variant !== "string") return null;
+      const matchedVariant = productionMaterialVariants.find(
+        (allowed) => allowed === entry.variant,
+      );
+      if (!matchedVariant || seenVariants.has(matchedVariant)) return null;
+      const variantMaterials = parseProductionMaterialList(entry.materials);
+      if (!variantMaterials) return null;
+      seenVariants.add(matchedVariant);
+      parsedVariantEntries.push({
+        variant: matchedVariant,
+        materials: variantMaterials,
+      });
+    }
+  }
+
+  return {
+    materials: parsedMaterials,
+    ...(parsedVariantEntries !== undefined
+      ? { variantEntries: parsedVariantEntries }
+      : {}),
+  };
 }
 
 const legacySaguProductTypeMap: Record<string, SaguProductType> = {

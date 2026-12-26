@@ -13,6 +13,11 @@ import type { SiftingReport } from "@/types/siftingReport";
 import type { OperationsReport } from "@/types/operations";
 import { tapiocaStaffTaskOptions } from "@/types/tapiocaProduction";
 import {
+  productionMaterialTypes,
+  productionMaterialVariantOptions,
+  type ProductionMaterialType,
+} from "@/types/productionMaterialUsage";
+import {
   parseKanjiReworkHandover,
   parseProductionHandover,
   parseSiftingReport,
@@ -1672,6 +1677,21 @@ export default function ReportDetail({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
+                      {material.machines.some((m) => m.productVariant) && (
+                        <tr className="bg-brand-50/30">
+                          <th className="sticky left-0 z-10 bg-brand-50/60 px-3 py-2 text-left font-medium text-brand-900">
+                            Varian
+                          </th>
+                          {material.machines.map((machine) => (
+                            <td
+                              key={machine.machineNumber}
+                              className="px-2 py-2 text-right text-xs font-medium text-brand-800"
+                            >
+                              {machine.productVariant || "—"}
+                            </td>
+                          ))}
+                        </tr>
+                      )}
                       <tr>
                         <th className="sticky left-0 z-10 bg-white px-3 py-2 text-left font-medium text-slate-700">
                           Stok awal
@@ -1731,6 +1751,146 @@ export default function ReportDetail({
                 </div>
               </div>
             ))}
+
+            {(Boolean(productionMaterialUsage.variantEntries?.length) ||
+              productionMaterialUsage.materials.some((material) =>
+                material.machines.some((m) => m.productVariant),
+              )) && (
+              <div className="space-y-2 pt-2">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+                  Total Bahan Baku Terpakai per Varian (zak)
+                </h4>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full min-w-[620px] border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                        <th className="px-3.5 py-2.5 text-left font-semibold">
+                          Varian
+                        </th>
+                        {productionMaterialTypes.map((mt) => (
+                          <th
+                            key={mt}
+                            className="px-2.5 py-2.5 text-right font-semibold"
+                          >
+                            {mt}
+                          </th>
+                        ))}
+                        <th className="px-3.5 py-2.5 text-right font-semibold text-emerald-800">
+                          Total (zak)
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(() => {
+                        const entries = productionMaterialUsage.variantEntries;
+                        if (entries && entries.length > 0) {
+                          return productionMaterialVariantOptions.map((opt) => {
+                            const entry = entries.find(
+                              (e) => e.variant === opt.value,
+                            );
+                            const byMat: Record<ProductionMaterialType, number> = {
+                              SPM: 0,
+                              CAM: 0,
+                              "Mekar Mas": 0,
+                              Sagu: 0,
+                              Tereos: 0,
+                            };
+                            let total = 0;
+                            if (entry) {
+                              for (const mat of entry.materials) {
+                                const sumUsed = mat.machines.reduce(
+                                  (s, m) => s + m.used,
+                                  0,
+                                );
+                                byMat[mat.materialType] = sumUsed;
+                                total += sumUsed;
+                              }
+                            }
+                            return (
+                              <tr key={opt.value}>
+                                <td className="px-3.5 py-2 font-medium text-slate-800">
+                                  {opt.label}
+                                </td>
+                                {productionMaterialTypes.map((mt) => (
+                                  <td
+                                    key={mt}
+                                    className="tabular px-2.5 py-2 text-right text-slate-700"
+                                  >
+                                    {byMat[mt] > 0
+                                      ? byMat[mt].toLocaleString("id-ID")
+                                      : "—"}
+                                  </td>
+                                ))}
+                                <td className="tabular px-3.5 py-2 text-right font-semibold text-emerald-800">
+                                  {total > 0
+                                    ? total.toLocaleString("id-ID")
+                                    : "—"}
+                                </td>
+                              </tr>
+                            );
+                          });
+                        }
+
+                        const rows = [
+                          ...productionMaterialVariantOptions.map((opt) => ({
+                            key: opt.value,
+                            label: opt.label,
+                          })),
+                          { key: "__unassigned__", label: "Belum pilih varian" },
+                        ]
+                          .map((item) => {
+                            const byMat: Record<ProductionMaterialType, number> = {
+                              SPM: 0,
+                              CAM: 0,
+                              "Mekar Mas": 0,
+                              Sagu: 0,
+                              Tereos: 0,
+                            };
+                            let total = 0;
+                            for (const mat of productionMaterialUsage.materials) {
+                              for (const m of mat.machines) {
+                                const key = m.productVariant || "__unassigned__";
+                                if (key === item.key && m.used > 0) {
+                                  byMat[mat.materialType] += m.used;
+                                  total += m.used;
+                                }
+                              }
+                            }
+                            return { ...item, byMat, total };
+                          })
+                          .filter(
+                            (row) =>
+                              row.key !== "__unassigned__" || row.total > 0,
+                          );
+
+                        return rows.map((row) => (
+                          <tr key={row.key}>
+                            <td className="px-3.5 py-2 font-medium text-slate-800">
+                              {row.label}
+                            </td>
+                            {productionMaterialTypes.map((mt) => (
+                              <td
+                                key={mt}
+                                className="tabular px-2.5 py-2 text-right text-slate-700"
+                              >
+                                {row.byMat[mt] > 0
+                                  ? row.byMat[mt].toLocaleString("id-ID")
+                                  : "—"}
+                              </td>
+                            ))}
+                            <td className="tabular px-3.5 py-2 text-right font-semibold text-emerald-800">
+                              {row.total > 0
+                                ? row.total.toLocaleString("id-ID")
+                                : "—"}
+                            </td>
+                          </tr>
+                        ));
+                      })()}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </section>
         )}
 

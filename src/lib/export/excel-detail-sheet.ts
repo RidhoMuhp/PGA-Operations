@@ -1661,7 +1661,21 @@ export function renderDetailLaporanSheet(
         const usedVals = material.machines.map((m) => m.used);
         const remVals = material.machines.map((m) => m.remaining);
 
+        const hasVariantRow = material.machines.some((m) =>
+          Boolean(m.productVariant),
+        );
         const matrixRows: SubTableRow[] = [
+          ...(hasVariantRow
+            ? [
+                {
+                  cells: [
+                    "Varian",
+                    ...material.machines.map((m) => m.productVariant ?? "—"),
+                    "—",
+                  ],
+                },
+              ]
+            : []),
           { cells: ["Stok awal", ...openingVals, sumRow(openingVals)] },
         ];
 
@@ -1684,6 +1698,51 @@ export function renderDetailLaporanSheet(
 
         worksheet.getRow(cursor).height = 6;
         cursor++;
+      }
+
+      if (report.productionMaterialUsage.variantEntries?.length) {
+        addSectionTitle("Total Bahan Baku Terpakai per Varian (zak)");
+        const materialCols = report.productionMaterialUsage.materials.map(
+          (m) => m.materialType,
+        );
+        const grandByMat = materialCols.map(() => 0);
+        let grandTotal = 0;
+
+        const variantRows: SubTableRow[] =
+          report.productionMaterialUsage.variantEntries.map((entry) => {
+            const perMat = materialCols.map((mt, idx) => {
+              const mat = entry.materials.find((m) => m.materialType === mt);
+              const sum = mat
+                ? mat.machines.reduce((s, m) => s + m.used, 0)
+                : 0;
+              grandByMat[idx] += sum;
+              return sum;
+            });
+            const rowTotal = perMat.reduce((s, v) => s + v, 0);
+            grandTotal += rowTotal;
+            return {
+              cells: [entry.variant, ...perMat, rowTotal],
+            };
+          });
+
+        addSubTable(
+          [
+            { header: "Varian", align: "left" },
+            ...materialCols.map((mt) => ({
+              header: mt,
+              align: "right" as const,
+              numFmt: "#,##0",
+            })),
+            { header: "Total (zak)", align: "right", numFmt: "#,##0" },
+          ],
+          [
+            ...variantRows,
+            {
+              cells: ["TOTAL KESELURUHAN", ...grandByMat, grandTotal],
+              isTotal: true,
+            },
+          ],
+        );
       }
     }
 
