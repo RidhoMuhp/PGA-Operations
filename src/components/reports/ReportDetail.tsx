@@ -1348,7 +1348,7 @@ export default function ReportDetail({
                   )}
                 <div className="sm:col-span-2">
                   <dt className="text-xs text-slate-500">
-                    Plastik roll (varian, jumlah &amp; berat)
+                    Plastik roll (varian &amp; berat)
                   </dt>
                   <dd className="tabular mt-1 font-medium text-slate-900">
                     {tapiocaProduction.plasticRollCount !== null &&
@@ -1379,7 +1379,11 @@ export default function ReportDetail({
                                 labelParts.length > 0
                                   ? labelParts.join(" · ")
                                   : `#${i + 1}`;
-                              return `${prefix}: ${entry.rollCount?.toLocaleString("id-ID") ?? "—"} roll (${entry.kilograms?.toLocaleString("id-ID") ?? "—"} kg)`;
+                              const weightText = `${entry.kilograms?.toLocaleString("id-ID") ?? "—"} kg`;
+                              return entry.rollCount !== null &&
+                                entry.rollCount !== undefined
+                                ? `${prefix}: ${entry.rollCount.toLocaleString("id-ID")} roll (${weightText})`
+                                : `${prefix}: ${weightText}`;
                             })
                             .join(" · ")}
                         </p>

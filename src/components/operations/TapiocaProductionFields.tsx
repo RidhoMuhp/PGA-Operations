@@ -1010,7 +1010,7 @@ export default function TapiocaProductionFields({
                 Plastik Roll (Single / Multi &amp; Varian)
               </h4>
               <p className="mt-0.5 text-xs text-slate-500">
-                Pilih jenis roll (Single atau Multi), lalu pilih varian (2 kg, 1 kg, 500 gr, atau 200 gr) untuk mengisi jumlah roll dan beratnya (kg). Data tiap jenis &amp; varian otomatis tersimpan saat berpindah pilihan.
+                Pilih jenis roll (Single atau Multi), lalu pilih varian (2 kg, 1 kg, 500 gr, atau 200 gr) untuk mengisi berat plastik roll (kg). Data tiap jenis &amp; varian otomatis tersimpan saat berpindah pilihan.
               </p>
             </div>
             <Button
@@ -1135,7 +1135,7 @@ export default function TapiocaProductionFields({
             </div>
           </div>
 
-          {/* Step 3: Input Jumlah Roll & Berat untuk pilihan aktif */}
+          {/* Step 3: Input Berat Plastik Roll untuk pilihan aktif */}
           <div className="mt-3.5 rounded-lg border border-slate-200 bg-white p-3.5">
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-800">
@@ -1158,35 +1158,12 @@ export default function TapiocaProductionFields({
               ).map((row, localIndex, arr) => (
                 <div
                   key={`${activeRollType}-${activeRollVariant}-${localIndex}`}
-                  className="grid gap-2.5 sm:grid-cols-[1fr_1fr_auto]"
+                  className="grid gap-2.5 sm:grid-cols-[1fr_auto]"
                 >
                   <FieldLabel
                     label={
                       arr.length > 1
-                        ? `Jumlah roll ${localIndex + 1} (roll)`
-                        : "Jumlah roll plastik (roll)"
-                    }
-                  >
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={row.rollCount}
-                      onChange={(event) =>
-                        updateActivePlasticRollRow(
-                          localIndex,
-                          "rollCount",
-                          event.target.value,
-                        )
-                      }
-                      placeholder="0"
-                      className={`${controlCompactClass} tabular min-h-9`}
-                    />
-                  </FieldLabel>
-                  <FieldLabel
-                    label={
-                      arr.length > 1
-                        ? `Berat roll ${localIndex + 1} (kg)`
+                        ? `Berat plastik roll ${localIndex + 1} (kg)`
                         : "Berat plastik roll (kg)"
                     }
                   >
@@ -1212,7 +1189,6 @@ export default function TapiocaProductionFields({
                     size="xs"
                     disabled={
                       activePlasticRollIndices.length === 0 &&
-                      !row.rollCount.trim() &&
                       !row.kilograms.trim()
                     }
                     onClick={() => removeActivePlasticRollRow(localIndex)}
@@ -1271,13 +1247,9 @@ export default function TapiocaProductionFields({
           <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-950">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold">
-                Total Plastik Roll (Semua Jenis &amp; Varian):
+                Total Berat Plastik Roll (Semua Jenis &amp; Varian):
               </span>
               <span className="tabular font-semibold">
-                {value.plasticRollCount
-                  ? `${value.plasticRollCount} roll`
-                  : "0 roll"}{" "}
-                ·{" "}
                 {value.plasticRollKilograms
                   ? `${value.plasticRollKilograms} kg`
                   : "0 kg"}
@@ -1289,8 +1261,7 @@ export default function TapiocaProductionFields({
                   (row) =>
                     row.rollType === rt &&
                     row.variant === v &&
-                    (row.rollCount.trim() !== "" ||
-                      row.kilograms.trim() !== ""),
+                    row.kilograms.trim() !== "",
                 ),
               ),
             ) && (
@@ -1301,13 +1272,9 @@ export default function TapiocaProductionFields({
                       (row) =>
                         row.rollType === rt &&
                         row.variant === v &&
-                        (row.rollCount.trim() !== "" ||
-                          row.kilograms.trim() !== ""),
+                        row.kilograms.trim() !== "",
                     );
                     if (matching.length === 0) return null;
-                    const varRolls = sumIntInputs(
-                      matching.map((r) => r.rollCount),
-                    );
                     const varKg = sumDecimalInputs(
                       matching.map((r) => r.kilograms),
                     );
@@ -1324,7 +1291,7 @@ export default function TapiocaProductionFields({
                         <strong className="text-emerald-800">
                           {rt} · {v}:
                         </strong>{" "}
-                        {varRolls ?? 0} roll / {varKg ?? 0} kg
+                        {varKg ?? 0} kg
                       </button>
                     );
                   }),

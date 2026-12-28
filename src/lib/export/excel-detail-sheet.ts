@@ -1438,7 +1438,7 @@ export function renderDetailLaporanSheet(
             ]
           : []),
         {
-          label: "Plastik roll (varian, jumlah & berat)",
+          label: "Plastik roll (varian & berat)",
           value: (() => {
             const summary =
               tp.plasticRollKilograms !== null &&
@@ -1463,7 +1463,10 @@ export function renderDetailLaporanSheet(
                   const labelParts = [e.rollType, e.variant].filter(Boolean);
                   const prefix =
                     labelParts.length > 0 ? labelParts.join(" · ") : `#${i + 1}`;
-                  return `${prefix}: ${e.rollCount?.toLocaleString("id-ID") ?? "—"} roll (${e.kilograms?.toLocaleString("id-ID") ?? "—"} kg)`;
+                  const weightText = `${e.kilograms?.toLocaleString("id-ID") ?? "—"} kg`;
+                  return e.rollCount !== null && e.rollCount !== undefined
+                    ? `${prefix}: ${e.rollCount.toLocaleString("id-ID")} roll (${weightText})`
+                    : `${prefix}: ${weightText}`;
                 })
                 .join(" · ");
               return `${summary} (${detail})`;
