@@ -38,6 +38,7 @@ export function mapEmployeeRow(row: EmployeeRow): Employee {
     barcode: row.barcode,
     name: row.full_name,
     role: row.role,
+    ...(row.gender ? { gender: row.gender } : {}),
     isTestRecord: row.is_test_record,
   };
 }

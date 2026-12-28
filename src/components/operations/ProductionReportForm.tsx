@@ -26,9 +26,7 @@ import {
 import {
   getLocalDateString,
   isTapiocaProductionTypeId,
-  PALLET_MATERIAL_TERMINAL_ID,
   ProductionType,
-  TECHNICIAN_TERMINAL_ID,
 } from "@/data/mockOperations";
 import AttendanceNameInput from "@/components/operations/AttendanceNameInput";
 import ProductionLineIcon from "@/components/operations/ProductionLineIcon";
@@ -450,21 +448,20 @@ export default function ProductionReportForm({
         ) {
           continue;
         }
-        // Line-free Teknisi & Pallet Bahan Baku can work across all production lines
-        const isLineFreeTechnician = record.terminalId === TECHNICIAN_TERMINAL_ID;
-        const isLineFreePalletMaterial =
-          record.terminalId === PALLET_MATERIAL_TERMINAL_ID;
+        // Only include attendance records belonging to this production line.
+        // Line-free roles (Pallet Bahan Baku & Teknisi) are general/cross-line and
+        // must not be auto-assigned as production staff of a specific line.
         const matchesLine = isTapioca
           ? isTapiocaProductionTypeId(record.productionTypeId)
           : record.productionTypeId === type.id;
 
-        const targetRole: AttendanceRole | null = isLineFreeTechnician
-          ? "technician"
-          : isLineFreePalletMaterial
-            ? "pallet_material"
-            : matchesLine && record.attendanceRole
-              ? record.attendanceRole
-              : null;
+        const targetRole: AttendanceRole | null =
+          matchesLine &&
+          record.attendanceRole &&
+          record.attendanceRole !== "pallet_material" &&
+          record.attendanceRole !== "technician"
+            ? record.attendanceRole
+            : null;
         if (!targetRole) {
           continue;
         }
@@ -509,11 +506,9 @@ export default function ProductionReportForm({
   }, [data.attendance, data.employees, reportDate, type.id]);
   const totalAttendedTeamCount =
     attendanceByRole.machine_operator.length +
-    attendanceByRole.technician.length +
     attendanceByRole.packing.length +
     attendanceByRole.tumpah.length +
     attendanceByRole.pallet_output.length +
-    attendanceByRole.pallet_material.length +
     attendanceByRole.production_staff.length;
 
   const mergeUniqueNames = (existing: string[], incoming: string[]) => {
@@ -562,36 +557,30 @@ export default function ProductionReportForm({
   useEffect(() => {
     if (initialReport || !ready || teamManuallyEditedRef.current) return;
     const operators = attendanceByRole.machine_operator.map((e) => e.name);
-    const technicians = attendanceByRole.technician.map((e) => e.name);
     const packingEntries = attendanceByRole.packing;
     const tumpahEntries = attendanceByRole.tumpah;
     const palletOutputEntries = attendanceByRole.pallet_output;
-    const palletMaterialEntries = attendanceByRole.pallet_material;
     const legacyStaffEntries = attendanceByRole.production_staff;
     const combinedWorkers = mergeUniqueNames([], [
       ...packingEntries.map((e) => e.name),
       ...tumpahEntries.map((e) => e.name),
       ...palletOutputEntries.map((e) => e.name),
-      ...palletMaterialEntries.map((e) => e.name),
       ...legacyStaffEntries.map((e) => e.name),
     ]).filter(Boolean);
 
     const machineFingerprint = [
       ...attendanceByRole.machine_operator,
-      ...attendanceByRole.technician,
       ...packingEntries,
       ...tumpahEntries,
       ...palletOutputEntries,
-      ...palletMaterialEntries,
     ]
       .map((e) => `${e.name}:${e.workMachine ?? ""}`)
       .join(",");
 
-    const signature = `${reportDate}|${operators.join(",")}|${technicians.join(",")}|${combinedWorkers.join(",")}|${machineFingerprint}`;
+    const signature = `${reportDate}|${operators.join(",")}|${combinedWorkers.join(",")}|${machineFingerprint}`;
     if (lastAutoFilledSignatureRef.current === signature) return;
     if (
       operators.length === 0 &&
-      technicians.length === 0 &&
       combinedWorkers.length === 0 &&
       lastAutoFilledSignatureRef.current === ""
     ) {
@@ -601,7 +590,6 @@ export default function ProductionReportForm({
 
     const attendedMachineNumbers = resolveAttendedMachineNumbers([
       ...attendanceByRole.machine_operator,
-      ...attendanceByRole.technician,
       ...tumpahEntries,
     ]);
 
@@ -617,7 +605,6 @@ export default function ProductionReportForm({
           return {
             ...current,
             operatorNames: operators.length > 0 ? operators : [""],
-            technicianNames: technicians.length > 0 ? technicians : [""],
             productionStaffNames: combinedWorkers,
             machineCounters:
               countersAreEmpty && attendedMachineNumbers.length > 0
@@ -639,7 +626,6 @@ export default function ProductionReportForm({
           return {
             ...current,
             operatorNames: operators.length > 0 ? operators : [""],
-            technicianNames: technicians.length > 0 ? technicians : [""],
             productionStaffNames: combinedWorkers,
             machineCounters:
               countersAreEmpty && attendedMachineNumbers.length > 0
@@ -661,7 +647,6 @@ export default function ProductionReportForm({
           return {
             ...current,
             operatorName: operators[0] ?? "",
-            technicianName: technicians[0] ?? "",
             productionStaffNames: combinedWorkers,
             machineCounters:
               countersAreEmpty && attendedMachineNumbers.length > 0
@@ -678,13 +663,13 @@ export default function ProductionReportForm({
       if (type.id.startsWith("tapioka-")) {
         const attendedTaskRows: {
           name: string;
-          task: "packing" | "tumpah" | "pallet_output" | "pallet_material";
+          task: "packing" | "tumpah" | "pallet_output";
           workMachine: string | null;
         }[] = [];
         const seenNames = new Set<string>();
         const pushUnique = (
           name: string,
-          task: "packing" | "tumpah" | "pallet_output" | "pallet_material",
+          task: "packing" | "tumpah" | "pallet_output",
           workMachine: string | null,
         ) => {
           const key = name.toLocaleLowerCase();
@@ -701,9 +686,6 @@ export default function ProductionReportForm({
         for (const entry of palletOutputEntries) {
           pushUnique(entry.name, "pallet_output", entry.workMachine);
         }
-        for (const entry of palletMaterialEntries) {
-          pushUnique(entry.name, "pallet_material", entry.workMachine);
-        }
         for (const entry of legacyStaffEntries) {
           pushUnique(entry.name, "packing", entry.workMachine);
         }
@@ -717,7 +699,6 @@ export default function ProductionReportForm({
             const seenCounterKeys = new Set<string>();
             for (const entry of [
               ...attendanceByRole.machine_operator,
-              ...attendanceByRole.technician,
               ...tumpahEntries,
             ]) {
               const parsed = parseMachineNumberFromLabel(entry.workMachine);
@@ -745,7 +726,6 @@ export default function ProductionReportForm({
           return {
             ...current,
             operatorNames: operators.length > 0 ? operators : [""],
-            technicianNames: technicians.length > 0 ? technicians : [""],
             machineCounters:
               autoCounters.length > 0 ? autoCounters : current.machineCounters,
             staffAssignments:
@@ -806,17 +786,14 @@ export default function ProductionReportForm({
   const fillAllTeamFromAttendance = () => {
     teamManuallyEditedRef.current = false;
     const operators = attendanceByRole.machine_operator.map((e) => e.name);
-    const technicians = attendanceByRole.technician.map((e) => e.name);
     const packingEntries = attendanceByRole.packing;
     const tumpahEntries = attendanceByRole.tumpah;
     const palletOutputEntries = attendanceByRole.pallet_output;
-    const palletMaterialEntries = attendanceByRole.pallet_material;
     const legacyStaffEntries = attendanceByRole.production_staff;
     const combinedWorkers = mergeUniqueNames([], [
       ...packingEntries.map((e) => e.name),
       ...tumpahEntries.map((e) => e.name),
       ...palletOutputEntries.map((e) => e.name),
-      ...palletMaterialEntries.map((e) => e.name),
       ...legacyStaffEntries.map((e) => e.name),
     ]).filter(Boolean);
 
@@ -824,7 +801,6 @@ export default function ProductionReportForm({
       setSagu((current) => ({
         ...current,
         operatorNames: mergeUniqueNames(current.operatorNames, operators),
-        technicianNames: mergeUniqueNames(current.technicianNames, technicians),
         productionStaffNames: mergeUniqueNames(
           current.productionStaffNames,
           combinedWorkers,
@@ -837,7 +813,6 @@ export default function ProductionReportForm({
       setCinnamon((current) => ({
         ...current,
         operatorNames: mergeUniqueNames(current.operatorNames, operators),
-        technicianNames: mergeUniqueNames(current.technicianNames, technicians),
         productionStaffNames: mergeUniqueNames(
           current.productionStaffNames,
           combinedWorkers,
@@ -850,7 +825,6 @@ export default function ProductionReportForm({
       setMaizena((current) => ({
         ...current,
         operatorName: current.operatorName.trim() || operators[0] || "",
-        technicianName: current.technicianName.trim() || technicians[0] || "",
         productionStaffNames: mergeUniqueNames(
           current.productionStaffNames,
           combinedWorkers,
@@ -871,7 +845,7 @@ export default function ProductionReportForm({
         );
         const incomingRows: {
           name: string;
-          task: "packing" | "tumpah" | "pallet_output" | "pallet_material";
+          task: "packing" | "tumpah" | "pallet_output";
           workMachine: string | null;
         }[] = [
           ...packingEntries.map((e) => ({
@@ -887,11 +861,6 @@ export default function ProductionReportForm({
           ...palletOutputEntries.map((e) => ({
             name: e.name,
             task: "pallet_output" as const,
-            workMachine: e.workMachine,
-          })),
-          ...palletMaterialEntries.map((e) => ({
-            name: e.name,
-            task: "pallet_material" as const,
             workMachine: e.workMachine,
           })),
           ...legacyStaffEntries.map((e) => ({
@@ -927,10 +896,6 @@ export default function ProductionReportForm({
         return {
           ...current,
           operatorNames: mergeUniqueNames(current.operatorNames, operators),
-          technicianNames: mergeUniqueNames(
-            current.technicianNames,
-            technicians,
-          ),
           staffAssignments:
             nextAssignments.length > 0
               ? nextAssignments
@@ -2182,11 +2147,9 @@ export default function ProductionReportForm({
     const merged = new Map<string, { id: string; name: string }>();
     for (const employee of [
       ...attendanceByRole.machine_operator,
-      ...attendanceByRole.technician,
       ...attendanceByRole.packing,
       ...attendanceByRole.tumpah,
       ...attendanceByRole.pallet_output,
-      ...attendanceByRole.pallet_material,
       ...attendanceByRole.production_staff,
     ]) {
       merged.set(employee.id, employee);

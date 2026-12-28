@@ -36,8 +36,11 @@ import {
   TableLoadingRow,
 } from "@/components/ui";
 import {
+  employeeGenderOptions,
   employeePositionOptions,
+  isEmployeeGender,
   type Employee,
+  type EmployeeGender,
   type EmployeePosition,
 } from "@/types/operations";
 
@@ -56,12 +59,14 @@ export default function MasterDataPage() {
   const [page, setPage] = useState(1);
   const [name, setName] = useState("");
   const [position, setPosition] = useState<EmployeePosition>("Staff Produksi");
+  const [gender, setGender] = useState<EmployeeGender | "">("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [success, setSuccess] = useState("");
   const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(null);
   const [editedName, setEditedName] = useState("");
   const [editedRole, setEditedRole] = useState("");
+  const [editedGender, setEditedGender] = useState<EmployeeGender | "">("");
   const [savingEmployeeId, setSavingEmployeeId] = useState<string | null>(null);
   const [employeeError, setEmployeeError] = useState("");
   const [employeeNotice, setEmployeeNotice] = useState("");
@@ -82,7 +87,7 @@ export default function MasterDataPage() {
   }, [data.attendance]);
 
   const employees = data.employees.filter((employee) =>
-    `${employee.name} ${employee.id} ${employee.barcode} ${employee.role}`
+    `${employee.name} ${employee.id} ${employee.barcode} ${employee.role} ${employee.gender ?? ""}`
       .toLocaleLowerCase()
       .includes(query.trim().toLocaleLowerCase()),
   );
@@ -102,6 +107,7 @@ export default function MasterDataPage() {
     setEditingEmployeeId(employee.id);
     setEditedName(employee.name);
     setEditedRole(employee.role);
+    setEditedGender(employee.gender ?? "");
     setEmployeeError("");
     setEmployeeNotice("");
   };
@@ -115,10 +121,16 @@ export default function MasterDataPage() {
     setEmployeeError("");
     setEmployeeNotice("");
     try {
-      await updateEmployee(employee.id, editedName, editedRole);
+      await updateEmployee(
+        employee.id,
+        editedName,
+        editedRole,
+        editedGender || null,
+      );
       setEditingEmployeeId(null);
       setEditedName("");
       setEditedRole("");
+      setEditedGender("");
       setEmployeeNotice(`Data pegawai ${employee.id} berhasil diperbarui.`);
     } catch (error) {
       setEmployeeError(
@@ -169,15 +181,20 @@ export default function MasterDataPage() {
 
   const submitEmployee = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!gender) {
+      setFormError("Jenis kelamin wajib dipilih.");
+      return;
+    }
     setSaving(true);
     setFormError("");
     setSuccess("");
     try {
-      const employee = await registerEmployee(name, position);
+      const employee = await registerEmployee(name, position, gender);
       setSuccess(
-        `${employee.name} (${employee.role}) terdaftar dengan ID ${employee.id} dan barcode ${employee.barcode}.`,
+        `${employee.name} (${employee.role}${employee.gender ? ` · ${employee.gender}` : ""}) terdaftar dengan ID ${employee.id} dan barcode ${employee.barcode}.`,
       );
       setName("");
+      setGender("");
     } catch (error) {
       setFormError(
         error instanceof Error ? error.message : "Pendaftaran pegawai gagal.",
@@ -228,7 +245,7 @@ export default function MasterDataPage() {
             {success && <Alert tone="success">{success}</Alert>}
             <form
               onSubmit={submitEmployee}
-              className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px_auto] sm:items-end"
+              className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_180px_170px_auto] xl:items-end"
             >
               <FieldLabel label="Nama lengkap pegawai" required>
                 <input
@@ -262,11 +279,31 @@ export default function MasterDataPage() {
                   ))}
                 </select>
               </FieldLabel>
+              <FieldLabel label="Jenis kelamin" required>
+                <select
+                  required
+                  value={gender}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setGender(isEmployeeGender(next) ? next : "");
+                  }}
+                  disabled={saving}
+                  aria-label="Jenis kelamin pegawai"
+                  className={`${controlBaseClass} min-h-10`}
+                >
+                  <option value="">Pilih jenis kelamin</option>
+                  {employeeGenderOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </FieldLabel>
               <Button
                 type="submit"
                 variant="primary"
                 size="md"
-                disabled={!ready || saving || !name.trim()}
+                disabled={!ready || saving || !name.trim() || !gender}
               >
                 {saving ? "Menyimpan..." : "Daftarkan Pegawai"}
               </Button>
@@ -343,11 +380,12 @@ export default function MasterDataPage() {
         )}
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] text-left text-sm">
+          <table className="w-full min-w-[1080px] text-left text-sm">
             <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="px-5 py-3">Pegawai</th>
                 <th className="px-4 py-3">Posisi</th>
+                <th className="px-4 py-3">Jenis Kelamin</th>
                 <th className="px-4 py-3">ID Pegawai</th>
                 <th className="px-4 py-3">Barcode Code 128</th>
                 <th className="px-4 py-3">Status</th>
@@ -356,7 +394,7 @@ export default function MasterDataPage() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {!ready ? (
-                <TableLoadingRow colSpan={6} />
+                <TableLoadingRow colSpan={7} />
               ) : paginatedEmployees.length ? (
                 paginatedEmployees.map((employee) => {
                   const attendanceCount =
@@ -390,6 +428,7 @@ export default function MasterDataPage() {
                                 setEditingEmployeeId(null);
                                 setEditedName("");
                                 setEditedRole("");
+                                setEditedGender("");
                               }
                             }}
                             disabled={savingEmployeeId === employee.id}
@@ -432,6 +471,38 @@ export default function MasterDataPage() {
                         <Badge tone={getPositionBadgeTone(employee.role)}>
                           {employee.role}
                         </Badge>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      {editingEmployeeId === employee.id ? (
+                        <select
+                          form={`edit-employee-${employee.id}`}
+                          aria-label="Jenis kelamin pegawai"
+                          value={editedGender}
+                          onChange={(event) => {
+                            const next = event.target.value;
+                            setEditedGender(isEmployeeGender(next) ? next : "");
+                          }}
+                          disabled={savingEmployeeId === employee.id}
+                          className={controlCompactClass}
+                        >
+                          <option value="">Belum diisi</option>
+                          {employeeGenderOptions.map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </select>
+                      ) : employee.gender ? (
+                        <Badge
+                          tone={
+                            employee.gender === "Laki-laki" ? "info" : "violet"
+                          }
+                        >
+                          {employee.gender}
+                        </Badge>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
                       )}
                     </td>
                     <td className="px-4 py-3.5 font-mono text-xs text-slate-600">
@@ -494,6 +565,7 @@ export default function MasterDataPage() {
                               setEditingEmployeeId(null);
                               setEditedName("");
                               setEditedRole("");
+                              setEditedGender("");
                             }}
                             aria-label="Batalkan edit"
                             title="Batal"
@@ -547,7 +619,7 @@ export default function MasterDataPage() {
                 })
               ) : (
                 <TableEmptyRow
-                  colSpan={6}
+                  colSpan={7}
                   title="Pegawai tidak ditemukan"
                   description="Coba kata kunci pencarian lain atau daftarkan pegawai baru."
                 />

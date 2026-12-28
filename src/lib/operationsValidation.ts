@@ -15,6 +15,7 @@ import {
 } from "@/types/productionHandover";
 import type { KanjiReworkHandover } from "@/types/kanjiReworkHandover";
 import {
+  legacyMaizenaProductTypes,
   maizenaProductTypes,
   maizenaRawMaterialTypes,
   type MaizenaProduction,
@@ -394,7 +395,8 @@ export function parseProductionWeighing(
     !isRecord(value) ||
     !Array.isArray(value.products) ||
     value.products.length === 0 ||
-    value.products.length > productionWeighingProductTypes.length
+    value.products.length >
+      productionWeighingProductTypes.length + legacyMaizenaProductTypes.length
   ) {
     return null;
   }
@@ -403,6 +405,7 @@ export function parseProductionWeighing(
     ProductionWeighingProductType,
     ProductionWeighing["products"][number]["palletRecords"]
   >();
+  const seenLegacyWeighingTypes = new Set<string>();
   for (const product of value.products) {
     if (
       !isRecord(product) ||
@@ -416,9 +419,21 @@ export function parseProductionWeighing(
       typeof product.productType === "string"
         ? (legacySaguProductTypeMap[product.productType] ?? product.productType)
         : product.productType;
+    const isLegacyMaizenaType =
+      typeof canonicalProductType === "string" &&
+      (legacyMaizenaProductTypes as readonly string[]).includes(
+        canonicalProductType,
+      );
     const matchedType = productionWeighingProductTypes.find(
       (allowedType) => allowedType === canonicalProductType,
     );
+    if (isLegacyMaizenaType) {
+      if (seenLegacyWeighingTypes.has(canonicalProductType)) {
+        return null;
+      }
+      seenLegacyWeighingTypes.add(canonicalProductType);
+      continue;
+    }
     if (!matchedType || palletsByProductType.has(matchedType)) {
       return null;
     }
@@ -517,7 +532,8 @@ export function parseMaizenaProduction(value: unknown): MaizenaProduction | null
     technicianName.length > 120 ||
     !Array.isArray(products) ||
     products.length === 0 ||
-    products.length > maizenaProductTypes.length ||
+    products.length >
+      maizenaProductTypes.length + legacyMaizenaProductTypes.length ||
     !Array.isArray(rawMaterials) ||
     rawMaterials.length === 0 ||
     rawMaterials.length > maizenaRawMaterialTypes.length
@@ -573,11 +589,27 @@ export function parseMaizenaProduction(value: unknown): MaizenaProduction | null
     (typeof maizenaProductTypes)[number],
     { kilograms: number | null; dus: number | null }
   >();
+  const seenLegacyProductTypes = new Set<string>();
   for (const product of products) {
     if (!isRecord(product)) return null;
+    const isLegacyType =
+      typeof product.productType === "string" &&
+      (legacyMaizenaProductTypes as readonly string[]).includes(
+        product.productType,
+      );
     const matchedType = maizenaProductTypes.find(
       (allowedType) => allowedType === product.productType,
     );
+    if (isLegacyType) {
+      if (seenLegacyProductTypes.has(product.productType as string)) {
+        return null;
+      }
+      const legacyKg = parseNonNegativeAmount(product.kilograms, false);
+      const legacyDus = parseNonNegativeAmount(product.dus, true);
+      if (legacyKg === undefined || legacyDus === undefined) return null;
+      seenLegacyProductTypes.add(product.productType as string);
+      continue;
+    }
     if (!matchedType || productsByType.has(matchedType)) {
       return null;
     }

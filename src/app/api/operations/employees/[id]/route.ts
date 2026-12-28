@@ -1,9 +1,14 @@
 import { MASTER_DATA_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import { mapEmployeeRow } from "@/lib/operationsMappers";
-import { getDatabasePool, query } from "@/lib/postgres/db";
+import {
+  getDatabasePool,
+  isPostgresErrorCode,
+  query,
+} from "@/lib/postgres/db";
 import type { EmployeeRow } from "@/lib/postgres/database.types";
 import { isRecord } from "@/lib/operationsValidation";
+import { isEmployeeGender, type EmployeeGender } from "@/types/operations";
 
 export const runtime = "nodejs";
 
@@ -45,15 +50,27 @@ export async function PATCH(
   }
 
   const nextRole = typeof body.role === "string" ? body.role.trim() : null;
+  const hasGenderField = body.gender !== undefined;
+  let nextGender: EmployeeGender | null = null;
+  if (hasGenderField && body.gender !== null && body.gender !== "") {
+    if (!isEmployeeGender(body.gender)) {
+      return Response.json(
+        { error: "Jenis kelamin harus Laki-laki atau Perempuan." },
+        { status: 400 },
+      );
+    }
+    nextGender = body.gender;
+  }
 
   try {
     const { rows } = await query<EmployeeRow>(
       `update public.operations_employees
        set full_name = $1,
-           role = coalesce($2, role)
-       where employee_id = $3
+           role = coalesce($2, role),
+           gender = case when $3::boolean then $4 else gender end
+       where employee_id = $5
        returning *`,
-      [body.name.trim(), nextRole, id],
+      [body.name.trim(), nextRole, hasGenderField, nextGender, id],
     );
     const employee = rows[0];
     if (!employee) {
@@ -62,6 +79,15 @@ export async function PATCH(
 
     return Response.json({ success: true, employee: mapEmployeeRow(employee) });
   } catch (error) {
+    if (isPostgresErrorCode(error, "42703")) {
+      return Response.json(
+        {
+          error:
+            "Kolom jenis kelamin belum dimigrasi di database. Jalankan migrasi 20261228_employee_gender.sql terlebih dahulu.",
+        },
+        { status: 503 },
+      );
+    }
     console.error("PostgreSQL employee update failed", error);
     return Response.json({ error: "Perubahan pegawai gagal disimpan." }, { status: 503 });
   }

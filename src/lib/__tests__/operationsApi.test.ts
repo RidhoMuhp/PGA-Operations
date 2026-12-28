@@ -226,7 +226,7 @@ describe("POST & PATCH /api/operations/employees position/role support", () => {
     mockCurrentRole = "admin_staff";
   });
 
-  it("registers a new employee with selected position (Teknisi)", async () => {
+  it("registers a new employee with selected position (Teknisi) and gender", async () => {
     mockClientQuery
       .mockResolvedValueOnce({ rows: [] }) // BEGIN
       .mockResolvedValueOnce({ rows: [] }) // advisory lock
@@ -238,6 +238,7 @@ describe("POST & PATCH /api/operations/employees position/role support", () => {
             barcode: "PGA-0001",
             full_name: "Budi Hartono",
             role: "Teknisi",
+            gender: "Laki-laki",
             is_test_record: false,
             created_at: "2026-12-04T00:00:00.000Z",
           },
@@ -250,7 +251,11 @@ describe("POST & PATCH /api/operations/employees position/role support", () => {
       new Request("http://localhost/api/operations/employees", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: "Budi Hartono", role: "Teknisi" }),
+        body: JSON.stringify({
+          name: "Budi Hartono",
+          role: "Teknisi",
+          gender: "Laki-laki",
+        }),
       }),
     );
     const body = await response.json();
@@ -258,10 +263,11 @@ describe("POST & PATCH /api/operations/employees position/role support", () => {
     expect(response.status).toBe(201);
     expect(body.success).toBe(true);
     expect(body.employee.role).toBe("Teknisi");
+    expect(body.employee.gender).toBe("Laki-laki");
     expect(mockClientRelease).toHaveBeenCalledTimes(1);
   });
 
-  it("updates employee name and position via PATCH and rejects empty role", async () => {
+  it("updates employee name, position, and gender via PATCH and rejects invalid values", async () => {
     mockQuery.mockResolvedValueOnce({
       rows: [
         {
@@ -269,6 +275,7 @@ describe("POST & PATCH /api/operations/employees position/role support", () => {
           barcode: "PGA-0001",
           full_name: "Budi Hartono",
           role: "Staff Produksi",
+          gender: "Perempuan",
           is_test_record: false,
           created_at: "2026-12-04T00:00:00.000Z",
         },
@@ -280,13 +287,18 @@ describe("POST & PATCH /api/operations/employees position/role support", () => {
       new Request("http://localhost/api/operations/employees/EMP-001", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: "Budi Hartono", role: "Staff Produksi" }),
+        body: JSON.stringify({
+          name: "Budi Hartono",
+          role: "Staff Produksi",
+          gender: "Perempuan",
+        }),
       }),
       { params: Promise.resolve({ id: "EMP-001" }) },
     );
     const okBody = await okResponse.json();
     expect(okResponse.status).toBe(200);
     expect(okBody.employee.role).toBe("Staff Produksi");
+    expect(okBody.employee.gender).toBe("Perempuan");
 
     const badResponse = await PATCH(
       new Request("http://localhost/api/operations/employees/EMP-001", {
@@ -297,6 +309,20 @@ describe("POST & PATCH /api/operations/employees position/role support", () => {
       { params: Promise.resolve({ id: "EMP-001" }) },
     );
     expect(badResponse.status).toBe(400);
+
+    const badGenderResponse = await PATCH(
+      new Request("http://localhost/api/operations/employees/EMP-001", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Budi Hartono",
+          role: "Staff Produksi",
+          gender: "Lainnya",
+        }),
+      }),
+      { params: Promise.resolve({ id: "EMP-001" }) },
+    );
+    expect(badGenderResponse.status).toBe(400);
   });
 });
 

@@ -4,6 +4,7 @@ import { mapEmployeeRow } from "@/lib/operationsMappers";
 import { getDatabasePool, isPostgresErrorCode } from "@/lib/postgres/db";
 import type { EmployeeRow } from "@/lib/postgres/database.types";
 import { isRecord } from "@/lib/operationsValidation";
+import { isEmployeeGender, type EmployeeGender } from "@/types/operations";
 
 export const runtime = "nodejs";
 
@@ -35,6 +36,17 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  const rawGender = body.gender;
+  let gender: EmployeeGender | null = null;
+  if (rawGender !== undefined && rawGender !== null && rawGender !== "") {
+    if (!isEmployeeGender(rawGender)) {
+      return Response.json(
+        { error: "Jenis kelamin harus Laki-laki atau Perempuan." },
+        { status: 400 },
+      );
+    }
+    gender = rawGender;
+  }
   const role =
     typeof body.role === "string" ? body.role.trim() : "Operator Produksi";
 
@@ -65,10 +77,10 @@ export async function POST(request: Request) {
     const barcode = `PGA-${String(nextSequence).padStart(4, "0")}`;
     const { rows: insertedRows } = await client.query<EmployeeRow>(
       `insert into public.operations_employees (
-        employee_id, barcode, full_name, role, is_test_record
-      ) values ($1, $2, $3, $4, false)
+        employee_id, barcode, full_name, role, gender, is_test_record
+      ) values ($1, $2, $3, $4, $5, false)
       returning *`,
-      [employeeId, barcode, body.name.trim(), role],
+      [employeeId, barcode, body.name.trim(), role, gender],
     );
 
     await client.query("commit");
@@ -87,6 +99,15 @@ export async function POST(request: Request) {
       return Response.json(
         { error: "Pegawai atau barcode sudah terdaftar." },
         { status: 409 },
+      );
+    }
+    if (isPostgresErrorCode(error, "42703")) {
+      return Response.json(
+        {
+          error:
+            "Kolom jenis kelamin belum dimigrasi di database. Jalankan migrasi 20261228_employee_gender.sql terlebih dahulu.",
+        },
+        { status: 503 },
       );
     }
     console.error("PostgreSQL employee registration failed", error);

@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-import { attendanceStatusOptions } from "@/types/operations";
+import { attendanceStatusOptions, isEmployeeGender } from "@/types/operations";
 import type {
   AttendanceEventType,
   AttendanceRole,
@@ -18,6 +18,7 @@ import type {
   AttendanceTerminal,
   DevManualAttendanceSubmission,
   Employee,
+  EmployeeGender,
   ManualAttendanceSubmission,
   OperationsData,
   OperationsReport,
@@ -66,8 +67,17 @@ interface OperationsContextValue {
   toastNotification: ReportNotification | null;
   dismissToastNotification: () => void;
   markNotificationsRead: () => void;
-  registerEmployee: (name: string, role?: string) => Promise<Employee>;
-  updateEmployee: (employeeId: string, name: string, role?: string) => Promise<Employee>;
+  registerEmployee: (
+    name: string,
+    role?: string,
+    gender?: EmployeeGender | null,
+  ) => Promise<Employee>;
+  updateEmployee: (
+    employeeId: string,
+    name: string,
+    role?: string,
+    gender?: EmployeeGender | null,
+  ) => Promise<Employee>;
   deleteEmployee: (employeeId: string) => Promise<{ deletedAttendanceCount: number }>;
   recordAttendance: (
     barcode: string,
@@ -129,6 +139,9 @@ function isEmployee(value: unknown): value is Employee {
     typeof value.barcode === "string" &&
     typeof value.name === "string" &&
     typeof value.role === "string" &&
+    (value.gender === undefined ||
+      value.gender === null ||
+      isEmployeeGender(value.gender)) &&
     (value.isTestRecord === undefined || typeof value.isTestRecord === "boolean")
   );
 }
@@ -375,7 +388,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const registerEmployee = useCallback<OperationsContextValue["registerEmployee"]>(
-    async (name, role) => {
+    async (name, role, gender) => {
       try {
         const response = await fetch("/api/operations/employees", {
           method: "POST",
@@ -383,6 +396,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           body: JSON.stringify({
             name,
             ...(role ? { role } : {}),
+            ...(gender !== undefined ? { gender } : {}),
           }),
         });
         const payload = await responseJson(response);
@@ -409,7 +423,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
   );
 
   const updateEmployee = useCallback<OperationsContextValue["updateEmployee"]>(
-    async (employeeId, name, role) => {
+    async (employeeId, name, role, gender) => {
       try {
         const response = await fetch(
           `/api/operations/employees/${encodeURIComponent(employeeId)}`,
@@ -419,6 +433,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
             body: JSON.stringify({
               name,
               ...(role ? { role } : {}),
+              ...(gender !== undefined ? { gender } : {}),
             }),
           },
         );

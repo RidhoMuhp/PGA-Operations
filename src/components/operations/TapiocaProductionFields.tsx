@@ -244,7 +244,6 @@ export default function TapiocaProductionFields({
       ...attendanceByRole.packing,
       ...attendanceByRole.tumpah,
       ...attendanceByRole.pallet_output,
-      ...attendanceByRole.pallet_material,
       ...attendanceByRole.production_staff,
     ]) {
       merged.set(emp.id, emp);
@@ -267,7 +266,7 @@ export default function TapiocaProductionFields({
     );
     const incoming: {
       name: string;
-      task: "packing" | "tumpah" | "pallet_output" | "pallet_material";
+      task: "packing" | "tumpah" | "pallet_output";
       workMachine?: string | null;
     }[] = [
       ...attendanceByRole.packing.map((emp) => ({
@@ -283,11 +282,6 @@ export default function TapiocaProductionFields({
       ...attendanceByRole.pallet_output.map((emp) => ({
         name: emp.name,
         task: "pallet_output" as const,
-        workMachine: emp.workMachine,
-      })),
-      ...attendanceByRole.pallet_material.map((emp) => ({
-        name: emp.name,
-        task: "pallet_material" as const,
         workMachine: emp.workMachine,
       })),
       ...attendanceByRole.production_staff.map((emp) => ({
@@ -835,11 +829,7 @@ export default function TapiocaProductionFields({
           <strong className="tabular text-slate-700">
             {ready ? attendanceByRole.pallet_output.length : "—"}
           </strong>{" "}
-          pallet hasil,{" "}
-          <strong className="tabular text-slate-700">
-            {ready ? attendanceByRole.pallet_material.length : "—"}
-          </strong>{" "}
-          pallet bahan baku hadir.{" "}
+          pallet hasil hadir.{" "}
           {combinedTaskAttended.length
             ? "Otomatis terisi; pilih dari dropdown atau gunakan Input manual."
             : "Nama petugas dapat dimasukkan manual."}

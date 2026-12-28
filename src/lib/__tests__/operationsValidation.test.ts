@@ -299,10 +299,15 @@ describe("operationsValidation", () => {
       maizenaRoll: 3,
       products: [
         { productType: "Maizena Rumah Kelinci 1 kg", kilograms: 100, dus: 10 },
+        { productType: "Maizena Rumah Kelinci 500 gr", kilograms: 0, dus: 0 },
       ],
       rawMaterials: [{ materialType: "Mekar Mas", kilograms: 120, sacks: 5 }],
     });
     expect(legacyMaizena).not.toBeNull();
+    expect(legacyMaizena?.products.map((p) => p.productType)).toEqual([
+      "Maizena Rumah Kelinci 1 kg",
+      "Maizena Rumah Kelinci 200 gr",
+    ]);
     expect(
       legacyMaizena?.products.find(
         (p) => p.productType === "Maizena Rumah Kelinci 1 kg",

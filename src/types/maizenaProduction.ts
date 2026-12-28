@@ -1,7 +1,11 @@
 export const maizenaProductTypes = [
-  "Maizena Rumah Kelinci 200 gr",
-  "Maizena Rumah Kelinci 500 gr",
   "Maizena Rumah Kelinci 1 kg",
+  "Maizena Rumah Kelinci 200 gr",
+] as const;
+
+/** Varian lama yang sudah dihapus, tetap dikenali parser agar laporan lama tetap terbaca. */
+export const legacyMaizenaProductTypes = [
+  "Maizena Rumah Kelinci 500 gr",
 ] as const;
 
 export const maizenaRawMaterialTypes = ["Mekar Mas", "Tereos"] as const;

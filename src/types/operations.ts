@@ -90,11 +90,23 @@ export const employeePositionOptions = [
 
 export type EmployeePosition = (typeof employeePositionOptions)[number];
 
+export const employeeGenderOptions = ["Laki-laki", "Perempuan"] as const;
+
+export type EmployeeGender = (typeof employeeGenderOptions)[number];
+
+export function isEmployeeGender(value: unknown): value is EmployeeGender {
+  return (
+    typeof value === "string" &&
+    (employeeGenderOptions as readonly string[]).includes(value)
+  );
+}
+
 export interface Employee {
   id: string;
   barcode: string;
   name: string;
   role: string;
+  gender?: EmployeeGender | null;
   isTestRecord?: boolean;
 }
 

@@ -3,6 +3,7 @@ import type {
   AttendanceStatus,
   AttendanceRole,
   DivisionId,
+  EmployeeGender,
   ProductionTypeId,
 } from "@/types/operations";
 import type { Report, ReportStatus } from "@/types/report";
@@ -13,6 +14,7 @@ export interface EmployeeRow extends QueryResultRow {
   barcode: string;
   full_name: string;
   role: string;
+  gender?: EmployeeGender | null;
   is_test_record: boolean;
   created_at: string;
 }
