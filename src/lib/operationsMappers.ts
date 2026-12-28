@@ -430,6 +430,8 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
         ? {
             plasticRollEntries: report.tapiocaProduction.plasticRollEntries.map(
               (row) => ({
+                ...(row.rollType ? { rollType: row.rollType } : {}),
+                ...(row.variant ? { variant: row.variant } : {}),
                 rollCount: row.rollCount,
                 kilograms: row.kilograms,
               }),

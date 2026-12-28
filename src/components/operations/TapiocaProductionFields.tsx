@@ -6,9 +6,13 @@ import { parseMachineNumberFromLabel } from "@/lib/attendance";
 import {
   TAPIOCA_RAW_MATERIAL_KG_PER_SACK,
   tapiocaCounterProductTypes,
+  tapiocaPlasticRollTypes,
+  tapiocaPlasticRollVariants,
   tapiocaProductTypes,
   tapiocaRawMaterialTypes,
   tapiocaStaffTaskOptions,
+  type TapiocaPlasticRollType,
+  type TapiocaPlasticRollVariant,
   type TapiocaProductType,
   type TapiocaProductionFormValues,
 } from "@/types/tapiocaProduction";
@@ -412,34 +416,128 @@ export default function TapiocaProductionFields({
     return Math.round(total * 100) / 100;
   };
 
-  const updateConveyorEntries = (
-    nextEntries: TapiocaProductionFormValues["conveyorEntries"],
-  ) => {
-    const safeEntries =
-      nextEntries.length > 0 ? nextEntries : [{ counter: "", difference: "" }];
-    const totalCounter = sumIntInputs(safeEntries.map((row) => row.counter));
-    const totalDiff = sumIntInputs(safeEntries.map((row) => row.difference));
-    onChange({
-      ...value,
-      conveyorEntries: safeEntries,
-      conveyorCounter: totalCounter === null ? "" : String(totalCounter),
-      counterDifference: totalDiff === null ? "" : String(totalDiff),
+  const [activeRollType, setActiveRollType] =
+    useState<TapiocaPlasticRollType>(() => {
+      const firstTyped = value.plasticRollEntries.find((row) => row.rollType);
+      return firstTyped && firstTyped.rollType ? firstTyped.rollType : "Single";
     });
-  };
+  const [activeRollVariant, setActiveRollVariant] =
+    useState<TapiocaPlasticRollVariant>(() => {
+      const firstVariant = value.plasticRollEntries.find((row) => row.variant);
+      return firstVariant && firstVariant.variant
+        ? firstVariant.variant
+        : tapiocaPlasticRollVariants[0];
+    });
 
   const updatePlasticRollEntries = (
     nextEntries: TapiocaProductionFormValues["plasticRollEntries"],
   ) => {
-    const safeEntries =
-      nextEntries.length > 0 ? nextEntries : [{ rollCount: "", kilograms: "" }];
-    const totalRolls = sumIntInputs(safeEntries.map((row) => row.rollCount));
-    const totalKg = sumDecimalInputs(safeEntries.map((row) => row.kilograms));
+    const totalRolls = sumIntInputs(nextEntries.map((row) => row.rollCount));
+    const totalKg = sumDecimalInputs(nextEntries.map((row) => row.kilograms));
     onChange({
       ...value,
-      plasticRollEntries: safeEntries,
+      plasticRollEntries: nextEntries,
       plasticRollCount: totalRolls === null ? "" : String(totalRolls),
       plasticRollKilograms: totalKg === null ? "" : String(totalKg),
     });
+  };
+
+  const activePlasticRollIndices = value.plasticRollEntries.reduce<number[]>(
+    (acc, row, idx) => {
+      if (
+        row.rollType === activeRollType &&
+        row.variant === activeRollVariant
+      ) {
+        acc.push(idx);
+      }
+      return acc;
+    },
+    [],
+  );
+
+  const legacyPlasticRollIndices = value.plasticRollEntries.reduce<number[]>(
+    (acc, row, idx) => {
+      if (!row.rollType || !row.variant) {
+        acc.push(idx);
+      }
+      return acc;
+    },
+    [],
+  );
+
+  const updateActivePlasticRollRow = (
+    localRowIndex: number,
+    field: "rollCount" | "kilograms",
+    nextVal: string,
+  ) => {
+    const existingGlobalIndex = activePlasticRollIndices[localRowIndex];
+    if (existingGlobalIndex === undefined) {
+      if (!nextVal.trim()) return;
+      updatePlasticRollEntries([
+        ...value.plasticRollEntries,
+        {
+          rollType: activeRollType,
+          variant: activeRollVariant,
+          rollCount: field === "rollCount" ? nextVal : "",
+          kilograms: field === "kilograms" ? nextVal : "",
+        },
+      ]);
+      return;
+    }
+
+    const updated = value.plasticRollEntries
+      .map((row, idx) =>
+        idx === existingGlobalIndex ? { ...row, [field]: nextVal } : row,
+      )
+      .filter((row, idx) => {
+        if (idx !== existingGlobalIndex) return true;
+        // Keep additional rows while user is editing them, only drop if single row became completely empty
+        if (activePlasticRollIndices.length === 1) {
+          return row.rollCount.trim() !== "" || row.kilograms.trim() !== "";
+        }
+        return true;
+      });
+    updatePlasticRollEntries(updated);
+  };
+
+  const addActivePlasticRollRow = () => {
+    if (value.plasticRollEntries.length >= 20) return;
+    if (activePlasticRollIndices.length === 0) {
+      // Create 2 rows so clicking Tambah Baris from an empty slot immediately shows 2 rows
+      updatePlasticRollEntries([
+        ...value.plasticRollEntries,
+        {
+          rollType: activeRollType,
+          variant: activeRollVariant,
+          rollCount: "",
+          kilograms: "",
+        },
+        {
+          rollType: activeRollType,
+          variant: activeRollVariant,
+          rollCount: "",
+          kilograms: "",
+        },
+      ]);
+      return;
+    }
+    updatePlasticRollEntries([
+      ...value.plasticRollEntries,
+      {
+        rollType: activeRollType,
+        variant: activeRollVariant,
+        rollCount: "",
+        kilograms: "",
+      },
+    ]);
+  };
+
+  const removeActivePlasticRollRow = (localRowIndex: number) => {
+    const existingGlobalIndex = activePlasticRollIndices[localRowIndex];
+    if (existingGlobalIndex === undefined) return;
+    updatePlasticRollEntries(
+      value.plasticRollEntries.filter((_, idx) => idx !== existingGlobalIndex),
+    );
   };
 
   const scrollToSection = (sectionId: string) => {
@@ -903,94 +1001,16 @@ export default function TapiocaProductionFields({
         )}
       </section>
 
-      <section className="grid gap-4 border-t border-slate-100 p-5 lg:grid-cols-2">
-        {/* Counter Conveyor (multi-row manual) */}
+      <section className="border-t border-slate-100 p-5">
+        {/* Plastik Roll: Jenis Roll (Single / Multi) -> Varian (2 kg, 1 kg, 500 gr, 200 gr) -> Jumlah & Berat */}
         <div className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h4 className="text-sm font-semibold text-slate-900">
-                Counter Conveyor
+                Plastik Roll (Single / Multi &amp; Varian)
               </h4>
               <p className="mt-0.5 text-xs text-slate-500">
-                Klik Tambah Baris jika ada lebih dari satu pencatatan counter conveyor.
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="xs"
-              disabled={value.conveyorEntries.length >= 20}
-              onClick={() =>
-                updateConveyorEntries([
-                  ...value.conveyorEntries,
-                  { counter: "", difference: "" },
-                ])
-              }
-            >
-              <Plus size={13} /> Tambah Baris
-            </Button>
-          </div>
-
-          <div className="mt-3 space-y-2.5">
-            {value.conveyorEntries.map((row, index) => (
-              <div
-                key={index}
-                className="grid gap-2.5 sm:grid-cols-[1fr_auto]"
-              >
-                <FieldLabel
-                  label={
-                    value.conveyorEntries.length > 1
-                      ? `Counter conveyor ${index + 1}`
-                      : "Counter conveyor"
-                  }
-                >
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={row.counter}
-                    onChange={(event) =>
-                      updateConveyorEntries(
-                        value.conveyorEntries.map((item, idx) =>
-                          idx === index
-                            ? { ...item, counter: event.target.value }
-                            : item,
-                        ),
-                      )
-                    }
-                    placeholder="0"
-                    className={`${controlCompactClass} tabular min-h-9`}
-                  />
-                </FieldLabel>
-                <Button
-                  type="button"
-                  variant="danger-outline"
-                  size="xs"
-                  disabled={value.conveyorEntries.length <= 1}
-                  onClick={() =>
-                    updateConveyorEntries(
-                      value.conveyorEntries.filter((_, idx) => idx !== index),
-                    )
-                  }
-                  className="self-end min-h-9"
-                  aria-label={`Hapus counter conveyor baris ${index + 1}`}
-                >
-                  <Trash2 size={13} />
-                </Button>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Plastik Roll: Jumlah Roll & Berat Kg (multi-row manual) */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h4 className="text-sm font-semibold text-slate-900">
-                Plastik Roll (Jumlah &amp; Berat)
-              </h4>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Klik Tambah Baris Roll jika ada lebih dari satu pencatatan plastik roll.
+                Pilih jenis roll (Single atau Multi), lalu pilih varian (2 kg, 1 kg, 500 gr, atau 200 gr) untuk mengisi jumlah roll dan beratnya (kg). Data tiap jenis &amp; varian otomatis tersimpan saat berpindah pilihan.
               </p>
             </div>
             <Button
@@ -998,92 +1018,319 @@ export default function TapiocaProductionFields({
               variant="secondary"
               size="xs"
               disabled={value.plasticRollEntries.length >= 20}
-              onClick={() =>
-                updatePlasticRollEntries([
-                  ...value.plasticRollEntries,
-                  { rollCount: "", kilograms: "" },
-                ])
-              }
+              onClick={addActivePlasticRollRow}
             >
-              <Plus size={13} /> Tambah Baris Roll
+              <Plus size={13} /> Tambah Baris
             </Button>
           </div>
 
-          <div className="mt-3 space-y-2.5">
-            {value.plasticRollEntries.map((row, index) => (
-              <div
-                key={index}
-                className="grid gap-2.5 sm:grid-cols-[1fr_1fr_auto]"
-              >
-                <FieldLabel
-                  label={
-                    value.plasticRollEntries.length > 1
-                      ? `Jumlah roll ${index + 1} (roll)`
-                      : "Jumlah roll plastik (roll)"
-                  }
-                >
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={row.rollCount}
-                    onChange={(event) =>
-                      updatePlasticRollEntries(
-                        value.plasticRollEntries.map((item, idx) =>
-                          idx === index
-                            ? { ...item, rollCount: event.target.value }
-                            : item,
-                        ),
-                      )
-                    }
-                    placeholder="0"
-                    className={`${controlCompactClass} tabular min-h-9`}
-                  />
-                </FieldLabel>
-                <FieldLabel
-                  label={
-                    value.plasticRollEntries.length > 1
-                      ? `Berat roll ${index + 1} (kg)`
-                      : "Berat plastik roll (kg)"
-                  }
-                >
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={row.kilograms}
-                    onChange={(event) =>
-                      updatePlasticRollEntries(
-                        value.plasticRollEntries.map((item, idx) =>
-                          idx === index
-                            ? { ...item, kilograms: event.target.value }
-                            : item,
-                        ),
-                      )
-                    }
-                    placeholder="0.00"
-                    className={`${controlCompactClass} tabular min-h-9`}
-                  />
-                </FieldLabel>
-                <Button
-                  type="button"
-                  variant="danger-outline"
-                  size="xs"
-                  disabled={value.plasticRollEntries.length <= 1}
-                  onClick={() =>
-                    updatePlasticRollEntries(
-                      value.plasticRollEntries.filter(
-                        (_, idx) => idx !== index,
-                      ),
-                    )
-                  }
-                  className="self-end min-h-9"
-                  aria-label={`Hapus plastik roll baris ${index + 1}`}
-                >
-                  <Trash2 size={13} />
-                </Button>
+          {/* Step 1: Pilih Jenis Roll (Single / Multi) */}
+          <div className="mt-3.5 space-y-2.5">
+            <div>
+              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                1. Jenis Roll
+              </span>
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {tapiocaPlasticRollTypes.map((rollType) => {
+                  const isFilled = value.plasticRollEntries.some(
+                    (row) =>
+                      row.rollType === rollType &&
+                      (row.rollCount.trim() !== "" ||
+                        row.kilograms.trim() !== ""),
+                  );
+                  const isSelected = activeRollType === rollType;
+                  return (
+                    <button
+                      key={rollType}
+                      type="button"
+                      onClick={() => setActiveRollType(rollType)}
+                      className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                        isSelected
+                          ? "border-brand-600 bg-brand-600 text-white shadow-2xs"
+                          : isFilled
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:bg-brand-50/50"
+                      }`}
+                    >
+                      {isFilled && (
+                        <CheckCircle2
+                          size={13}
+                          className={
+                            isSelected ? "text-emerald-200" : "text-emerald-600"
+                          }
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>{rollType}</span>
+                      {isFilled && (
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                            isSelected
+                              ? "bg-white/20 text-white"
+                              : "bg-emerald-200/70 text-emerald-900"
+                          }`}
+                        >
+                          Terisi
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
-            ))}
+            </div>
+
+            {/* Step 2: Pilih Varian Plastik Roll (2 kg, 1 kg, 500 gr, 200 gr) */}
+            <div>
+              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                2. Varian Roll ({activeRollType})
+              </span>
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {tapiocaPlasticRollVariants.map((variant) => {
+                  const isFilled = value.plasticRollEntries.some(
+                    (row) =>
+                      row.rollType === activeRollType &&
+                      row.variant === variant &&
+                      (row.rollCount.trim() !== "" ||
+                        row.kilograms.trim() !== ""),
+                  );
+                  const isSelected = activeRollVariant === variant;
+                  return (
+                    <button
+                      key={variant}
+                      type="button"
+                      onClick={() => setActiveRollVariant(variant)}
+                      className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        isSelected
+                          ? "border-brand-600 bg-brand-600 text-white shadow-2xs"
+                          : isFilled
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:bg-brand-50/50"
+                      }`}
+                    >
+                      {isFilled && (
+                        <CheckCircle2
+                          size={13}
+                          className={
+                            isSelected ? "text-emerald-200" : "text-emerald-600"
+                          }
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>{variant}</span>
+                      {isFilled && (
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                            isSelected
+                              ? "bg-white/20 text-white"
+                              : "bg-emerald-200/70 text-emerald-900"
+                          }`}
+                        >
+                          Terisi
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Step 3: Input Jumlah Roll & Berat untuk pilihan aktif */}
+          <div className="mt-3.5 rounded-lg border border-slate-200 bg-white p-3.5">
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-800">
+                Input Plastik Roll — {activeRollType} · {activeRollVariant}
+              </span>
+            </div>
+            <div className="space-y-2.5">
+              {(activePlasticRollIndices.length > 0
+                ? activePlasticRollIndices.map(
+                    (globalIdx) => value.plasticRollEntries[globalIdx],
+                  )
+                : [
+                    {
+                      rollType: activeRollType,
+                      variant: activeRollVariant,
+                      rollCount: "",
+                      kilograms: "",
+                    },
+                  ]
+              ).map((row, localIndex, arr) => (
+                <div
+                  key={`${activeRollType}-${activeRollVariant}-${localIndex}`}
+                  className="grid gap-2.5 sm:grid-cols-[1fr_1fr_auto]"
+                >
+                  <FieldLabel
+                    label={
+                      arr.length > 1
+                        ? `Jumlah roll ${localIndex + 1} (roll)`
+                        : "Jumlah roll plastik (roll)"
+                    }
+                  >
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={row.rollCount}
+                      onChange={(event) =>
+                        updateActivePlasticRollRow(
+                          localIndex,
+                          "rollCount",
+                          event.target.value,
+                        )
+                      }
+                      placeholder="0"
+                      className={`${controlCompactClass} tabular min-h-9`}
+                    />
+                  </FieldLabel>
+                  <FieldLabel
+                    label={
+                      arr.length > 1
+                        ? `Berat roll ${localIndex + 1} (kg)`
+                        : "Berat plastik roll (kg)"
+                    }
+                  >
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={row.kilograms}
+                      onChange={(event) =>
+                        updateActivePlasticRollRow(
+                          localIndex,
+                          "kilograms",
+                          event.target.value,
+                        )
+                      }
+                      placeholder="0.00"
+                      className={`${controlCompactClass} tabular min-h-9`}
+                    />
+                  </FieldLabel>
+                  <Button
+                    type="button"
+                    variant="danger-outline"
+                    size="xs"
+                    disabled={
+                      activePlasticRollIndices.length === 0 &&
+                      !row.rollCount.trim() &&
+                      !row.kilograms.trim()
+                    }
+                    onClick={() => removeActivePlasticRollRow(localIndex)}
+                    className="self-end min-h-9"
+                    aria-label={`Hapus plastik roll ${activeRollType} ${activeRollVariant} baris ${localIndex + 1}`}
+                  >
+                    <Trash2 size={13} />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Legacy rows fallback (only shown when editing older reports without rollType/variant) */}
+          {legacyPlasticRollIndices.length > 0 && (
+            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
+              <p className="font-semibold">
+                Catatan Plastik Roll Lama (belum ada jenis Single/Multi atau varian):
+              </p>
+              <div className="mt-2 space-y-2">
+                {legacyPlasticRollIndices.map((globalIdx) => {
+                  const row = value.plasticRollEntries[globalIdx];
+                  return (
+                    <div
+                      key={globalIdx}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-white px-2.5 py-1.5"
+                    >
+                      <span className="tabular">
+                        {row.rollType || "Tanpa jenis"} ·{" "}
+                        {row.variant || "Tanpa varian"}:{" "}
+                        <strong>{row.rollCount || "0"} roll</strong> ·{" "}
+                        <strong>{row.kilograms || "0"} kg</strong>
+                      </span>
+                      <Button
+                        type="button"
+                        variant="danger-outline"
+                        size="xs"
+                        onClick={() =>
+                          updatePlasticRollEntries(
+                            value.plasticRollEntries.filter(
+                              (_, idx) => idx !== globalIdx,
+                            ),
+                          )
+                        }
+                      >
+                        <Trash2 size={12} /> Hapus
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Ringkasan Total & Rincian per Jenis + Varian */}
+          <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-950">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold">
+                Total Plastik Roll (Semua Jenis &amp; Varian):
+              </span>
+              <span className="tabular font-semibold">
+                {value.plasticRollCount
+                  ? `${value.plasticRollCount} roll`
+                  : "0 roll"}{" "}
+                ·{" "}
+                {value.plasticRollKilograms
+                  ? `${value.plasticRollKilograms} kg`
+                  : "0 kg"}
+              </span>
+            </div>
+            {tapiocaPlasticRollTypes.some((rt) =>
+              tapiocaPlasticRollVariants.some((v) =>
+                value.plasticRollEntries.some(
+                  (row) =>
+                    row.rollType === rt &&
+                    row.variant === v &&
+                    (row.rollCount.trim() !== "" ||
+                      row.kilograms.trim() !== ""),
+                ),
+              ),
+            ) && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {tapiocaPlasticRollTypes.map((rt) =>
+                  tapiocaPlasticRollVariants.map((v) => {
+                    const matching = value.plasticRollEntries.filter(
+                      (row) =>
+                        row.rollType === rt &&
+                        row.variant === v &&
+                        (row.rollCount.trim() !== "" ||
+                          row.kilograms.trim() !== ""),
+                    );
+                    if (matching.length === 0) return null;
+                    const varRolls = sumIntInputs(
+                      matching.map((r) => r.rollCount),
+                    );
+                    const varKg = sumDecimalInputs(
+                      matching.map((r) => r.kilograms),
+                    );
+                    return (
+                      <button
+                        key={`${rt}-${v}`}
+                        type="button"
+                        onClick={() => {
+                          setActiveRollType(rt);
+                          setActiveRollVariant(v);
+                        }}
+                        className="tabular rounded-md border border-emerald-200 bg-white px-2 py-1 text-[11px] font-medium text-emerald-900 hover:border-brand-300"
+                      >
+                        <strong className="text-emerald-800">
+                          {rt} · {v}:
+                        </strong>{" "}
+                        {varRolls ?? 0} roll / {varKg ?? 0} kg
+                      </button>
+                    );
+                  }),
+                )}
+              </div>
+            )}
           </div>
         </div>
       </section>

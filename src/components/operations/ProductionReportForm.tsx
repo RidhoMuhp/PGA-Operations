@@ -1873,9 +1873,12 @@ export default function ProductionReportForm({
         }));
       const activePlasticRollEntries = tapioca.plasticRollEntries
         .filter(
-          (row) => row.rollCount.trim() !== "" || row.kilograms.trim() !== "",
+          (row) =>
+            row.rollCount.trim() !== "" || row.kilograms.trim() !== "",
         )
         .map((row) => ({
+          rollType: row.rollType || null,
+          variant: row.variant || null,
           rollCount: parseAmount(row.rollCount, true),
           kilograms: parseAmount(row.kilograms, false),
         }));
@@ -2015,9 +2018,11 @@ export default function ProductionReportForm({
           : {}),
         ...(plasticRollCount !== null ? { plasticRollCount } : {}),
         plasticRollKilograms,
-        ...(activePlasticRollEntries.length > 1
+        ...(activePlasticRollEntries.length > 0
           ? {
               plasticRollEntries: activePlasticRollEntries.map((row) => ({
+                ...(row.rollType ? { rollType: row.rollType } : {}),
+                ...(row.variant ? { variant: row.variant } : {}),
                 rollCount: row.rollCount ?? null,
                 kilograms: row.kilograms ?? null,
               })),
@@ -2093,9 +2098,6 @@ export default function ProductionReportForm({
               missing.push(`Tugas Tumpah (${label}): pilih mesin tumpah`);
             }
           }
-        }
-        if (tapiocaProduction.conveyorCounter === null) {
-          missing.push("Counter conveyor");
         }
         if (tapiocaProduction.plasticRollKilograms === null) {
           missing.push("Berat plastik roll (kg)");

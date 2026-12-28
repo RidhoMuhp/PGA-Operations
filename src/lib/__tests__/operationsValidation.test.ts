@@ -497,10 +497,14 @@ describe("operationsValidation", () => {
           color: "hijau",
         },
       ],
-      conveyorCounter: 1000,
+      conveyorCounter: null,
       counterDifference: null,
       plasticRollCount: 4,
       plasticRollKilograms: 32.5,
+      plasticRollEntries: [
+        { rollType: "Single", variant: "2 kg", rollCount: 2, kilograms: 18 },
+        { rollType: "Multi", variant: "500 gr", rollCount: 2, kilograms: 14.5 },
+      ],
       wasteTotals: {
         rejectSheets: 0,
         wastePeKg: 0,
@@ -527,6 +531,11 @@ describe("operationsValidation", () => {
       ],
     });
     expect(parsedWithVariants).not.toBeNull();
+    expect(parsedWithVariants?.conveyorCounter).toBeNull();
+    expect(parsedWithVariants?.plasticRollEntries).toEqual([
+      { rollType: "Single", variant: "2 kg", rollCount: 2, kilograms: 18 },
+      { rollType: "Multi", variant: "500 gr", rollCount: 2, kilograms: 14.5 },
+    ]);
     expect(parsedWithVariants?.rawMaterials).toEqual([
       { materialType: "Tapioka", kilograms: 350, sacks: 14 },
     ]);

@@ -1411,17 +1411,23 @@ export function renderDetailLaporanSheet(
       addKeyValueRows([
         { label: "Operator mesin", value: tp.operatorNames.join(", ") || "—" },
         { label: "Teknisi", value: tp.technicianNames.join(", ") || "—" },
-        {
-          label: "Counter conveyor",
-          value:
-            tp.conveyorCounterEntries && tp.conveyorCounterEntries.length > 1
-              ? `${tp.conveyorCounter?.toLocaleString("id-ID") ?? "—"} (${tp.conveyorCounterEntries.map((e, i) => `#${i + 1}: ${e.counter?.toLocaleString("id-ID") ?? "—"}`).join(" · ")})`
-              : (tp.conveyorCounter ?? "—"),
-          numFmt:
-            tp.conveyorCounterEntries && tp.conveyorCounterEntries.length > 1
-              ? undefined
-              : "#,##0",
-        },
+        ...(tp.conveyorCounter !== null && tp.conveyorCounter !== undefined
+          ? [
+              {
+                label: "Counter conveyor",
+                value:
+                  tp.conveyorCounterEntries &&
+                  tp.conveyorCounterEntries.length > 1
+                    ? `${tp.conveyorCounter.toLocaleString("id-ID")} (${tp.conveyorCounterEntries.map((e, i) => `#${i + 1}: ${e.counter?.toLocaleString("id-ID") ?? "—"}`).join(" · ")})`
+                    : tp.conveyorCounter,
+                numFmt:
+                  tp.conveyorCounterEntries &&
+                  tp.conveyorCounterEntries.length > 1
+                    ? undefined
+                    : "#,##0",
+              },
+            ]
+          : []),
         ...(tp.counterDifference !== null && tp.counterDifference !== undefined
           ? [
               {
@@ -1432,7 +1438,7 @@ export function renderDetailLaporanSheet(
             ]
           : []),
         {
-          label: "Plastik roll (jumlah & berat)",
+          label: "Plastik roll (varian, jumlah & berat)",
           value: (() => {
             const summary =
               tp.plasticRollKilograms !== null &&
@@ -1445,12 +1451,20 @@ export function renderDetailLaporanSheet(
                     tp.plasticRollCount !== undefined
                   ? `${tp.plasticRollCount.toLocaleString("id-ID")} roll`
                   : "—";
-            if (tp.plasticRollEntries && tp.plasticRollEntries.length > 1) {
+            if (
+              tp.plasticRollEntries &&
+              (tp.plasticRollEntries.length > 1 ||
+                tp.plasticRollEntries.some((e) =>
+                  Boolean(e.rollType || e.variant),
+                ))
+            ) {
               const detail = tp.plasticRollEntries
-                .map(
-                  (e, i) =>
-                    `#${i + 1}: ${e.rollCount?.toLocaleString("id-ID") ?? "—"} roll (${e.kilograms?.toLocaleString("id-ID") ?? "—"} kg)`,
-                )
+                .map((e, i) => {
+                  const labelParts = [e.rollType, e.variant].filter(Boolean);
+                  const prefix =
+                    labelParts.length > 0 ? labelParts.join(" · ") : `#${i + 1}`;
+                  return `${prefix}: ${e.rollCount?.toLocaleString("id-ID") ?? "—"} roll (${e.kilograms?.toLocaleString("id-ID") ?? "—"} kg)`;
+                })
                 .join(" · ");
               return `${summary} (${detail})`;
             }

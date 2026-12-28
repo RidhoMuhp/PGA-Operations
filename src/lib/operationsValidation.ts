@@ -34,9 +34,13 @@ import {
 } from "@/types/cinnamonProduction";
 import {
   tapiocaCounterProductTypes,
+  tapiocaPlasticRollTypes,
+  tapiocaPlasticRollVariants,
   tapiocaProductTypes,
   tapiocaRawMaterialTypes,
   tapiocaStaffTaskOptions,
+  type TapiocaPlasticRollType,
+  type TapiocaPlasticRollVariant,
   type TapiocaProduction,
   type TapiocaWasteTotals,
 } from "@/types/tapiocaProduction";
@@ -940,8 +944,14 @@ export function parseTapiocaProduction(
             return allowedType ? [allowedType] : [];
           })
         : [];
-  const parsedConveyorCounter = parseNonNegativeAmount(conveyorCounter, true);
-  const parsedCounterDifference = parseSignedAmount(counterDifference, true);
+  const parsedConveyorCounter =
+    conveyorCounter === undefined
+      ? null
+      : parseNonNegativeAmount(conveyorCounter, true);
+  const parsedCounterDifference =
+    counterDifference === undefined
+      ? null
+      : parseSignedAmount(counterDifference, true);
   const parsedPlasticRollCount =
     plasticRollCount === undefined
       ? null
@@ -980,7 +990,36 @@ export function parseTapiocaProduction(
       const rollCount = parseNonNegativeAmount(entry.rollCount, true);
       const kilograms = parseNonNegativeAmount(entry.kilograms, false);
       if (rollCount === undefined || kilograms === undefined) return null;
-      parsedPlasticRollEntries.push({ rollCount, kilograms });
+      let rollType: TapiocaPlasticRollType | undefined;
+      if (
+        entry.rollType !== undefined &&
+        entry.rollType !== null &&
+        entry.rollType !== ""
+      ) {
+        const matchedType = tapiocaPlasticRollTypes.find(
+          (candidate) => candidate === entry.rollType,
+        );
+        if (!matchedType) return null;
+        rollType = matchedType;
+      }
+      let variant: TapiocaPlasticRollVariant | undefined;
+      if (
+        entry.variant !== undefined &&
+        entry.variant !== null &&
+        entry.variant !== ""
+      ) {
+        const matched = tapiocaPlasticRollVariants.find(
+          (candidate) => candidate === entry.variant,
+        );
+        if (!matched) return null;
+        variant = matched;
+      }
+      parsedPlasticRollEntries.push({
+        ...(rollType ? { rollType } : {}),
+        ...(variant ? { variant } : {}),
+        rollCount,
+        kilograms,
+      });
     }
   }
 
@@ -1380,7 +1419,6 @@ function isCompleteTapiocaProduction(
             (row.sewingMachineNumber !== null && row.color)) &&
           (row.task !== "tumpah" || row.machineNumber !== null),
       ) &&
-      value.conveyorCounter !== null &&
       value.plasticRollKilograms !== null &&
       value.wasteRecords.every((row) => {
         const hasWaste = [row.usedLeavesKg, row.peSheets].some(

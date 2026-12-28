@@ -17,6 +17,23 @@ export const tapiocaCounterProductTypes = [
 export const tapiocaRawMaterialTypes = ["Tapioka"] as const;
 export const TAPIOCA_RAW_MATERIAL_KG_PER_SACK = 50;
 
+/** Pilihan jenis roll plastik (Single / Multi) pada laporan produksi Tapioka. */
+export const tapiocaPlasticRollTypes = ["Single", "Multi"] as const;
+
+export type TapiocaPlasticRollType =
+  (typeof tapiocaPlasticRollTypes)[number];
+
+/** Pilihan varian plastik roll pada laporan produksi Tapioka. */
+export const tapiocaPlasticRollVariants = [
+  "2 kg",
+  "1 kg",
+  "500 gr",
+  "200 gr",
+] as const;
+
+export type TapiocaPlasticRollVariant =
+  (typeof tapiocaPlasticRollVariants)[number];
+
 export const tapiocaStaffTaskOptions = [
   { value: "packing", label: "Packing" },
   { value: "tumpah", label: "Tumpah" },
@@ -65,6 +82,8 @@ export interface TapiocaConveyorEntry {
 }
 
 export interface TapiocaPlasticRollEntry {
+  rollType?: TapiocaPlasticRollType | null;
+  variant?: TapiocaPlasticRollVariant | null;
   rollCount: number | null;
   kilograms: number | null;
 }
@@ -128,6 +147,8 @@ export interface TapiocaProductionFormValues {
   plasticRollCount: string;
   plasticRollKilograms: string;
   plasticRollEntries: {
+    rollType: TapiocaPlasticRollType | "";
+    variant: TapiocaPlasticRollVariant | "";
     rollCount: string;
     kilograms: string;
   }[];
@@ -218,15 +239,24 @@ export function createTapiocaProductionFormValues(
     plasticRollKilograms: toInput(saved?.plasticRollKilograms),
     plasticRollEntries: saved?.plasticRollEntries?.length
       ? saved.plasticRollEntries.map((row) => ({
+          rollType: row.rollType ?? "",
+          variant: row.variant ?? "",
           rollCount: toInput(row.rollCount),
           kilograms: toInput(row.kilograms),
         }))
-      : [
-          {
-            rollCount: toInput(saved?.plasticRollCount),
-            kilograms: toInput(saved?.plasticRollKilograms),
-          },
-        ],
+      : saved?.plasticRollCount !== null &&
+            saved?.plasticRollCount !== undefined ||
+          (saved?.plasticRollKilograms !== null &&
+            saved?.plasticRollKilograms !== undefined)
+        ? [
+            {
+              rollType: "",
+              variant: "",
+              rollCount: toInput(saved?.plasticRollCount),
+              kilograms: toInput(saved?.plasticRollKilograms),
+            },
+          ]
+        : [],
     wasteTotals: {
       rejectSheets: toInput(saved?.wasteTotals.rejectSheets),
       wastePeKg: toInput(saved?.wasteTotals.wastePeKg),

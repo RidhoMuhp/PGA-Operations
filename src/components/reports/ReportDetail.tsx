@@ -1315,23 +1315,26 @@ export default function ReportDetail({
                     {tapiocaProduction.technicianNames.join(", ") || "—"}
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Counter conveyor</dt>
-                  <dd className="tabular mt-1 font-medium text-slate-900">
-                    {tapiocaProduction.conveyorCounter?.toLocaleString("id-ID") ?? "—"}
-                    {tapiocaProduction.conveyorCounterEntries &&
-                      tapiocaProduction.conveyorCounterEntries.length > 1 && (
-                        <p className="mt-0.5 text-[11px] font-normal text-slate-500">
-                          {tapiocaProduction.conveyorCounterEntries
-                            .map(
-                              (entry, i) =>
-                                `#${i + 1}: ${entry.counter?.toLocaleString("id-ID") ?? "—"}`,
-                            )
-                            .join(" · ")}
-                        </p>
-                      )}
-                  </dd>
-                </div>
+                {tapiocaProduction.conveyorCounter !== null &&
+                  tapiocaProduction.conveyorCounter !== undefined && (
+                    <div>
+                      <dt className="text-xs text-slate-500">Counter conveyor</dt>
+                      <dd className="tabular mt-1 font-medium text-slate-900">
+                        {tapiocaProduction.conveyorCounter.toLocaleString("id-ID")}
+                        {tapiocaProduction.conveyorCounterEntries &&
+                          tapiocaProduction.conveyorCounterEntries.length > 1 && (
+                            <p className="mt-0.5 text-[11px] font-normal text-slate-500">
+                              {tapiocaProduction.conveyorCounterEntries
+                                .map(
+                                  (entry, i) =>
+                                    `#${i + 1}: ${entry.counter?.toLocaleString("id-ID") ?? "—"}`,
+                                )
+                                .join(" · ")}
+                            </p>
+                          )}
+                      </dd>
+                    </div>
+                  )}
                 {tapiocaProduction.counterDifference !== null &&
                   tapiocaProduction.counterDifference !== undefined && (
                     <div>
@@ -1345,7 +1348,7 @@ export default function ReportDetail({
                   )}
                 <div className="sm:col-span-2">
                   <dt className="text-xs text-slate-500">
-                    Plastik roll (jumlah &amp; berat)
+                    Plastik roll (varian, jumlah &amp; berat)
                   </dt>
                   <dd className="tabular mt-1 font-medium text-slate-900">
                     {tapiocaProduction.plasticRollCount !== null &&
@@ -1361,13 +1364,23 @@ export default function ReportDetail({
                       "—"}{" "}
                     kg
                     {tapiocaProduction.plasticRollEntries &&
-                      tapiocaProduction.plasticRollEntries.length > 1 && (
+                      (tapiocaProduction.plasticRollEntries.length > 1 ||
+                        tapiocaProduction.plasticRollEntries.some(
+                          (entry) => Boolean(entry.rollType || entry.variant),
+                        )) && (
                         <p className="mt-0.5 text-[11px] font-normal text-slate-500">
                           {tapiocaProduction.plasticRollEntries
-                            .map(
-                              (entry, i) =>
-                                `#${i + 1}: ${entry.rollCount?.toLocaleString("id-ID") ?? "—"} roll (${entry.kilograms?.toLocaleString("id-ID") ?? "—"} kg)`,
-                            )
+                            .map((entry, i) => {
+                              const labelParts = [
+                                entry.rollType,
+                                entry.variant,
+                              ].filter(Boolean);
+                              const prefix =
+                                labelParts.length > 0
+                                  ? labelParts.join(" · ")
+                                  : `#${i + 1}`;
+                              return `${prefix}: ${entry.rollCount?.toLocaleString("id-ID") ?? "—"} roll (${entry.kilograms?.toLocaleString("id-ID") ?? "—"} kg)`;
+                            })
                             .join(" · ")}
                         </p>
                       )}
