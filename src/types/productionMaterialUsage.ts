@@ -5,6 +5,9 @@ export const productionMaterialTypes = [
   "Mekar Mas",
   "Sagu",
   "Tereos",
+  "Terong",
+  "Mayora",
+  "BMN",
 ] as const;
 
 export type ProductionMaterialType = (typeof productionMaterialTypes)[number];

@@ -16,6 +16,7 @@ import {
 import { handoverProductTypes } from "@/types/productionHandover";
 import { productionMaterialTypes } from "@/types/productionMaterialUsage";
 import { productionWeighingProductTypes } from "@/types/productionWeighing";
+import { machineUsageSlots } from "@/types/threadUsage";
 
 function makeMaterialUsagePayload() {
   return {
@@ -629,5 +630,87 @@ describe("operationsValidation", () => {
     });
     expect(parsed35).not.toBeNull();
     expect(parsed35?.plasticRollEntries).toHaveLength(35);
+  });
+
+  it("supports Terong, Mayora, and BMN raw materials and grouped benang/karung machine slots (1kg M1-7, 500gr M3/8/11, 2kg M7)", () => {
+    const makeEmptyMachines = () =>
+      Array.from({ length: 13 }, (_, idx) => ({
+        machineNumber: idx + 1,
+        openingStock: 0,
+        palletQuantities: Array.from({ length: 20 }, () => 0),
+        used: 0,
+        remaining: 0,
+      }));
+
+    const parsedMaterials = parseProductionMaterialUsage({
+      materials: [
+        { materialType: "Terong", machines: makeEmptyMachines() },
+        { materialType: "Mayora", machines: makeEmptyMachines() },
+        { materialType: "BMN", machines: makeEmptyMachines() },
+      ],
+    });
+    expect(parsedMaterials).not.toBeNull();
+    expect(parsedMaterials?.materials.map((m) => m.materialType)).toEqual([
+      "SPM",
+      "CAM",
+      "Mekar Mas",
+      "Sagu",
+      "Tereos",
+      "Terong",
+      "Mayora",
+      "BMN",
+    ]);
+
+    const groupedThreadRows = machineUsageSlots.map((slot, idx) => ({
+      machine: slot.machine,
+      variant: slot.variant,
+      ...(idx === 0 || idx === 7 || idx === 10 ? { color: "Hijau" as const } : {}),
+      openingStock: idx === 0 || idx === 7 || idx === 10 ? 5 : 0,
+      added: 0,
+      used: idx === 0 || idx === 7 || idx === 10 ? 2 : 0,
+      remaining: idx === 0 || idx === 7 || idx === 10 ? 3 : 0,
+    }));
+
+    const threadReport = parseReportSubmission({
+      reportName: "Pemakaian Benang",
+      department: "Produksi",
+      divisionId: "production",
+      reportTypeSlug: "pemakaian-benang",
+      reportDate: "2026-12-28",
+      submittedBy: "SPV Produksi",
+      status: "submitted",
+      machineUsage: groupedThreadRows,
+    });
+    expect(threadReport).not.toBeNull();
+    expect(threadReport?.machineUsage).toHaveLength(11);
+    expect(threadReport?.machineUsage?.[7]).toMatchObject({
+      machine: 3,
+      variant: "500 gr",
+    });
+    expect(threadReport?.machineUsage?.[10]).toMatchObject({
+      machine: 7,
+      variant: "2 kg",
+    });
+
+    const groupedBagRows = machineUsageSlots.map((slot) => ({
+      machine: slot.machine,
+      variant: slot.variant,
+      openingStock: 10,
+      added: 5,
+      used: 4,
+      remaining: 11,
+    }));
+    const bagReport = parseReportSubmission({
+      reportName: "Pemakaian Karung",
+      department: "Produksi",
+      divisionId: "production",
+      reportTypeSlug: "pemakaian-karung",
+      reportDate: "2026-12-28",
+      submittedBy: "SPV Produksi",
+      status: "submitted",
+      bagUsage: groupedBagRows,
+    });
+    expect(bagReport).not.toBeNull();
+    expect(bagReport?.bagUsage).toHaveLength(11);
   });
 });

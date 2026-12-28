@@ -1,4 +1,5 @@
 import {
+  isMachineUsageVariant,
   threadColors,
   type MachineStockUsage,
   type MachineThreadUsage,
@@ -87,10 +88,12 @@ function parseMachineUsage(value: Json | undefined): MachineThreadUsage[] | unde
 
   return value.map((item) => {
     if (!isRecord(item)) throw new Error("Baris machineUsage laporan tidak valid.");
-    const { machine, color, openingStock, added, used, remaining } = item;
+    const { machine, variant, color, openingStock, added, used, remaining } = item;
     const threadColor = threadColors.find((allowedColor) => allowedColor === color);
+    const validVariant = isMachineUsageVariant(variant) ? variant : undefined;
     if (
       typeof machine !== "number" ||
+      (variant !== undefined && !validVariant) ||
       (color !== undefined && !threadColor) ||
       typeof openingStock !== "number" ||
       typeof added !== "number" ||
@@ -101,6 +104,7 @@ function parseMachineUsage(value: Json | undefined): MachineThreadUsage[] | unde
     }
     return {
       machine,
+      ...(validVariant ? { variant: validVariant } : {}),
       ...(threadColor ? { color: threadColor } : {}),
       openingStock,
       added,
@@ -116,9 +120,11 @@ function parseBagUsage(value: Json | undefined): MachineStockUsage[] | undefined
 
   return value.map((item) => {
     if (!isRecord(item)) throw new Error("Baris bagUsage laporan tidak valid.");
-    const { machine, openingStock, added, used, remaining } = item;
+    const { machine, variant, openingStock, added, used, remaining } = item;
+    const validVariant = isMachineUsageVariant(variant) ? variant : undefined;
     if (
       typeof machine !== "number" ||
+      (variant !== undefined && !validVariant) ||
       typeof openingStock !== "number" ||
       typeof added !== "number" ||
       typeof used !== "number" ||
@@ -137,7 +143,14 @@ function parseBagUsage(value: Json | undefined): MachineStockUsage[] | undefined
     ) {
       throw new Error("Kolom bagUsage laporan tidak valid.");
     }
-    return { machine, openingStock, added, used, remaining };
+    return {
+      machine,
+      ...(validVariant ? { variant: validVariant } : {}),
+      openingStock,
+      added,
+      used,
+      remaining,
+    };
   });
 }
 
@@ -284,6 +297,7 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
   if (report.machineUsage) {
     payload.machineUsage = report.machineUsage.map((usage) => ({
       machine: usage.machine,
+      ...(usage.variant ? { variant: usage.variant } : {}),
       ...(usage.color ? { color: usage.color } : {}),
       openingStock: usage.openingStock,
       added: usage.added,
@@ -294,6 +308,7 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
   if (report.bagUsage) {
     payload.bagUsage = report.bagUsage.map((usage) => ({
       machine: usage.machine,
+      ...(usage.variant ? { variant: usage.variant } : {}),
       openingStock: usage.openingStock,
       added: usage.added,
       used: usage.used,

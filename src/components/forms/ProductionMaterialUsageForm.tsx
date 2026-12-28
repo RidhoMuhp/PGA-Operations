@@ -640,6 +640,9 @@ export default function ProductionMaterialUsageForm({
       "Mekar Mas": 0,
       Sagu: 0,
       Tereos: 0,
+      Terong: 0,
+      Mayora: 0,
+      BMN: 0,
     });
 
     const rows = productionMaterialVariantOptions.map((option) => {

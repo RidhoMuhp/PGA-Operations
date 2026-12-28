@@ -906,7 +906,9 @@ function buildMachineStockSheets(
         reportNumber: report.reportNumber,
         reportDate: formatIdDate(report.reportDate),
         submittedBy: report.submittedBy,
-        machine: `Mesin ${row.machine}`,
+        machine: row.variant
+          ? `Mesin ${row.machine} (${row.variant})`
+          : `Mesin ${row.machine}`,
         ...(mode === "thread"
           ? {
               color:

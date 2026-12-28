@@ -664,10 +664,18 @@ export default function ReportDetail({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {machineUsage.map((machine) => (
-                    <tr key={machine.machine} className="hover:bg-slate-50/70">
+                  {machineUsage.map((machine, idx) => (
+                    <tr
+                      key={`${machine.variant ?? "legacy"}-${machine.machine}-${idx}`}
+                      className="hover:bg-slate-50/70"
+                    >
                       <td className="px-3.5 py-2.5 font-medium text-slate-800">
                         M{machine.machine}
+                        {machine.variant && (
+                          <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                            {machine.variant}
+                          </span>
+                        )}
                       </td>
                       <td className="px-3.5 py-2.5 text-slate-600">
                         {machine.color ?? "—"}
@@ -746,10 +754,18 @@ export default function ReportDetail({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {bagUsage.map((machine) => (
-                    <tr key={machine.machine} className="hover:bg-slate-50/70">
+                  {bagUsage.map((machine, idx) => (
+                    <tr
+                      key={`${machine.variant ?? "legacy"}-${machine.machine}-${idx}`}
+                      className="hover:bg-slate-50/70"
+                    >
                       <td className="px-3.5 py-2.5 font-medium text-slate-800">
                         M{machine.machine}
+                        {machine.variant && (
+                          <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                            {machine.variant}
+                          </span>
+                        )}
                       </td>
                       <td className="tabular px-3.5 py-2.5 text-right">
                         {machine.openingStock.toLocaleString("id-ID")}
@@ -1811,6 +1827,9 @@ export default function ReportDetail({
                               "Mekar Mas": 0,
                               Sagu: 0,
                               Tereos: 0,
+                              Terong: 0,
+                              Mayora: 0,
+                              BMN: 0,
                             };
                             let total = 0;
                             if (entry) {
@@ -1862,6 +1881,9 @@ export default function ReportDetail({
                               "Mekar Mas": 0,
                               Sagu: 0,
                               Tereos: 0,
+                              Terong: 0,
+                              Mayora: 0,
+                              BMN: 0,
                             };
                             let total = 0;
                             for (const mat of productionMaterialUsage.materials) {

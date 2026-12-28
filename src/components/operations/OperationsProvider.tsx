@@ -27,7 +27,11 @@ import type {
 import type { WasteMaterialSubmission } from "@/types/wasteMaterial";
 import { getLocalDateString } from "@/data/mockOperations";
 import { notifyPayrollSourceUpdated } from "@/lib/payroll/usePayrollLiveSync";
-import type { MachineStockUsage } from "@/types/threadUsage";
+import {
+  isMachineUsageVariant,
+  machineUsageSlots,
+  type MachineStockUsage,
+} from "@/types/threadUsage";
 import {
   parseKanjiReworkHandover,
   parseMaizenaProduction,
@@ -162,23 +166,36 @@ function isTerminal(value: unknown): value is AttendanceTerminal {
 }
 
 function isMachineStockUsage(value: unknown): value is MachineStockUsage[] {
-  return (
-    Array.isArray(value) &&
-    value.length === 11 &&
+  if (!Array.isArray(value)) return false;
+  const rowsValid = value.every(
+    (row) =>
+      isRecord(row) &&
+      Number.isInteger(row.machine) &&
+      Number(row.machine) >= 1 &&
+      Number(row.machine) <= 11 &&
+      (row.variant === undefined || isMachineUsageVariant(row.variant)) &&
+      Number.isInteger(row.openingStock) &&
+      Number.isInteger(row.added) &&
+      Number.isInteger(row.used) &&
+      Number.isInteger(row.remaining) &&
+      Number(row.openingStock) >= 0 &&
+      Number(row.added) >= 0 &&
+      Number(row.used) >= 0 &&
+      Number(row.remaining) === Number(row.openingStock) + Number(row.added) - Number(row.used),
+  );
+  if (!rowsValid) return false;
+  const matchesGrouped =
+    value.length === machineUsageSlots.length &&
     value.every(
       (row, index) =>
-        isRecord(row) &&
-        row.machine === index + 1 &&
-        Number.isInteger(row.openingStock) &&
-        Number.isInteger(row.added) &&
-        Number.isInteger(row.used) &&
-        Number.isInteger(row.remaining) &&
-        Number(row.openingStock) >= 0 &&
-        Number(row.added) >= 0 &&
-        Number(row.used) >= 0 &&
-        Number(row.remaining) === Number(row.openingStock) + Number(row.added) - Number(row.used),
-    )
-  );
+        row.machine === machineUsageSlots[index].machine &&
+        (row.variant === undefined ||
+          row.variant === machineUsageSlots[index].variant),
+    );
+  const matchesLegacy =
+    value.length === 11 &&
+    value.every((row, index) => row.machine === index + 1);
+  return matchesGrouped || matchesLegacy;
 }
 
 function isAttendanceRecord(value: unknown): value is AttendanceRecord {

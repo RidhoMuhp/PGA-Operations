@@ -9,7 +9,13 @@ import { getReporterNameForRole } from "@/lib/authRoles";
 import { useUnsavedChangesWarning } from "@/lib/useUnsavedChangesWarning";
 import type { OperationsReport } from "@/types/operations";
 import {
+  machineUsageSlots,
+  machineUsageVariantOptions,
   threadColors,
+  type MachineStockUsage,
+  type MachineThreadUsage,
+  type MachineUsageSlot,
+  type MachineUsageVariant,
   type ThreadColor,
   type ThreadUsageInput,
 } from "@/types/threadUsage";
@@ -39,7 +45,57 @@ export interface MachineUsageFormData {
   machineUsage: ThreadUsageInput[];
 }
 
-const machineNumbers = Array.from({ length: 11 }, (_, index) => index + 1);
+const variantGroups: {
+  variant: MachineUsageVariant;
+  label: string;
+  colSpan: number;
+  headerClass: string;
+}[] = [
+  {
+    variant: "1 kg",
+    label: "Produksi 1 kg",
+    colSpan: machineUsageSlots.filter((s) => s.variant === "1 kg").length,
+    headerClass: "border-x border-slate-200 bg-brand-50/70 text-brand-900",
+  },
+  {
+    variant: "500 gr",
+    label: "Produksi 500 gr",
+    colSpan: machineUsageSlots.filter((s) => s.variant === "500 gr").length,
+    headerClass: "border-x border-slate-200 bg-amber-50/70 text-amber-900",
+  },
+  {
+    variant: "2 kg",
+    label: "Produksi 2 kg",
+    colSpan: machineUsageSlots.filter((s) => s.variant === "2 kg").length,
+    headerClass: "border-l border-slate-200 bg-violet-50/70 text-violet-900",
+  },
+];
+
+function formatSlotLabel(slot: MachineUsageSlot): string {
+  return `M${slot.machine} (${slot.variant})`;
+}
+
+function findMatchingUsageRow<T extends MachineStockUsage>(
+  rows: readonly T[] | undefined,
+  slot: MachineUsageSlot,
+  slotIndex: number,
+): T | undefined {
+  if (!rows?.length) return undefined;
+  const exact = rows.find(
+    (usage) => usage.machine === slot.machine && usage.variant === slot.variant,
+  );
+  if (exact) return exact;
+
+  // Backward compatibility for legacy reports saved without `variant` (flat M1–M11):
+  // map only the first slot occurrence of a machine so M3/M7 are never double-counted.
+  const isFirstOccurrence =
+    machineUsageSlots.findIndex((candidate) => candidate.machine === slot.machine) ===
+    slotIndex;
+  if (!isFirstOccurrence) return undefined;
+  return rows.find(
+    (usage) => usage.machine === slot.machine && usage.variant === undefined,
+  );
+}
 
 function machineRemaining(machine: MachineValues): number {
   return (
@@ -84,13 +140,17 @@ function buildInitialMachines(
   initialReport: OperationsReport | undefined,
   previousReport: OperationsReport | undefined,
 ): MachineValues[] {
-  return machineNumbers.map((machineNumber) => {
+  return machineUsageSlots.map((slot, slotIndex) => {
     if (initialReport) {
-      const threadUsage = initialReport.machineUsage?.find(
-        (usage) => usage.machine === machineNumber,
+      const threadUsage = findMatchingUsageRow<MachineThreadUsage>(
+        initialReport.machineUsage,
+        slot,
+        slotIndex,
       );
-      const bagUsage = initialReport.bagUsage?.find(
-        (usage) => usage.machine === machineNumber,
+      const bagUsage = findMatchingUsageRow<MachineStockUsage>(
+        initialReport.bagUsage,
+        slot,
+        slotIndex,
       );
       return {
         color: threadUsage?.color ?? "",
@@ -102,11 +162,15 @@ function buildInitialMachines(
       };
     }
 
-    const prevThread = previousReport?.machineUsage?.find(
-      (usage) => usage.machine === machineNumber,
+    const prevThread = findMatchingUsageRow<MachineThreadUsage>(
+      previousReport?.machineUsage,
+      slot,
+      slotIndex,
     );
-    const prevBag = previousReport?.bagUsage?.find(
-      (usage) => usage.machine === machineNumber,
+    const prevBag = findMatchingUsageRow<MachineStockUsage>(
+      previousReport?.bagUsage,
+      slot,
+      slotIndex,
     );
     return {
       color: itemName === "benang" ? (prevThread?.color ?? "") : "",
@@ -225,7 +289,7 @@ export default function MachineUsageForm({
     );
     if (invalidMachineIndex !== -1) {
       setError(
-        `Stok mesin M${invalidMachineIndex + 1} harus berupa bilangan bulat nol atau lebih.`,
+        `Stok mesin ${formatSlotLabel(machineUsageSlots[invalidMachineIndex])} harus berupa bilangan bulat nol atau lebih.`,
       );
       return;
     }
@@ -233,7 +297,9 @@ export default function MachineUsageForm({
     const missingColorMachines = showColors
       ? machines
           .map((machine, index) =>
-            machineHasStock(machine) && !machine.color ? `M${index + 1}` : "",
+            machineHasStock(machine) && !machine.color
+              ? formatSlotLabel(machineUsageSlots[index])
+              : "",
           )
           .filter(Boolean)
       : [];
@@ -246,11 +312,12 @@ export default function MachineUsageForm({
 
     const machineUsage: ThreadUsageInput[] = [];
     for (const [index, machine] of machines.entries()) {
+      const slot = machineUsageSlots[index];
       const color = showColors
         ? threadColors.find((allowedColor) => allowedColor === machine.color)
         : undefined;
       if (showColors && machineHasStock(machine) && !color) {
-        setError(`Pilih warna benang untuk mesin M${index + 1}.`);
+        setError(`Pilih warna benang untuk mesin ${formatSlotLabel(slot)}.`);
         return;
       }
 
@@ -259,7 +326,8 @@ export default function MachineUsageForm({
       const used = Number(machine.used);
 
       machineUsage.push({
-        machine: machineNumbers[index],
+        machine: slot.machine,
+        variant: slot.variant,
         ...(color ? { color } : {}),
         openingStock,
         added,
@@ -271,7 +339,7 @@ export default function MachineUsageForm({
     const overusedMachine = machineUsage.find((machine) => machine.remaining < 0);
     if (overusedMachine) {
       setError(
-        `Jumlah terpakai mesin M${overusedMachine.machine} melebihi stok awal dan tambahan.`,
+        `Jumlah terpakai mesin M${overusedMachine.machine}${overusedMachine.variant ? ` (${overusedMachine.variant})` : ""} melebihi stok awal dan tambahan.`,
       );
       return;
     }
@@ -355,13 +423,27 @@ export default function MachineUsageForm({
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1160px] border-collapse text-sm">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                <th className="sticky left-0 z-10 min-w-36 bg-slate-50 px-4 py-3 text-left">
+              <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider">
+                <th
+                  rowSpan={2}
+                  className="sticky left-0 z-10 min-w-36 border-r border-slate-200 bg-slate-50 px-4 py-3 text-left text-slate-600"
+                >
                   Keterangan
                 </th>
-                {machineNumbers.map((machine) => (
-                  <th key={machine} className="min-w-24 px-2.5 py-3 text-center">
-                    M{machine}
+                {variantGroups.map((group) => (
+                  <th
+                    key={group.variant}
+                    colSpan={group.colSpan}
+                    className={`px-2.5 py-2 text-center ${group.headerClass}`}
+                  >
+                    {group.label}
+                  </th>
+                ))}
+              </tr>
+              <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {machineUsageSlots.map((slot) => (
+                  <th key={slot.key} className="min-w-24 px-2.5 py-2.5 text-center">
+                    M{slot.machine}
                   </th>
                 ))}
               </tr>
@@ -373,7 +455,7 @@ export default function MachineUsageForm({
                     Warna benang
                   </th>
                   {machines.map((machine, index) => (
-                    <td key={index} className="px-2 py-2">
+                    <td key={machineUsageSlots[index].key} className="px-2 py-2">
                       <select
                         required={machineHasStock(machine)}
                         value={machine.color}
@@ -383,7 +465,7 @@ export default function MachineUsageForm({
                           );
                           updateMachine(index, "color", color ?? "");
                         }}
-                        aria-label={`Warna benang M${machineNumbers[index]}`}
+                        aria-label={`Warna benang ${formatSlotLabel(machineUsageSlots[index])}`}
                         className={`${controlCompactClass} min-h-9`}
                       >
                         <option value="">
@@ -411,7 +493,7 @@ export default function MachineUsageForm({
                     {label}
                   </th>
                   {machines.map((machine, index) => (
-                    <td key={index} className="px-2 py-2">
+                    <td key={machineUsageSlots[index].key} className="px-2 py-2">
                       <input
                         ref={(el) => {
                           const key = `${field}:${index}`;
@@ -421,7 +503,7 @@ export default function MachineUsageForm({
                         type="number"
                         min="0"
                         step="1"
-                        aria-label={`${label} M${machineNumbers[index]} (${unitLabel})`}
+                        aria-label={`${label} ${formatSlotLabel(machineUsageSlots[index])} (${unitLabel})`}
                         value={machine[field]}
                         onFocus={(event) => event.currentTarget.select()}
                         onKeyDown={(event) =>
@@ -444,7 +526,7 @@ export default function MachineUsageForm({
                   const remaining = machineRemaining(machine);
                   return (
                     <td
-                      key={index}
+                      key={machineUsageSlots[index].key}
                       className={`tabular px-3 py-3 text-center font-semibold ${
                         remaining < 0 ? "text-red-700" : "text-emerald-800"
                       }`}
@@ -458,40 +540,74 @@ export default function MachineUsageForm({
           </table>
         </div>
 
-        <div className="grid gap-3 border-t border-slate-100 bg-slate-50/60 p-4 sm:grid-cols-2 xl:grid-cols-4">
-          {[
-            ["Total stok awal", totals.openingStock, false],
-            ["Total tambahan stok", totals.added, false],
-            ["Total terpakai", totals.used, false],
-            [`Total sisa ${itemName}`, totals.remaining, true],
-          ].map(([label, amount, highlight]) => (
-            <div
-              key={String(label)}
-              className={`rounded-lg border px-4 py-3 ${
-                highlight
-                  ? "border-emerald-200 bg-emerald-50"
-                  : "border-slate-200 bg-white"
-              }`}
-            >
-              <p
-                className={`text-xs ${
-                  highlight ? "font-medium text-emerald-800" : "text-slate-500"
+        <div className="space-y-3 border-t border-slate-100 bg-slate-50/60 p-4">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              ["Total stok awal", totals.openingStock, false],
+              ["Total tambahan stok", totals.added, false],
+              ["Total terpakai", totals.used, false],
+              [`Total sisa ${itemName}`, totals.remaining, true],
+            ].map(([label, amount, highlight]) => (
+              <div
+                key={String(label)}
+                className={`rounded-lg border px-4 py-3 ${
+                  highlight
+                    ? "border-emerald-200 bg-emerald-50"
+                    : "border-slate-200 bg-white"
                 }`}
               >
-                {label}
-              </p>
-              <p
-                className={`tabular mt-1 text-lg font-semibold ${
-                  highlight ? "text-emerald-950" : "text-slate-900"
-                }`}
-              >
-                {Number(amount).toLocaleString("id-ID")}{" "}
-                <span className="text-xs font-medium text-slate-500">
-                  {unitLabel}
+                <p
+                  className={`text-xs ${
+                    highlight ? "font-medium text-emerald-800" : "text-slate-500"
+                  }`}
+                >
+                  {label}
+                </p>
+                <p
+                  className={`tabular mt-1 text-lg font-semibold ${
+                    highlight ? "text-emerald-950" : "text-slate-900"
+                  }`}
+                >
+                  {Number(amount).toLocaleString("id-ID")}{" "}
+                  <span className="text-xs font-medium text-slate-500">
+                    {unitLabel}
+                  </span>
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-slate-600">
+              Terpakai per produksi:
+            </span>
+            {machineUsageVariantOptions.map((variant) => {
+              const variantUsed = machines.reduce(
+                (sum, m, idx) =>
+                  machineUsageSlots[idx].variant === variant
+                    ? sum + (Number(m.used) || 0)
+                    : sum,
+                0,
+              );
+              const variantRemaining = machines.reduce(
+                (sum, m, idx) =>
+                  machineUsageSlots[idx].variant === variant
+                    ? sum + machineRemaining(m)
+                    : sum,
+                0,
+              );
+              return (
+                <span
+                  key={variant}
+                  className="tabular rounded-md border border-slate-200 bg-white px-2.5 py-1 text-slate-700"
+                >
+                  <strong className="text-slate-900">Produksi {variant}:</strong>{" "}
+                  terpakai {variantUsed.toLocaleString("id-ID")} · sisa{" "}
+                  {variantRemaining.toLocaleString("id-ID")} {unitLabel}
                 </span>
-              </p>
-            </div>
-          ))}
+              );
+            })}
+          </div>
         </div>
 
         <CardFooter className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

@@ -8,7 +8,12 @@ import {
   wasteMaterialTypes,
   type WasteMaterialSubmission,
 } from "@/types/wasteMaterial";
-import { threadColors, type MachineStockUsage } from "@/types/threadUsage";
+import {
+  isMachineUsageVariant,
+  machineUsageSlots,
+  threadColors,
+  type MachineStockUsage,
+} from "@/types/threadUsage";
 import {
   handoverProductTypes,
   type ProductionHandover,
@@ -101,6 +106,7 @@ function isMachineStockUsage(value: unknown): value is MachineStockUsage[] {
       (row) =>
         isRecord(row) &&
         Number.isInteger(row.machine) &&
+        (row.variant === undefined || isMachineUsageVariant(row.variant)) &&
         Number.isInteger(row.openingStock) &&
         Number.isInteger(row.added) &&
         Number.isInteger(row.used) &&
@@ -112,6 +118,24 @@ function isMachineStockUsage(value: unknown): value is MachineStockUsage[] {
         Number(row.used) >= 0 &&
         Number(row.remaining) === Number(row.openingStock) + Number(row.added) - Number(row.used),
     )
+  );
+}
+
+function matchesExpectedMachineSlots(rows: readonly MachineStockUsage[]): boolean {
+  const matchesGrouped =
+    rows.length === machineUsageSlots.length &&
+    rows.every(
+      (row, index) =>
+        row.machine === machineUsageSlots[index].machine &&
+        (row.variant === undefined ||
+          row.variant === machineUsageSlots[index].variant),
+    );
+  if (matchesGrouped) return true;
+
+  // Backward compatibility for legacy flat M1–M11 reports
+  return (
+    rows.length === 11 &&
+    rows.every((row, index) => row.machine === index + 1)
   );
 }
 
@@ -132,26 +156,17 @@ function isCompleteThreadUsage(
 ): value is NonNullable<OperationsReport["machineUsage"]> {
   return (
     isMachineUsage(value) &&
-    value.length === 11 &&
-    value.every(
-      (row, index) => {
-        const hasStock =
-          row.openingStock > 0 || row.added > 0 || row.used > 0;
-        return (
-          row.machine === index + 1 &&
-          (!hasStock || threadColors.some((color) => color === row.color))
-        );
-      },
-    )
+    matchesExpectedMachineSlots(value) &&
+    value.every((row) => {
+      const hasStock =
+        row.openingStock > 0 || row.added > 0 || row.used > 0;
+      return !hasStock || threadColors.some((color) => color === row.color);
+    })
   );
 }
 
 function isCompleteBagUsage(value: unknown): value is MachineStockUsage[] {
-  return (
-    isMachineStockUsage(value) &&
-    value.length === 11 &&
-    value.every((row, index) => row.machine === index + 1)
-  );
+  return isMachineStockUsage(value) && matchesExpectedMachineSlots(value);
 }
 
 function isMaterials(value: unknown): value is NonNullable<OperationsReport["materials"]> {

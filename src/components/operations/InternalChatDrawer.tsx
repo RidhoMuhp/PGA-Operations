@@ -44,15 +44,8 @@ const CLOSED_POLL_MS = 8000;
 const LAST_SEEN_PREFIX = "pga_internal_chat_seen_";
 
 type LatestByChannel = Record<ChatChannelId, string | null>;
-type LatestMessageByChannel = Record<ChatChannelId, InternalChatMessage | null>;
 
 const emptyLatest: LatestByChannel = {
-  general: null,
-  production: null,
-  review: null,
-};
-
-const emptyLatestMessages: LatestMessageByChannel = {
   general: null,
   production: null,
   review: null,
@@ -136,25 +129,6 @@ function parseLatestByChannel(raw: unknown): LatestByChannel {
   return next;
 }
 
-function parseLatestMessageByChannel(raw: unknown): LatestMessageByChannel {
-  const next: LatestMessageByChannel = { ...emptyLatestMessages };
-  if (!isRecord(raw)) return next;
-  for (const ch of CHAT_CHANNEL_IDS) {
-    const val = raw[ch];
-    if (
-      isRecord(val) &&
-      typeof val.id === "string" &&
-      typeof val.message === "string" &&
-      typeof val.senderRole === "string" &&
-      typeof val.senderLabel === "string" &&
-      typeof val.createdAt === "string"
-    ) {
-      next[ch] = val as unknown as InternalChatMessage;
-    }
-  }
-  return next;
-}
-
 export default function InternalChatWidget({
   triggerVariant = "default",
 }: {
@@ -175,11 +149,6 @@ export default function InternalChatWidget({
   const [messages, setMessages] = useState<InternalChatMessage[]>([]);
   const [latestByChannel, setLatestByChannel] =
     useState<LatestByChannel>(emptyLatest);
-  const [latestMessageByChannel, setLatestMessageByChannel] =
-    useState<LatestMessageByChannel>(emptyLatestMessages);
-  const [dismissedPreviewId, setDismissedPreviewId] = useState<string | null>(
-    null,
-  );
   const [seenByChannel, setSeenByChannel] = useState<LatestByChannel>(() =>
     readSeenMap(),
   );
@@ -227,11 +196,6 @@ export default function InternalChatWidget({
           const nextLatest = parseLatestByChannel(payload.latestByChannel);
           setMessages(nextMessages);
           setLatestByChannel(nextLatest);
-          if ("latestMessageByChannel" in payload) {
-            setLatestMessageByChannel(
-              parseLatestMessageByChannel(payload.latestMessageByChannel),
-            );
-          }
           setError("");
           const newestInChannel =
             nextMessages[nextMessages.length - 1]?.createdAt ??
@@ -266,11 +230,6 @@ export default function InternalChatWidget({
       const payload: unknown = await response.json().catch(() => null);
       if (isRecord(payload)) {
         setLatestByChannel(parseLatestByChannel(payload.latestByChannel));
-        if ("latestMessageByChannel" in payload) {
-          setLatestMessageByChannel(
-            parseLatestMessageByChannel(payload.latestMessageByChannel),
-          );
-        }
       }
     } catch {
       // Silent background poll
@@ -340,30 +299,6 @@ export default function InternalChatWidget({
   }, [channel, latestByChannel, open, seenByChannel]);
 
   const totalUnreadChannels = unreadChannels.size;
-
-  // Newest unread message across all channels (preferring messages from other roles)
-  // to display as a WhatsApp-style floating preview bubble when the drawer is closed.
-  const latestUnreadPreview = useMemo<InternalChatMessage | null>(() => {
-    if (open) return null;
-    const candidates: InternalChatMessage[] = [];
-    for (const ch of CHAT_CHANNEL_IDS) {
-      const msg = latestMessageByChannel[ch];
-      if (!msg) continue;
-      if (!isNewerIso(msg.createdAt, seenByChannel[ch])) continue;
-      if (msg.id === dismissedPreviewId) continue;
-      candidates.push(msg);
-    }
-    if (candidates.length === 0) return null;
-    candidates.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    const fromOthers = candidates.find((msg) => msg.senderRole !== activeRole);
-    return fromOthers ?? candidates[0];
-  }, [
-    activeRole,
-    dismissedPreviewId,
-    latestMessageByChannel,
-    open,
-    seenByChannel,
-  ]);
 
   const activeChannelMeta =
     chatChannels.find((item) => item.id === channel) ?? chatChannels[0];
@@ -502,94 +437,6 @@ export default function InternalChatWidget({
           />
         )}
       </button>
-
-      {/* WhatsApp-style Floating Chat Bubble & Incoming Preview when drawer is closed */}
-      {!open &&
-        isClient &&
-        createPortal(
-          <div className="fixed bottom-5 right-5 z-[60] flex flex-col items-end gap-2.5">
-            {latestUnreadPreview && (
-              <div className="w-[min(320px,calc(100vw-2.5rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/15">
-                <div className="flex items-start gap-2.5 p-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      lastMessageIdRef.current = null;
-                      setChannel(latestUnreadPreview.channel);
-                      setDismissedPreviewId(latestUnreadPreview.id);
-                      setOpen(true);
-                    }}
-                    className="min-w-0 flex-1 text-left"
-                  >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge
-                        tone={authRoleMeta[latestUnreadPreview.senderRole].badgeTone}
-                      >
-                        {authRoleMeta[latestUnreadPreview.senderRole].shortLabel}
-                      </Badge>
-                      <span className="text-[11px] font-medium text-slate-500">
-                        #
-                        {chatChannels.find(
-                          (item) => item.id === latestUnreadPreview.channel,
-                        )?.label ?? latestUnreadPreview.channel}
-                      </span>
-                      <span className="tabular text-[10px] text-slate-400">
-                        {formatClock(latestUnreadPreview.createdAt)}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-700">
-                      {latestUnreadPreview.message}
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDismissedPreviewId(latestUnreadPreview.id)
-                    }
-                    aria-label="Tutup pratinjau pesan"
-                    title="Tutup pratinjau"
-                    className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
-                  >
-                    <X size={13} aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                lastMessageIdRef.current = null;
-                if (latestUnreadPreview) {
-                  setChannel(latestUnreadPreview.channel);
-                  setDismissedPreviewId(latestUnreadPreview.id);
-                }
-                setOpen(true);
-              }}
-              aria-label={`Buka Chat Internal${totalUnreadChannels > 0 ? ` (${totalUnreadChannels} channel ada pesan baru)` : ""}`}
-              title="Chat Internal PGA"
-              className="group relative grid h-14 w-14 place-items-center rounded-full bg-emerald-600 text-white shadow-lg shadow-emerald-900/25 ring-4 ring-white transition-all duration-200 hover:scale-105 hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-emerald-400"
-            >
-              {totalUnreadChannels > 0 && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 animate-ping rounded-full bg-emerald-500/35"
-                />
-              )}
-              <MessageSquare
-                size={24}
-                className="relative transition-transform group-hover:scale-105"
-                aria-hidden="true"
-              />
-              {totalUnreadChannels > 0 && (
-                <span className="tabular absolute -right-1 -top-1 grid h-6 min-w-6 place-items-center rounded-full bg-rose-500 px-1.5 text-[11px] font-bold leading-none text-white ring-2 ring-white">
-                  {totalUnreadChannels > 9 ? "9+" : totalUnreadChannels}
-                </span>
-              )}
-            </button>
-          </div>,
-          document.body,
-        )}
 
       {open &&
         isClient &&

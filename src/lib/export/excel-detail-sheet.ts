@@ -1101,7 +1101,7 @@ export function renderDetailLaporanSheet(
         [
           ...report.machineUsage.map((m) => ({
             cells: [
-              `M${m.machine}`,
+              m.variant ? `M${m.machine} (${m.variant})` : `M${m.machine}`,
               m.color ?? "—",
               m.openingStock,
               m.added,
@@ -1153,7 +1153,7 @@ export function renderDetailLaporanSheet(
         [
           ...report.bagUsage.map((m) => ({
             cells: [
-              `M${m.machine}`,
+              m.variant ? `M${m.machine} (${m.variant})` : `M${m.machine}`,
               m.openingStock,
               m.added,
               m.used,
