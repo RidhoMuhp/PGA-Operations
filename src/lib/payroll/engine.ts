@@ -1,3 +1,4 @@
+import { CLEANING_WORK_UNIT_TERMINAL_ID } from "@/data/mockOperations";
 import {
   getOperationalTerminalLabel,
 } from "@/lib/attendance";
@@ -178,6 +179,14 @@ export function describeAttendanceActivity(record: AttendanceRecord): string {
   return DIVISION_LABELS[record.divisionId] ?? record.divisionId;
 }
 
+export function isCleaningAttendanceRecord(record: AttendanceRecord): boolean {
+  return (
+    record.divisionId === "cleaning" ||
+    record.terminalId === CLEANING_WORK_UNIT_TERMINAL_ID ||
+    record.terminalId === "TERM-CLEANING-01"
+  );
+}
+
 /**
  * Matches an attendance record against active payroll_activity_rules sorted by priority ASC.
  * Every non-null criterion on a rule must match the attendance record.
@@ -319,6 +328,23 @@ export function calculatePayrollPeriod(
   for (const record of periodAttendance) {
     const { scheme } = resolveActivityPayrollScheme(record, input.activityRules);
     if (scheme === "excluded") continue;
+
+    // Kebijakan perusahaan: karyawan berjenis kelamin Laki-laki yang bertugas di posisi
+    // Kebersihan / Cleaning tidak dihitung upahnya (dikecualikan dari perhitungan gaji).
+    const employee = employeeById.get(record.employeeId);
+    if (
+      employee?.gender === "Laki-laki" &&
+      isCleaningAttendanceRecord(record)
+    ) {
+      warnings.push({
+        code: "male_cleaning_excluded",
+        severity: "info",
+        workDate: record.workDate,
+        employeeId: record.employeeId,
+        message: `${employee.name} (${employee.id}) berjenis kelamin Laki-laki pada posisi Kebersihan (${record.workDate}) — gaji tidak dihitung.`,
+      });
+      continue;
+    }
 
     const item: ClassifiedAttendance = {
       record,

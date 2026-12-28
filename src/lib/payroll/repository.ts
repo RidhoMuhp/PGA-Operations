@@ -2228,6 +2228,16 @@ export async function getLivePayrollEstimate(params: {
 
   const ongoingCountByEmployee = new Map<string, number>();
   const validationReasonsByEmployee = new Map<string, Set<string>>();
+  const excludedNotesByEmployee = new Map<string, Set<string>>();
+
+  for (const warning of calc.warnings) {
+    if (warning.code === "male_cleaning_excluded" && warning.employeeId) {
+      const notes =
+        excludedNotesByEmployee.get(warning.employeeId) ?? new Set<string>();
+      notes.add("Laki-laki pada posisi Kebersihan — gaji tidak dihitung.");
+      excludedNotesByEmployee.set(warning.employeeId, notes);
+    }
+  }
 
   for (const entry of calc.dailyEntries) {
     if (entry.isOngoingEstimate) {
@@ -2270,6 +2280,7 @@ export async function getLivePayrollEstimate(params: {
     const validationReasons = Array.from(
       validationReasonsByEmployee.get(emp.id) ?? [],
     );
+    const excludedNotes = Array.from(excludedNotesByEmployee.get(emp.id) ?? []);
 
     const hasAttendance = dailyRoutes.length > 0;
     const hasActivity = Boolean(summary) || hasAttendance;
@@ -2281,9 +2292,14 @@ export async function getLivePayrollEstimate(params: {
       status = "ongoing_estimate";
     } else if (summary) {
       status = "ready";
+    } else if (excludedNotes.length > 0) {
+      status = "non_payable";
     } else if (hasAttendance) {
       status = "morning_only";
     }
+
+    const displayReasons =
+      validationReasons.length > 0 ? validationReasons : excludedNotes;
 
     return {
       employeeId: emp.id,
@@ -2302,7 +2318,7 @@ export async function getLivePayrollEstimate(params: {
       estimatedTotalPay: summary?.totalConfirmedPay ?? 0,
       ongoingShiftCount,
       pendingValidationCount: summary?.pendingValidationCount ?? 0,
-      validationReasons,
+      validationReasons: displayReasons,
       hasActivity,
       status,
     };

@@ -1722,4 +1722,128 @@ describe("Payroll RBAC (HRD, Manager, Developer) & Server Validation", () => {
     expect(emp3.dailyStandardAmount).toBe(131000);
     expect(emp3.totalConfirmedPay).toBe(131000);
   });
+
+  it("excludes cleaning pay for male (Laki-laki) employees while still paying female employees and other paid roles on the same day", () => {
+    const genderedEmployees: Employee[] = [
+      {
+        id: "EMP-001",
+        barcode: "PGA-0001",
+        name: "Andi",
+        role: "Staff Produksi",
+        gender: "Laki-laki",
+      },
+      {
+        id: "EMP-002",
+        barcode: "PGA-0002",
+        name: "Budi",
+        role: "Operator Mesin",
+        gender: "Laki-laki",
+      },
+      {
+        id: "EMP-003",
+        barcode: "PGA-0003",
+        name: "Siti",
+        role: "Petugas Kebersihan",
+        gender: "Perempuan",
+      },
+    ];
+
+    const attendance: AttendanceRecord[] = [
+      // EMP-001 (Laki-laki) on Cleaning Ops terminal -> NOT counted (Rp 0)
+      {
+        id: "att-cln-male-1",
+        employeeId: "EMP-001",
+        divisionId: "operations",
+        terminalId: "TERM-CLEANING-OPS-01",
+        workDate: "2026-12-28",
+        scannedAt: "2026-12-28T00:00:00Z",
+        checkInAt: "2026-12-28T00:00:00Z",
+        checkOutAt: "2026-12-28T08:00:00Z",
+        workDurationMinutes: 480,
+        method: "barcode",
+      },
+      // EMP-002 (Laki-laki) on Cleaning division AND Operator Mesin same day -> Cleaning ignored, Operator Mesin paid normally (no cross-scheme conflict)
+      {
+        id: "att-cln-male-2",
+        employeeId: "EMP-002",
+        divisionId: "cleaning",
+        terminalId: "TERM-CLEANING-01",
+        workDate: "2026-12-28",
+        scannedAt: "2026-12-28T00:00:00Z",
+        checkInAt: "2026-12-28T00:00:00Z",
+        checkOutAt: "2026-12-28T02:00:00Z",
+        workDurationMinutes: 120,
+        method: "barcode",
+      },
+      {
+        id: "att-op-male-2",
+        employeeId: "EMP-002",
+        divisionId: "production",
+        productionTypeId: "sagu",
+        terminalId: "TERM-SAGU-01",
+        attendanceRole: "machine_operator",
+        workDate: "2026-12-28",
+        scannedAt: "2026-12-28T02:00:00Z",
+        checkInAt: "2026-12-28T02:00:00Z",
+        checkOutAt: "2026-12-28T08:00:00Z",
+        workDurationMinutes: 360,
+        method: "barcode",
+      },
+      // EMP-003 (Perempuan) on Cleaning Ops terminal -> paid normally Rp 131.000
+      {
+        id: "att-cln-female-3",
+        employeeId: "EMP-003",
+        divisionId: "operations",
+        terminalId: "TERM-CLEANING-OPS-01",
+        workDate: "2026-12-28",
+        scannedAt: "2026-12-28T00:00:00Z",
+        checkInAt: "2026-12-28T00:00:00Z",
+        checkOutAt: "2026-12-28T08:00:00Z",
+        workDurationMinutes: 480,
+        method: "barcode",
+      },
+    ];
+
+    const result = calculatePayrollPeriod({
+      startDate: "2026-12-28",
+      endDate: "2026-12-28",
+      employees: genderedEmployees,
+      attendanceRecords: attendance,
+      operationsReports: [],
+      rateConfigs: BASE_RATES,
+      activityRules: BASE_RULES,
+      calculatedBy: "HRD",
+      includeOngoingAttendanceEstimate: true,
+    });
+
+    // EMP-001 (Laki-laki, only Cleaning) has no payable summary and 0 daily entries
+    expect(result.employeeSummaries.find((s) => s.employeeId === "EMP-001")).toBeUndefined();
+    expect(result.dailyEntries.filter((e) => e.employeeId === "EMP-001")).toHaveLength(0);
+
+    // EMP-002 (Laki-laki, Cleaning + Operator Mesin) only gets Operator Mesin pay, ready without conflict
+    const emp2 = result.employeeSummaries.find((s) => s.employeeId === "EMP-002")!;
+    expect(emp2.dailyStandardDays).toBe(0);
+    expect(emp2.dailyStandardAmount).toBe(0);
+    expect(emp2.dailyMachineDays).toBe(1);
+    expect(emp2.dailyMachineAmount).toBe(170000);
+    expect(emp2.totalConfirmedPay).toBe(170000);
+    expect(emp2.status).toBe("ready");
+
+    // EMP-003 (Perempuan, Cleaning) gets daily_standard Rp 131.000
+    const emp3 = result.employeeSummaries.find((s) => s.employeeId === "EMP-003")!;
+    expect(emp3.dailyStandardDays).toBe(1);
+    expect(emp3.dailyStandardAmount).toBe(131000);
+    expect(emp3.totalConfirmedPay).toBe(131000);
+    expect(emp3.status).toBe("ready");
+
+    // Info warnings emitted for both male cleaning exclusions
+    const excludedWarnings = result.warnings.filter(
+      (w) => w.code === "male_cleaning_excluded",
+    );
+    expect(excludedWarnings).toHaveLength(2);
+    expect(excludedWarnings.map((w) => w.employeeId).sort()).toEqual([
+      "EMP-001",
+      "EMP-002",
+    ]);
+  });
 });

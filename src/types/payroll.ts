@@ -288,6 +288,7 @@ export type PayrollLiveEmployeeStatus =
   | "ready"
   | "ongoing_estimate"
   | "pending_validation"
+  | "non_payable"
   | "morning_only"
   | "no_activity";
 

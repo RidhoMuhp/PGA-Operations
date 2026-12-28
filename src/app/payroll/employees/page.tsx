@@ -913,6 +913,8 @@ export default function PayrollEmployeesPage() {
                                   {row.pendingValidationCount} perlu cek
                                 </Badge>
                               </span>
+                            ) : row.status === "non_payable" ? (
+                              <Badge tone="neutral">Tidak Dihitung</Badge>
                             ) : row.status === "morning_only" ? (
                               <Badge tone="neutral" dot>
                                 Baru Absen Awal
@@ -920,9 +922,16 @@ export default function PayrollEmployeesPage() {
                             ) : (
                               <Badge tone="neutral">Belum Ada Aktivitas</Badge>
                             )}
-                            {row.status === "pending_validation" &&
+                            {(row.status === "pending_validation" ||
+                              row.status === "non_payable") &&
                               row.validationReasons[0] && (
-                                <p className="max-w-[220px] text-[11px] leading-snug text-amber-700">
+                                <p
+                                  className={`max-w-[220px] text-[11px] leading-snug ${
+                                    row.status === "non_payable"
+                                      ? "text-slate-500"
+                                      : "text-amber-700"
+                                  }`}
+                                >
                                   {row.validationReasons[0]}
                                 </p>
                               )}
