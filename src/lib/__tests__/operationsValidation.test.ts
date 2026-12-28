@@ -584,5 +584,45 @@ describe("operationsValidation", () => {
     expect(parsedLegacy?.rawMaterials).toEqual([
       { materialType: "Tapioka", kilograms: 200, sacks: 8 },
     ]);
+
+    // Supports up to 35 plastic roll entries per variant (and more across variants)
+    const entries35 = Array.from({ length: 35 }, (_, idx) => ({
+      rollType: "Single" as const,
+      variant: "2 kg" as const,
+      rollCount: null,
+      kilograms: idx + 1,
+    }));
+    const parsed35 = parseTapiocaProduction({
+      selectedProductTypes: ["Tepung Tapioka 2 kg"],
+      operatorNames: ["Andi"],
+      technicianNames: [],
+      machineCounters: [
+        { productType: "Tepung Tapioka 2 kg", machineNumber: 1, counter: 100 },
+      ],
+      staffAssignments: [
+        {
+          name: "Siti",
+          task: "packing",
+          machineNumber: null,
+          sewingMachineNumber: 1,
+          color: "hijau",
+        },
+      ],
+      conveyorCounter: null,
+      counterDifference: null,
+      plasticRollKilograms: 630,
+      plasticRollEntries: entries35,
+      wasteTotals: {
+        rejectSheets: 0,
+        wastePeKg: 0,
+        wasteCoverRollKg: 0,
+        wasteCardboardRollKg: 0,
+      },
+      wasteRecords: [],
+      products: [{ productType: "Tepung Tapioka 2 kg", sacks: 50 }],
+      rawMaterials: [{ materialType: "Tapioka", kilograms: 400, sacks: 8 }],
+    });
+    expect(parsed35).not.toBeNull();
+    expect(parsed35?.plasticRollEntries).toHaveLength(35);
   });
 });

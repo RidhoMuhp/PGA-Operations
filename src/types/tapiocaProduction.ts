@@ -34,6 +34,15 @@ export const tapiocaPlasticRollVariants = [
 export type TapiocaPlasticRollVariant =
   (typeof tapiocaPlasticRollVariants)[number];
 
+/** Batas maksimal baris input plastik roll per kombinasi jenis & varian. */
+export const TAPIOCA_MAX_PLASTIC_ROLL_ROWS_PER_VARIANT = 35;
+
+/** Batas total seluruh baris plastik roll lintas jenis & varian (35 x 2 x 4 = 280). */
+export const TAPIOCA_MAX_PLASTIC_ROLL_ENTRIES_TOTAL =
+  TAPIOCA_MAX_PLASTIC_ROLL_ROWS_PER_VARIANT *
+  tapiocaPlasticRollTypes.length *
+  tapiocaPlasticRollVariants.length;
+
 export const tapiocaStaffTaskOptions = [
   { value: "packing", label: "Packing" },
   { value: "tumpah", label: "Tumpah" },

@@ -4,6 +4,8 @@ import { useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronUp, Plus, Trash2, Users } from "lucide-react";
 import { parseMachineNumberFromLabel } from "@/lib/attendance";
 import {
+  TAPIOCA_MAX_PLASTIC_ROLL_ENTRIES_TOTAL,
+  TAPIOCA_MAX_PLASTIC_ROLL_ROWS_PER_VARIANT,
   TAPIOCA_RAW_MATERIAL_KG_PER_SACK,
   tapiocaCounterProductTypes,
   tapiocaPlasticRollTypes,
@@ -501,7 +503,13 @@ export default function TapiocaProductionFields({
   };
 
   const addActivePlasticRollRow = () => {
-    if (value.plasticRollEntries.length >= 20) return;
+    if (
+      activePlasticRollIndices.length >=
+        TAPIOCA_MAX_PLASTIC_ROLL_ROWS_PER_VARIANT ||
+      value.plasticRollEntries.length >= TAPIOCA_MAX_PLASTIC_ROLL_ENTRIES_TOTAL
+    ) {
+      return;
+    }
     if (activePlasticRollIndices.length === 0) {
       // Create 2 rows so clicking Tambah Baris from an empty slot immediately shows 2 rows
       updatePlasticRollEntries([
@@ -1017,7 +1025,12 @@ export default function TapiocaProductionFields({
               type="button"
               variant="secondary"
               size="xs"
-              disabled={value.plasticRollEntries.length >= 20}
+              disabled={
+                activePlasticRollIndices.length >=
+                  TAPIOCA_MAX_PLASTIC_ROLL_ROWS_PER_VARIANT ||
+                value.plasticRollEntries.length >=
+                  TAPIOCA_MAX_PLASTIC_ROLL_ENTRIES_TOTAL
+              }
               onClick={addActivePlasticRollRow}
             >
               <Plus size={13} /> Tambah Baris
@@ -1141,8 +1154,12 @@ export default function TapiocaProductionFields({
               <span className="text-xs font-semibold text-slate-800">
                 Input Plastik Roll — {activeRollType} · {activeRollVariant}
               </span>
+              <span className="tabular text-[11px] text-slate-500">
+                {Math.max(1, activePlasticRollIndices.length)}/
+                {TAPIOCA_MAX_PLASTIC_ROLL_ROWS_PER_VARIANT} baris
+              </span>
             </div>
-            <div className="space-y-2.5">
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
               {(activePlasticRollIndices.length > 0
                 ? activePlasticRollIndices.map(
                     (globalIdx) => value.plasticRollEntries[globalIdx],
@@ -1158,14 +1175,15 @@ export default function TapiocaProductionFields({
               ).map((row, localIndex, arr) => (
                 <div
                   key={`${activeRollType}-${activeRollVariant}-${localIndex}`}
-                  className="grid gap-2.5 sm:grid-cols-[1fr_auto]"
+                  className="flex items-end gap-1.5"
                 >
                   <FieldLabel
                     label={
                       arr.length > 1
-                        ? `Berat plastik roll ${localIndex + 1} (kg)`
+                        ? `Berat roll ${localIndex + 1} (kg)`
                         : "Berat plastik roll (kg)"
                     }
+                    className="flex-1"
                   >
                     <input
                       type="number"
@@ -1192,7 +1210,7 @@ export default function TapiocaProductionFields({
                       !row.kilograms.trim()
                     }
                     onClick={() => removeActivePlasticRollRow(localIndex)}
-                    className="self-end min-h-9"
+                    className="min-h-9 shrink-0"
                     aria-label={`Hapus plastik roll ${activeRollType} ${activeRollVariant} baris ${localIndex + 1}`}
                   >
                     <Trash2 size={13} />

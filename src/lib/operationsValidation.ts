@@ -33,6 +33,7 @@ import {
   type CinnamonRawMaterialType,
 } from "@/types/cinnamonProduction";
 import {
+  TAPIOCA_MAX_PLASTIC_ROLL_ENTRIES_TOTAL,
   tapiocaCounterProductTypes,
   tapiocaPlasticRollTypes,
   tapiocaPlasticRollVariants,
@@ -981,7 +982,10 @@ export function parseTapiocaProduction(
 
   let parsedPlasticRollEntries: TapiocaProduction["plasticRollEntries"];
   if (plasticRollEntries !== undefined) {
-    if (!Array.isArray(plasticRollEntries) || plasticRollEntries.length > 20) {
+    if (
+      !Array.isArray(plasticRollEntries) ||
+      plasticRollEntries.length > TAPIOCA_MAX_PLASTIC_ROLL_ENTRIES_TOTAL
+    ) {
       return null;
     }
     parsedPlasticRollEntries = [];
