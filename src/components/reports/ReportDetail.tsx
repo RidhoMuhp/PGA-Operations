@@ -942,6 +942,21 @@ export default function ReportDetail({
                           kg
                         </span>
                       )}
+                    {maizenaProduction.rollEntries &&
+                      maizenaProduction.rollEntries.length > 0 && (
+                        <p className="mt-0.5 text-[11px] font-normal text-slate-500">
+                          {maizenaProduction.rollEntries
+                            .map((entry, idx) => {
+                              const prefix = entry.variant || `#${idx + 1}`;
+                              const weightText = `${entry.kilograms?.toLocaleString("id-ID") ?? "—"} kg`;
+                              return entry.rollCount !== null &&
+                                entry.rollCount !== undefined
+                                ? `${prefix}: ${entry.rollCount.toLocaleString("id-ID")} roll (${weightText})`
+                                : `${prefix}: ${weightText}`;
+                            })
+                            .join(" · ")}
+                        </p>
+                      )}
                   </dd>
                 </div>
                 <div className="sm:col-span-2 lg:col-span-3">
@@ -1138,7 +1153,50 @@ export default function ReportDetail({
                     Pencatatan roll tepung sagu
                   </dt>
                   <dd className="tabular mt-1 font-medium text-slate-900">
-                    {saguProduction.rollCounts.length ? (
+                    {saguProduction.rollEntries?.length ? (
+                      <div className="space-y-1">
+                        <p className="text-xs text-slate-600">
+                          {saguProduction.rollEntries
+                            .map((entry, i) => {
+                              const label = entry.variant
+                                ? entry.variant.replace(/^Sagu Merpati /, "")
+                                : `Baris ${i + 1}`;
+                              const countText = `${(entry.rollCount ?? 1).toLocaleString("id-ID")} roll`;
+                              const weightText =
+                                entry.kilograms !== null &&
+                                entry.kilograms !== undefined
+                                  ? ` (${entry.kilograms.toLocaleString("id-ID")} kg)`
+                                  : "";
+                              return `${label}: ${countText}${weightText}`;
+                            })
+                            .join(" · ")}
+                        </p>
+                        <p className="text-sm font-semibold text-emerald-700">
+                          Total:{" "}
+                          {saguProduction.rollCounts
+                            .reduce((total, count) => total + count, 0)
+                            .toLocaleString("id-ID")}{" "}
+                          roll
+                          {saguProduction.rollWeightsKg?.some(
+                            (w) => w !== null && w !== undefined,
+                          ) && (
+                            <>
+                              {" "}
+                              ·{" "}
+                              {saguProduction.rollWeightsKg
+                                .reduce<number>(
+                                  (total, w) => total + (w ?? 0),
+                                  0,
+                                )
+                                .toLocaleString("id-ID", {
+                                  maximumFractionDigits: 2,
+                                })}{" "}
+                              kg
+                            </>
+                          )}
+                        </p>
+                      </div>
+                    ) : saguProduction.rollCounts.length ? (
                       <div className="space-y-1">
                         <p className="text-xs text-slate-600">
                           {saguProduction.rollCounts

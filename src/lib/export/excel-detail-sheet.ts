@@ -1253,13 +1253,28 @@ export function renderDetailLaporanSheet(
         { label: "Teknisi", value: mz.technicianName || "—" },
         {
           label: "Roll Maizena",
-          value:
-            mz.maizenaRoll !== null && mz.maizenaRoll !== undefined
-              ? mz.maizenaRollKilograms !== null &&
-                mz.maizenaRollKilograms !== undefined
-                ? `${mz.maizenaRoll.toLocaleString("id-ID")} roll · ${mz.maizenaRollKilograms.toLocaleString("id-ID")} kg`
-                : `${mz.maizenaRoll.toLocaleString("id-ID")} roll`
-              : "—",
+          value: (() => {
+            const summary =
+              mz.maizenaRoll !== null && mz.maizenaRoll !== undefined
+                ? mz.maizenaRollKilograms !== null &&
+                  mz.maizenaRollKilograms !== undefined
+                  ? `${mz.maizenaRoll.toLocaleString("id-ID")} roll · ${mz.maizenaRollKilograms.toLocaleString("id-ID")} kg`
+                  : `${mz.maizenaRoll.toLocaleString("id-ID")} roll`
+                : "—";
+            if (mz.rollEntries && mz.rollEntries.length > 0) {
+              const detail = mz.rollEntries
+                .map((e, i) => {
+                  const prefix = e.variant || `#${i + 1}`;
+                  const weightText = `${e.kilograms?.toLocaleString("id-ID") ?? "—"} kg`;
+                  return e.rollCount !== null && e.rollCount !== undefined
+                    ? `${prefix}: ${e.rollCount.toLocaleString("id-ID")} roll (${weightText})`
+                    : `${prefix}: ${weightText}`;
+                })
+                .join(" · ");
+              return `${summary} (${detail})`;
+            }
+            return summary;
+          })(),
         },
         { label: "Staf produksi", value: staffText },
         { label: "Counter mesin terpakai", value: countersText, fullWidth: true },
@@ -1340,14 +1355,23 @@ export function renderDetailLaporanSheet(
       const hasRollWeights = Boolean(
         sg.rollWeightsKg?.some((w) => w !== null && w !== undefined),
       );
-      const rollText = sg.rollCounts.length
-        ? `${sg.rollCounts
-            .map((c, i) => {
-              const w = sg.rollWeightsKg?.[i];
-              return `Baris ${i + 1}: ${c.toLocaleString("id-ID")} roll${w !== null && w !== undefined ? ` (${w.toLocaleString("id-ID")} kg)` : ""}`;
+      const rollText = sg.rollEntries?.length
+        ? `${sg.rollEntries
+            .map((e, i) => {
+              const label = e.variant
+                ? e.variant.replace(/^Sagu Merpati /, "")
+                : `Baris ${i + 1}`;
+              return `${label}: ${(e.rollCount ?? 1).toLocaleString("id-ID")} roll${e.kilograms !== null && e.kilograms !== undefined ? ` (${e.kilograms.toLocaleString("id-ID")} kg)` : ""}`;
             })
             .join(" · ")}  (Total: ${rollTotal.toLocaleString("id-ID")} roll${hasRollWeights ? ` · ${rollWeightTotal.toLocaleString("id-ID", { maximumFractionDigits: 2 })} kg` : ""})`
-        : "—";
+        : sg.rollCounts.length
+          ? `${sg.rollCounts
+              .map((c, i) => {
+                const w = sg.rollWeightsKg?.[i];
+                return `Baris ${i + 1}: ${c.toLocaleString("id-ID")} roll${w !== null && w !== undefined ? ` (${w.toLocaleString("id-ID")} kg)` : ""}`;
+              })
+              .join(" · ")}  (Total: ${rollTotal.toLocaleString("id-ID")} roll${hasRollWeights ? ` · ${rollWeightTotal.toLocaleString("id-ID", { maximumFractionDigits: 2 })} kg` : ""})`
+          : "—";
 
       addKeyValueRows([
         { label: "Operator mesin", value: sg.operatorNames.join(", ") || "—" },

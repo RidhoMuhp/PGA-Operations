@@ -31,6 +31,19 @@ export interface MaizenaMachineCounter {
   counter: number | null;
 }
 
+export const maizenaRollVariants = ["1 kg", "200 gr"] as const;
+export type MaizenaRollVariant = (typeof maizenaRollVariants)[number];
+
+export const MAIZENA_MAX_ROLL_ROWS_PER_VARIANT = 35;
+export const MAIZENA_MAX_ROLL_ENTRIES_TOTAL =
+  MAIZENA_MAX_ROLL_ROWS_PER_VARIANT * maizenaRollVariants.length;
+
+export interface MaizenaRollEntry {
+  variant?: MaizenaRollVariant | null;
+  rollCount: number | null;
+  kilograms: number | null;
+}
+
 export interface MaizenaProduction {
   selectedProductTypes?: MaizenaProductType[];
   operatorName: string;
@@ -39,6 +52,7 @@ export interface MaizenaProduction {
   productionStaffNames: string[];
   maizenaRoll: number | null;
   maizenaRollKilograms?: number | null;
+  rollEntries?: MaizenaRollEntry[];
   products: MaizenaProductionOutput[];
   rawMaterials: MaizenaRawMaterialUsage[];
   machineCounter?: number | null;

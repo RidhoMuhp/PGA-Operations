@@ -20,16 +20,22 @@ import {
 } from "@/types/productionHandover";
 import type { KanjiReworkHandover } from "@/types/kanjiReworkHandover";
 import {
+  MAIZENA_MAX_ROLL_ENTRIES_TOTAL,
   legacyMaizenaProductTypes,
   maizenaProductTypes,
   maizenaRawMaterialTypes,
+  maizenaRollVariants,
   type MaizenaProduction,
+  type MaizenaRollVariant,
 } from "@/types/maizenaProduction";
 import {
+  SAGU_MAX_ROLL_ENTRIES_TOTAL,
   saguProductTypes,
   saguRawMaterialTypes,
+  saguRollVariants,
   type SaguProductType,
   type SaguProduction,
+  type SaguRollVariant,
 } from "@/types/saguProduction";
 import {
   cinnamonProductTypes,
@@ -547,6 +553,7 @@ export function parseMaizenaProduction(value: unknown): MaizenaProduction | null
     productionStaffNames,
     maizenaRoll,
     maizenaRollKilograms,
+    rollEntries,
     products,
     rawMaterials,
   } = value;
@@ -632,6 +639,40 @@ export function parseMaizenaProduction(value: unknown): MaizenaProduction | null
       : parseNonNegativeAmount(maizenaRollKilograms, false);
   if (parsedMaizenaRollKilograms === undefined) return null;
 
+  let parsedMaizenaRollEntries: MaizenaProduction["rollEntries"];
+  if (rollEntries !== undefined) {
+    if (
+      !Array.isArray(rollEntries) ||
+      rollEntries.length > MAIZENA_MAX_ROLL_ENTRIES_TOTAL
+    ) {
+      return null;
+    }
+    parsedMaizenaRollEntries = [];
+    for (const entry of rollEntries) {
+      if (!isRecord(entry)) return null;
+      const rollCount = parseNonNegativeAmount(entry.rollCount, true);
+      const kilograms = parseNonNegativeAmount(entry.kilograms, false);
+      if (rollCount === undefined || kilograms === undefined) return null;
+      let variant: MaizenaRollVariant | undefined;
+      if (
+        entry.variant !== undefined &&
+        entry.variant !== null &&
+        entry.variant !== ""
+      ) {
+        const matched = maizenaRollVariants.find(
+          (candidate) => candidate === entry.variant,
+        );
+        if (!matched) return null;
+        variant = matched;
+      }
+      parsedMaizenaRollEntries.push({
+        ...(variant ? { variant } : {}),
+        rollCount,
+        kilograms,
+      });
+    }
+  }
+
   const productsByType = new Map<
     (typeof maizenaProductTypes)[number],
     { kilograms: number | null; dus: number | null }
@@ -713,6 +754,9 @@ export function parseMaizenaProduction(value: unknown): MaizenaProduction | null
     ...(parsedMaizenaRollKilograms !== null
       ? { maizenaRollKilograms: parsedMaizenaRollKilograms }
       : {}),
+    ...(parsedMaizenaRollEntries !== undefined
+      ? { rollEntries: parsedMaizenaRollEntries }
+      : {}),
     products: parsedProducts,
     rawMaterials: parsedRawMaterials,
   };
@@ -730,6 +774,7 @@ export function parseSaguProduction(value: unknown): SaguProduction | null {
     productionStaffNames,
     rollCounts,
     rollWeightsKg,
+    rollEntries,
     rollCount,
     responsibleName,
     products,
@@ -774,6 +819,40 @@ export function parseSaguProduction(value: unknown): SaguProduction | null {
     );
     if (parsedWeights.some((weight) => weight === undefined)) return null;
     parsedRollWeightsKg = parsedWeights.map((weight) => weight ?? null);
+  }
+
+  let parsedSaguRollEntries: SaguProduction["rollEntries"];
+  if (rollEntries !== undefined) {
+    if (
+      !Array.isArray(rollEntries) ||
+      rollEntries.length > SAGU_MAX_ROLL_ENTRIES_TOTAL
+    ) {
+      return null;
+    }
+    parsedSaguRollEntries = [];
+    for (const entry of rollEntries) {
+      if (!isRecord(entry)) return null;
+      const entryRollCount = parseNonNegativeAmount(entry.rollCount, true);
+      const kilograms = parseNonNegativeAmount(entry.kilograms, false);
+      if (entryRollCount === undefined || kilograms === undefined) return null;
+      let variant: SaguRollVariant | undefined;
+      if (
+        entry.variant !== undefined &&
+        entry.variant !== null &&
+        entry.variant !== ""
+      ) {
+        const matched = saguRollVariants.find(
+          (candidate) => candidate === entry.variant,
+        );
+        if (!matched) return null;
+        variant = matched;
+      }
+      parsedSaguRollEntries.push({
+        ...(variant ? { variant } : {}),
+        rollCount: entryRollCount,
+        kilograms,
+      });
+    }
   }
 
   const totalRollCount = parsedRollCounts.reduce(
@@ -853,6 +932,9 @@ export function parseSaguProduction(value: unknown): SaguProduction | null {
     rollCounts: parsedRollCounts,
     ...(parsedRollWeightsKg !== undefined
       ? { rollWeightsKg: parsedRollWeightsKg }
+      : {}),
+    ...(parsedSaguRollEntries !== undefined
+      ? { rollEntries: parsedSaguRollEntries }
       : {}),
     responsibleName: responsibleName.trim(),
     products: parsedProducts,

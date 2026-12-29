@@ -766,6 +766,11 @@ describe("operationsValidation", () => {
       machineCounters: [{ machineNumber: 1, counter: 120 }],
       productionStaffNames: ["Andi"],
       maizenaRoll: 2,
+      maizenaRollKilograms: 23.5,
+      rollEntries: [
+        { variant: "1 kg", rollCount: 1, kilograms: 12.0 },
+        { variant: "200 gr", rollCount: 1, kilograms: 11.5 },
+      ],
       products: [
         { productType: "Maizena Rumah Kelinci 1 kg", kilograms: null, dus: 45 },
         { productType: "Maizena Rumah Kelinci 200 gr", kilograms: null, dus: null },
@@ -779,6 +784,25 @@ describe("operationsValidation", () => {
     expect(parsedMaizena?.selectedProductTypes).toEqual([
       "Maizena Rumah Kelinci 1 kg",
     ]);
+    expect(parsedMaizena?.rollEntries).toHaveLength(2);
+
+    const parsedSaguWithRolls = parseSaguProduction({
+      operatorNames: ["Budi"],
+      technicianNames: [],
+      machineCounters: [{ machineNumber: 2, counter: 80 }],
+      productionStaffNames: ["Andi"],
+      rollCounts: [2],
+      rollWeightsKg: [21.25],
+      rollEntries: [
+        { variant: "Sagu Merpati 1 kg", rollCount: 1, kilograms: 11.0 },
+        { variant: "Sagu Merpati 500 gr", rollCount: 1, kilograms: 10.25 },
+      ],
+      responsibleName: "SPV",
+      products: [{ productType: "Sagu Merpati 1 kg", dus: 20 }],
+      rawMaterials: [{ materialType: "Tepung Sagu", kilograms: 400, sacks: 10 }],
+    });
+    expect(parsedSaguWithRolls).not.toBeNull();
+    expect(parsedSaguWithRolls?.rollEntries).toHaveLength(2);
 
     const invalidMaizenaVariant = parseMaizenaProduction({
       selectedProductTypes: ["Maizena Rumah Kelinci 500 gr"],
