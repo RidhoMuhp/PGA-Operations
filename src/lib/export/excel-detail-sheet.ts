@@ -1212,20 +1212,32 @@ export function renderDetailLaporanSheet(
       ]);
 
       addSectionTitle("Hasil Produksi");
+      const hasLegacyProdKg = mz.products.some(
+        (p) => p.kilograms !== null && p.kilograms !== undefined,
+      );
       const totalProdKg = mz.products.reduce((s, p) => s + (p.kilograms ?? 0), 0);
       const totalProdDus = mz.products.reduce((s, p) => s + (p.dus ?? 0), 0);
       addSubTable(
-        [
-          { header: "Jenis produk", align: "left" },
-          { header: "Qty (kg)", align: "right", numFmt: "#,##0.##" },
-          { header: "Qty (dus)", align: "right", numFmt: "#,##0" },
-        ],
+        hasLegacyProdKg
+          ? [
+              { header: "Jenis produk", align: "left" },
+              { header: "Qty (kg)", align: "right", numFmt: "#,##0.##" },
+              { header: "Qty (dus)", align: "right", numFmt: "#,##0" },
+            ]
+          : [
+              { header: "Jenis produk", align: "left" },
+              { header: "Qty (dus)", align: "right", numFmt: "#,##0" },
+            ],
         [
           ...mz.products.map((p) => ({
-            cells: [p.productType, p.kilograms, p.dus],
+            cells: hasLegacyProdKg
+              ? [p.productType, p.kilograms, p.dus]
+              : [p.productType, p.dus],
           })),
           {
-            cells: ["TOTAL", totalProdKg, totalProdDus],
+            cells: hasLegacyProdKg
+              ? ["TOTAL", totalProdKg, totalProdDus]
+              : ["TOTAL", totalProdDus],
             isTotal: true,
           },
         ],

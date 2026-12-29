@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { Download, Minus, Plus } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
-import { useUnsavedChangesWarning } from "@/lib/useUnsavedChangesWarning";
+import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
+import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import type { OperationsReport } from "@/types/operations";
 import {
   handoverProductTypes,
@@ -109,7 +110,52 @@ export default function ProductionHandoverForm({
   const [saving, setSaving] = useState(false);
   const quantityColumnCount = recordings.length;
 
-  useUnsavedChangesWarning(dirty && !saving);
+  const draftState = useMemo(
+    () => ({ reportDate, recordings, products }),
+    [products, recordings, reportDate],
+  );
+
+  const {
+    savedAt: draftSavedAt,
+    restored: draftRestored,
+    clearDraft,
+  } = useFormDraftAutoSave<typeof draftState>({
+    storageKey: `production-handover:${initialReport?.id ?? "new"}`,
+    state: draftState,
+    dirty,
+    onRestore: (draft) => {
+      if (typeof draft.reportDate === "string" && draft.reportDate) {
+        setReportDate(draft.reportDate);
+      }
+      if (Array.isArray(draft.recordings) && draft.recordings.length > 0) {
+        setRecordings(draft.recordings);
+      }
+      if (Array.isArray(draft.products) && draft.products.length > 0) {
+        setProducts(draft.products);
+      }
+    },
+  });
+
+  const handleResetLocalDraft = () => {
+    clearDraft();
+    setDirty(false);
+    setReportDate(initialReport?.reportDate ?? getLocalDateString());
+    setRecordings([
+      {
+        time: getCurrentLocalTimeHHMM(),
+        giver: DEFAULT_HANDOVER_GIVER,
+        receiver: DEFAULT_HANDOVER_RECEIVER,
+      },
+    ]);
+    setProducts(
+      handoverProductTypes.map((productType) => ({
+        productType,
+        quantities: [""],
+        notes: "",
+      })),
+    );
+    setError("");
+  };
 
   const productionTotalsForDate = useMemo(() => {
     const totals: Partial<Record<ProductionHandoverItem["productType"], number>> = {};
@@ -407,6 +453,7 @@ export default function ProductionHandoverForm({
           items,
         },
       });
+      clearDraft();
       setDirty(false);
     } catch (saveError) {
       setError(
@@ -421,6 +468,11 @@ export default function ProductionHandoverForm({
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
+      <DraftAutoSaveBanner
+        savedAt={draftSavedAt}
+        restored={draftRestored}
+        onResetDraft={handleResetLocalDraft}
+      />
       {error && <Alert tone="danger">{error}</Alert>}
 
       <Card>

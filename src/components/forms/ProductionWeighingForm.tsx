@@ -1,15 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
 import { getReporterNameForRole } from "@/lib/authRoles";
-import {
-  confirmDiscardUnsavedChanges,
-  useUnsavedChangesWarning,
-} from "@/lib/useUnsavedChangesWarning";
+import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
+import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import type { OperationsReport } from "@/types/operations";
 import {
   productionWeighingProductTypes,
@@ -119,7 +117,53 @@ export default function ProductionWeighingForm({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  useUnsavedChangesWarning(dirty && !saving);
+  const draftState = useMemo(
+    () => ({ reportDate, activeProductIndex, products }),
+    [activeProductIndex, products, reportDate],
+  );
+
+  const {
+    savedAt: draftSavedAt,
+    restored: draftRestored,
+    flushDraft,
+    clearDraft,
+  } = useFormDraftAutoSave<typeof draftState>({
+    storageKey: `weighing:${initialReport?.id ?? "new"}`,
+    state: draftState,
+    dirty,
+    onRestore: (draft) => {
+      if (typeof draft.reportDate === "string" && draft.reportDate) {
+        setReportDate(draft.reportDate);
+      }
+      if (typeof draft.activeProductIndex === "number") {
+        setActiveProductIndex(
+          Math.min(
+            Math.max(0, draft.activeProductIndex),
+            productionWeighingProductTypes.length - 1,
+          ),
+        );
+      }
+      if (Array.isArray(draft.products)) {
+        setProducts(
+          productionWeighingProductTypes.map((productType) => {
+            const found = draft.products.find(
+              (item) => item.productType === productType,
+            );
+            return found ?? { productType, palletRecords: [] };
+          }),
+        );
+      }
+    },
+  });
+
+  const handleResetLocalDraft = () => {
+    clearDraft();
+    setDirty(false);
+    setReportDate(initialDate);
+    setProducts(createFormValues(initialDate, data.reports, initialReport));
+    setActiveProductIndex(0);
+    setError("");
+  };
 
   useEffect(() => {
     const pendingFocus = pendingPalletFocus.current;
@@ -350,6 +394,7 @@ export default function ProductionWeighingForm({
         },
         existingReport,
       );
+      clearDraft();
       setDirty(false);
     } catch (saveError) {
       setError(
@@ -364,6 +409,11 @@ export default function ProductionWeighingForm({
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
+      <DraftAutoSaveBanner
+        savedAt={draftSavedAt}
+        restored={draftRestored}
+        onResetDraft={handleResetLocalDraft}
+      />
       {error && <Alert tone="danger">{error}</Alert>}
 
       <Card>
@@ -622,7 +672,7 @@ export default function ProductionWeighingForm({
             variant="secondary"
             size="md"
             onClick={() => {
-              if (!confirmDiscardUnsavedChanges(dirty)) return;
+              flushDraft();
               onCancel();
             }}
             disabled={saving}

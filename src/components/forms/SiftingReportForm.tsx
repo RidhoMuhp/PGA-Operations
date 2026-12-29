@@ -7,10 +7,8 @@ import {
   getLocalDateString,
   SIFTING_TERMINAL_ID,
 } from "@/data/mockOperations";
-import {
-  confirmDiscardUnsavedChanges,
-  useUnsavedChangesWarning,
-} from "@/lib/useUnsavedChangesWarning";
+import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
+import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import type { OperationsReport } from "@/types/operations";
 import {
   siftingOutputBrandOptions,
@@ -128,8 +126,51 @@ export default function SiftingReportForm({
   const brandInputRefs = useRef(new Map<number, HTMLInputElement>());
   const kanjiInputRefs = useRef(new Map<number, HTMLInputElement>());
   const outputInputRefs = useRef(new Map<number, HTMLInputElement>());
+  const staffManuallyEditedRef = useRef(false);
+  const lastAutoFilledSignatureRef = useRef("");
 
-  useUnsavedChangesWarning(dirty && !saving);
+  const draftState = useMemo(
+    () => ({ reportDate, staffNames, items, notes }),
+    [items, notes, reportDate, staffNames],
+  );
+
+  const {
+    savedAt: draftSavedAt,
+    restored: draftRestored,
+    flushDraft,
+    clearDraft,
+  } = useFormDraftAutoSave<typeof draftState>({
+    storageKey: `sifting:${initialReport?.id ?? "new"}`,
+    state: draftState,
+    dirty,
+    onRestore: (draft) => {
+      if (typeof draft.reportDate === "string" && draft.reportDate) {
+        setReportDate(draft.reportDate);
+      }
+      if (Array.isArray(draft.staffNames)) {
+        staffManuallyEditedRef.current = true;
+        setStaffNames(draft.staffNames);
+      }
+      if (Array.isArray(draft.items) && draft.items.length > 0) {
+        setItems(draft.items);
+      }
+      if (typeof draft.notes === "string") {
+        setNotes(draft.notes);
+      }
+    },
+  });
+
+  const handleResetLocalDraft = () => {
+    clearDraft();
+    setDirty(false);
+    staffManuallyEditedRef.current = false;
+    lastAutoFilledSignatureRef.current = "";
+    setReportDate(initialReport?.reportDate ?? getLocalDateString());
+    setStaffNames(initialReport?.siftingReport?.staffNames ?? []);
+    setItems(initialItems());
+    setNotes(initialReport?.siftingReport?.notes ?? "");
+    setError("");
+  };
 
   const handleRowEnter = (
     event: KeyboardEvent<HTMLInputElement>,
@@ -191,9 +232,6 @@ export default function SiftingReportForm({
     }
     return names.sort((a, b) => a.localeCompare(b, "id-ID"));
   }, [data.attendance, data.employees, reportDate]);
-
-  const staffManuallyEditedRef = useRef(false);
-  const lastAutoFilledSignatureRef = useRef("");
 
   useEffect(() => {
     if (initialReport || !ready || staffManuallyEditedRef.current) return;
@@ -352,6 +390,7 @@ export default function SiftingReportForm({
           notes: notes.trim(),
         },
       });
+      clearDraft();
       setDirty(false);
     } catch (saveError) {
       setError(
@@ -366,6 +405,11 @@ export default function SiftingReportForm({
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
+      <DraftAutoSaveBanner
+        savedAt={draftSavedAt}
+        restored={draftRestored}
+        onResetDraft={handleResetLocalDraft}
+      />
       {error && <Alert tone="danger">{error}</Alert>}
 
       <Card>
@@ -747,7 +791,7 @@ export default function SiftingReportForm({
               variant="secondary"
               disabled={saving}
               onClick={() => {
-                if (!confirmDiscardUnsavedChanges(dirty)) return;
+                flushDraft();
                 onCancel();
               }}
             >

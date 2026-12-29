@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
-import { useUnsavedChangesWarning } from "@/lib/useUnsavedChangesWarning";
+import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
+import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import type { OperationsReport } from "@/types/operations";
 import type {
   KanjiReworkHandover,
@@ -70,7 +71,48 @@ export default function KanjiReworkHandoverForm({
   const nameRefs = useRef(new Map<number, HTMLInputElement>());
   const qtyRefs = useRef(new Map<number, HTMLInputElement>());
 
-  useUnsavedChangesWarning(dirty && !saving);
+  const draftState = useMemo(
+    () => ({ reportDate, giver, receiver, receiverConfirmed, items, notes }),
+    [giver, items, notes, receiver, receiverConfirmed, reportDate],
+  );
+
+  const {
+    savedAt: draftSavedAt,
+    restored: draftRestored,
+    clearDraft,
+  } = useFormDraftAutoSave<typeof draftState>({
+    storageKey: `kanji-rework:${initialReport?.id ?? "new"}`,
+    state: draftState,
+    dirty,
+    onRestore: (draft) => {
+      if (typeof draft.reportDate === "string" && draft.reportDate) {
+        setReportDate(draft.reportDate);
+      }
+      if (typeof draft.giver === "string") setGiver(draft.giver);
+      if (typeof draft.receiver === "string") setReceiver(draft.receiver);
+      if (typeof draft.receiverConfirmed === "boolean") {
+        setReceiverConfirmed(draft.receiverConfirmed);
+      }
+      if (Array.isArray(draft.items) && draft.items.length > 0) {
+        setItems(draft.items);
+      }
+      if (typeof draft.notes === "string") setNotes(draft.notes);
+    },
+  });
+
+  const handleResetLocalDraft = () => {
+    clearDraft();
+    setDirty(false);
+    setReportDate(initialReport?.reportDate ?? getLocalDateString());
+    setGiver(initialReport?.kanjiReworkHandover?.giver ?? "");
+    setReceiver(initialReport?.kanjiReworkHandover?.receiver ?? "");
+    setReceiverConfirmed(
+      initialReport?.kanjiReworkHandover?.receiverConfirmed ?? false,
+    );
+    setItems(initialItems());
+    setNotes(initialReport?.kanjiReworkHandover?.notes ?? "");
+    setError("");
+  };
 
   const handleRowEnter = (
     event: KeyboardEvent<HTMLInputElement>,
@@ -163,6 +205,7 @@ export default function KanjiReworkHandoverForm({
           notes: notes.trim(),
         },
       });
+      clearDraft();
       setDirty(false);
     } catch (saveError) {
       setError(
@@ -177,6 +220,11 @@ export default function KanjiReworkHandoverForm({
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
+      <DraftAutoSaveBanner
+        savedAt={draftSavedAt}
+        restored={draftRestored}
+        onResetDraft={handleResetLocalDraft}
+      />
       {error && <Alert tone="danger">{error}</Alert>}
 
       <Card>

@@ -893,36 +893,50 @@ export default function ReportDetail({
               <div className="space-y-2">
                 <h3 className="text-sm font-semibold text-slate-900">Hasil Produksi</h3>
                 <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full text-sm">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-                      <tr>
-                        <th className="px-3.5 py-2.5 text-left font-semibold">
-                          Jenis produk
-                        </th>
-                        <th className="px-3.5 py-2.5 text-right font-semibold">
-                          Qty (kg)
-                        </th>
-                        <th className="px-3.5 py-2.5 text-right font-semibold">
-                          Qty (dus)
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {maizenaProduction.products.map((product) => (
-                        <tr key={product.productType}>
-                          <td className="px-3.5 py-2.5 text-slate-800">
-                            {product.productType}
-                          </td>
-                          <td className="tabular px-3.5 py-2.5 text-right">
-                            {product.kilograms?.toLocaleString("id-ID") ?? "—"}
-                          </td>
-                          <td className="tabular px-3.5 py-2.5 text-right">
-                            {product.dus?.toLocaleString("id-ID") ?? "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  {(() => {
+                    const hasLegacyKg = maizenaProduction.products.some(
+                      (product) =>
+                        product.kilograms !== null &&
+                        product.kilograms !== undefined,
+                    );
+                    return (
+                      <table className="w-full text-sm">
+                        <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                          <tr>
+                            <th className="px-3.5 py-2.5 text-left font-semibold">
+                              Jenis produk
+                            </th>
+                            {hasLegacyKg && (
+                              <th className="px-3.5 py-2.5 text-right font-semibold">
+                                Qty (kg)
+                              </th>
+                            )}
+                            <th className="px-3.5 py-2.5 text-right font-semibold">
+                              Qty (dus)
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {maizenaProduction.products.map((product) => (
+                            <tr key={product.productType}>
+                              <td className="px-3.5 py-2.5 text-slate-800">
+                                {product.productType}
+                              </td>
+                              {hasLegacyKg && (
+                                <td className="tabular px-3.5 py-2.5 text-right">
+                                  {product.kilograms?.toLocaleString("id-ID") ??
+                                    "—"}
+                                </td>
+                              )}
+                              <td className="tabular px-3.5 py-2.5 text-right">
+                                {product.dus?.toLocaleString("id-ID") ?? "—"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    );
+                  })()}
                 </div>
               </div>
 

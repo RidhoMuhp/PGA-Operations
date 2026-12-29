@@ -1,15 +1,13 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { CheckCircle2, Plus, ShieldCheck } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
 import { getReporterNameForRole } from "@/lib/authRoles";
-import {
-  confirmDiscardUnsavedChanges,
-  useUnsavedChangesWarning,
-} from "@/lib/useUnsavedChangesWarning";
+import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
+import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import type { OperationsReport } from "@/types/operations";
 import {
   productionMaterialTypes,
@@ -297,7 +295,89 @@ export default function ProductionMaterialUsageForm({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  useUnsavedChangesWarning(dirty && !saving);
+  const draftState = useMemo(
+    () => ({
+      reportDate,
+      activeVariant,
+      activeMaterialIndex,
+      extraPalletsByKey,
+      variantState,
+    }),
+    [
+      activeMaterialIndex,
+      activeVariant,
+      extraPalletsByKey,
+      reportDate,
+      variantState,
+    ],
+  );
+
+  const {
+    savedAt: draftSavedAt,
+    restored: draftRestored,
+    flushDraft,
+    clearDraft,
+  } = useFormDraftAutoSave<typeof draftState>({
+    storageKey: `material-usage:${initialReport?.id ?? "new"}`,
+    state: draftState,
+    dirty,
+    onRestore: (draft) => {
+      if (typeof draft.reportDate === "string" && draft.reportDate) {
+        setReportDate(draft.reportDate);
+      }
+      if (typeof draft.activeVariant === "string") {
+        setActiveVariant(draft.activeVariant);
+      }
+      if (typeof draft.activeMaterialIndex === "number") {
+        setActiveMaterialIndex(draft.activeMaterialIndex);
+      }
+      if (draft.extraPalletsByKey) {
+        setExtraPalletsByKey(draft.extraPalletsByKey);
+      }
+      if (draft.variantState) {
+        const base = createVariantFormValues(
+          draft.reportDate || initialDate,
+          data.reports,
+          initialReport,
+        );
+        const merged = { ...base };
+        for (const opt of productionMaterialVariantOptions) {
+          const savedList = draft.variantState[opt.value];
+          if (Array.isArray(savedList)) {
+            merged[opt.value] = productionMaterialTypes.map((materialType) => {
+              const found = savedList.find(
+                (item) => item.materialType === materialType,
+              );
+              return (
+                found ?? {
+                  materialType,
+                  machines: machineNumbers.map(() => ({
+                    openingStock: "",
+                    palletQuantities: palletNumbers.map(() => ""),
+                    remaining: "",
+                  })),
+                }
+              );
+            });
+          }
+        }
+        setVariantState(merged);
+      }
+    },
+  });
+
+  const handleResetLocalDraft = () => {
+    clearDraft();
+    setDirty(false);
+    setReportDate(initialDate);
+    setVariantState(createVariantFormValues(initialDate, data.reports, initialReport));
+    setActiveVariant(
+      initialReport?.productionMaterialUsage?.variantEntries?.[0]?.variant ?? "",
+    );
+    setActiveMaterialIndex(0);
+    setExtraPalletsByKey({});
+    setError("");
+  };
 
   const dailyReport =
     initialReport?.reportDate === reportDate
@@ -517,6 +597,7 @@ export default function ProductionMaterialUsageForm({
         },
         existingReport,
       );
+      clearDraft();
       setDirty(false);
     } catch (saveError) {
       setError(
@@ -682,6 +763,11 @@ export default function ProductionMaterialUsageForm({
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
+      <DraftAutoSaveBanner
+        savedAt={draftSavedAt}
+        restored={draftRestored}
+        onResetDraft={handleResetLocalDraft}
+      />
       {error && <Alert tone="danger">{error}</Alert>}
 
       <Card>
@@ -1132,7 +1218,7 @@ export default function ProductionMaterialUsageForm({
           variant="secondary"
           size="md"
           onClick={() => {
-            if (!confirmDiscardUnsavedChanges(dirty)) return;
+            flushDraft();
             onCancel();
           }}
           disabled={saving}

@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ShieldCheck } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
 import { getReporterNameForRole } from "@/lib/authRoles";
-import { useUnsavedChangesWarning } from "@/lib/useUnsavedChangesWarning";
+import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
+import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import type { OperationsReport } from "@/types/operations";
 import {
   machineUsageSlots,
@@ -216,7 +217,47 @@ export default function MachineUsageForm({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  useUnsavedChangesWarning(dirty && !saving);
+  const draftState = useMemo(
+    () => ({ reportDate, machines }),
+    [machines, reportDate],
+  );
+
+  const {
+    savedAt: draftSavedAt,
+    restored: draftRestored,
+    clearDraft,
+  } = useFormDraftAutoSave<typeof draftState>({
+    storageKey: `machine-usage:${itemName}:${initialReport?.id ?? "new"}`,
+    state: draftState,
+    dirty,
+    onRestore: (draft) => {
+      if (typeof draft.reportDate === "string" && draft.reportDate) {
+        setReportDate(draft.reportDate);
+      }
+      if (
+        Array.isArray(draft.machines) &&
+        draft.machines.length === machineUsageSlots.length
+      ) {
+        setMachines(draft.machines);
+      }
+    },
+  });
+
+  const handleResetLocalDraft = () => {
+    clearDraft();
+    setDirty(false);
+    setReportDate(initialDate);
+    setMachines(
+      buildInitialMachines(
+        itemName,
+        initialReport,
+        initialReport
+          ? undefined
+          : findPreviousMachineReport(data.reports, itemName, initialDate),
+      ),
+    );
+    setError("");
+  };
 
   const handleDateChange = (nextDate: string) => {
     setReportDate(nextDate);
@@ -348,6 +389,7 @@ export default function MachineUsageForm({
     setSaving(true);
     try {
       await onSave({ reportDate, submittedBy, status, machineUsage });
+      clearDraft();
       setDirty(false);
     } catch (saveError) {
       setError(
@@ -364,6 +406,11 @@ export default function MachineUsageForm({
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
+      <DraftAutoSaveBanner
+        savedAt={draftSavedAt}
+        restored={draftRestored}
+        onResetDraft={handleResetLocalDraft}
+      />
       {error && <Alert tone="danger">{error}</Alert>}
 
       <Card>

@@ -14,7 +14,8 @@ import {
   parseMachineNumberFromLabel,
 } from "@/lib/attendance";
 import { getReporterNameForRole } from "@/lib/authRoles";
-import { useUnsavedChangesWarning } from "@/lib/useUnsavedChangesWarning";
+import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
+import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import {
   Alert,
   Button,
@@ -918,7 +919,136 @@ export default function ProductionReportForm({
     }
   };
 
-  useUnsavedChangesWarning(dirty && !saving);
+  const draftStorageKey = `production:${type.id.startsWith("tapioka-") ? "tapioka" : type.id}:${initialReport?.id ?? "new"}`;
+  const draftState = useMemo(
+    () => ({
+      reportDate,
+      notes,
+      ...(type.id === "maizena-rk" ? { maizena } : {}),
+      ...(type.id === "sagu" ? { sagu } : {}),
+      ...(type.id === "kayu-manis" ? { cinnamon } : {}),
+      ...(type.id.startsWith("tapioka-") ? { tapioca } : {}),
+    }),
+    [cinnamon, maizena, notes, reportDate, sagu, tapioca, type.id],
+  );
+
+  const {
+    savedAt: draftSavedAt,
+    restored: draftRestored,
+    flushDraft,
+    clearDraft,
+  } = useFormDraftAutoSave<typeof draftState>({
+    storageKey: draftStorageKey,
+    state: draftState,
+    dirty,
+    onRestore: (draft) => {
+      if (typeof draft.reportDate === "string" && draft.reportDate) {
+        setReportDate(draft.reportDate);
+      }
+      if (typeof draft.notes === "string") {
+        setNotes(draft.notes);
+      }
+      if (draft.maizena && type.id === "maizena-rk") {
+        teamManuallyEditedRef.current = true;
+        setMaizena((current) => ({
+          ...current,
+          ...draft.maizena,
+          products: maizenaProductTypes.map((productType) => {
+            const found = draft.maizena?.products?.find(
+              (item) => item.productType === productType,
+            );
+            return found ?? { productType, kilograms: "", dus: "" };
+          }),
+          rawMaterials: maizenaRawMaterialTypes.map((materialType) => {
+            const found = draft.maizena?.rawMaterials?.find(
+              (item) => item.materialType === materialType,
+            );
+            return found ?? { materialType, kilograms: "", sacks: "" };
+          }),
+        }));
+      }
+      if (draft.sagu && type.id === "sagu") {
+        teamManuallyEditedRef.current = true;
+        setSagu((current) => ({ ...current, ...draft.sagu }));
+      }
+      if (draft.cinnamon && type.id === "kayu-manis") {
+        teamManuallyEditedRef.current = true;
+        setCinnamon((current) => ({ ...current, ...draft.cinnamon }));
+      }
+      if (draft.tapioca && type.id.startsWith("tapioka-")) {
+        teamManuallyEditedRef.current = true;
+        setTapioca((current) => ({ ...current, ...draft.tapioca }));
+      }
+    },
+  });
+
+  const handleResetLocalDraft = () => {
+    clearDraft();
+    setDirty(false);
+    teamManuallyEditedRef.current = false;
+    lastAutoFilledSignatureRef.current = "";
+    setReportDate(initialReport?.reportDate ?? getLocalDateString());
+    setNotes(initialReport?.notes ?? "");
+    if (type.id === "maizena-rk") {
+      setMaizena({
+        operatorName: initialReport?.maizenaProduction?.operatorName ?? "",
+        technicianName: initialReport?.maizenaProduction?.technicianName ?? "",
+        machineCounters: [{ machineNumber: "", counter: "" }],
+        productionStaffNames: [""],
+        maizenaRoll: "",
+        maizenaRollKilograms: "",
+        products: maizenaProductTypes.map((productType) => ({
+          productType,
+          kilograms: "",
+          dus: "",
+        })),
+        rawMaterials: maizenaRawMaterialTypes.map((materialType) => ({
+          materialType,
+          kilograms: "",
+          sacks: "",
+        })),
+      });
+    } else if (type.id === "sagu") {
+      setSagu({
+        operatorNames: [""],
+        technicianNames: [""],
+        machineCounters: [{ machineNumber: "", counter: "" }],
+        productionStaffNames: [""],
+        rollCounts: [""],
+        rollWeightsKg: [""],
+        responsibleName: "",
+        products: saguProductTypes.map((productType) => ({
+          productType,
+          dus: "",
+        })),
+        rawMaterials: saguRawMaterialTypes.map((materialType) => ({
+          materialType,
+          kilograms: "",
+          sacks: "",
+        })),
+      });
+    } else if (type.id === "kayu-manis") {
+      setCinnamon({
+        operatorNames: [""],
+        technicianNames: [""],
+        machineCounters: [{ machineNumber: "", counter: "" }],
+        productionStaffNames: [""],
+        rollCounts: [""],
+        rollWeightsKg: [""],
+        responsibleName: "",
+        products: cinnamonProductTypes.map((productType) => ({
+          productType,
+          dus: "",
+        })),
+        rawMaterials: cinnamonRawMaterialTypes.map((materialType) => ({
+          materialType,
+          kilograms: "",
+        })),
+      });
+    } else if (type.id.startsWith("tapioka-")) {
+      setTapioca(createTapiocaProductionFormValues(initialReport?.tapiocaProduction));
+    }
+  };
 
   const updateMaizenaField = (
     field:
@@ -928,10 +1058,62 @@ export default function ProductionReportForm({
       | "maizenaRollKilograms",
     value: string,
   ) => {
+    setDirty(true);
     if (field === "operatorName" || field === "technicianName") {
       teamManuallyEditedRef.current = true;
     }
     setMaizena((current) => ({ ...current, [field]: value }));
+  };
+
+  const updateMaizenaStaff = (index: number, value: string) => {
+    setDirty(true);
+    teamManuallyEditedRef.current = true;
+    setMaizena((current) => ({
+      ...current,
+      productionStaffNames: current.productionStaffNames.map((name, rowIndex) =>
+        rowIndex === index ? value : name,
+      ),
+    }));
+  };
+
+  const addMaizenaStaff = () => {
+    setDirty(true);
+    teamManuallyEditedRef.current = true;
+    setMaizena((current) => ({
+      ...current,
+      productionStaffNames: [...current.productionStaffNames, ""],
+    }));
+  };
+
+  const removeMaizenaStaff = (index: number) => {
+    setDirty(true);
+    teamManuallyEditedRef.current = true;
+    setMaizena((current) => {
+      const next = current.productionStaffNames.filter(
+        (_, rowIndex) => rowIndex !== index,
+      );
+      return {
+        ...current,
+        productionStaffNames: next.length > 0 ? next : [""],
+      };
+    });
+  };
+
+  const addAttendedMaizenaStaff = () => {
+    setDirty(true);
+    const presentNames = [
+      ...attendanceByRole.packing.map((e) => e.name),
+      ...attendanceByRole.tumpah.map((e) => e.name),
+      ...attendanceByRole.pallet_output.map((e) => e.name),
+      ...attendanceByRole.production_staff.map((e) => e.name),
+    ];
+    setMaizena((current) => ({
+      ...current,
+      productionStaffNames: mergeUniqueNames(
+        current.productionStaffNames,
+        presentNames,
+      ),
+    }));
   };
 
   const updateMaizenaCounter = (
@@ -1439,7 +1621,7 @@ export default function ProductionReportForm({
               (product.kilograms ?? 0) > 0 || (product.dus ?? 0) > 0,
           )
         ) {
-          missing.push("Hasil produksi (isi minimal 1 produk dalam kg atau dus)");
+          missing.push("Hasil produksi (isi minimal 1 produk dalam dus)");
         }
         if (
           !maizenaProduction.rawMaterials.some(
@@ -2128,6 +2310,7 @@ export default function ProductionReportForm({
       } satisfies Omit<OperationsReport, "id" | "reportNumber" | "createdAt">;
       if (initialReport) await updateReport(initialReport.id, reportData);
       else await saveReport(reportData);
+      clearDraft();
       setDirty(false);
       if (nextHref) router.push(nextHref);
       else if (onSaved) onSaved();
@@ -2375,19 +2558,25 @@ export default function ProductionReportForm({
             ? "Pilih varian yang diproduksi, lengkapi data tim, counter mesin, waste, dan hasil produksi."
             : `Pencatatan operasional harian khusus untuk ${type.product}.`
         }
-        backHref={
-          initialReport ? undefined : (backHref ?? "/divisions/production")
-        }
-        onBack={
-          initialReport
-            ? (onCancel ??
-              (() => router.push(`/divisions/production/${type.id}/reports`)))
-            : undefined
-        }
+        onBack={() => {
+          flushDraft();
+          if (initialReport) {
+            if (onCancel) onCancel();
+            else router.push(`/divisions/production/${type.id}/reports`);
+          } else {
+            router.push(backHref ?? "/divisions/production");
+          }
+        }}
         backLabel={
           backLabel ??
           (initialReport ? "Kembali ke riwayat" : "Kembali ke Produksi")
         }
+      />
+
+      <DraftAutoSaveBanner
+        savedAt={draftSavedAt}
+        restored={draftRestored}
+        onResetDraft={handleResetLocalDraft}
       />
 
       {error && (
@@ -3259,6 +3448,93 @@ export default function ProductionReportForm({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h4 className="text-sm font-semibold text-slate-900">
+                        Staf Produksi (Packing, Tumpah &amp; Pallet Hasil)
+                      </h4>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        Terisi otomatis dari Absensi Produksi Maizena RK (Packing, Tumpah &amp; Pallet Hasil); dapat ditambah atau diedit manual.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="xs"
+                        onClick={addMaizenaStaff}
+                      >
+                        <Plus size={13} /> Tambah Nama
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="xs"
+                        disabled={
+                          attendanceByRole.packing.length +
+                            attendanceByRole.tumpah.length +
+                            attendanceByRole.pallet_output.length +
+                            attendanceByRole.production_staff.length ===
+                          0
+                        }
+                        onClick={addAttendedMaizenaStaff}
+                        className="border-brand-200 bg-brand-50/60 text-brand-700 hover:bg-brand-50"
+                      >
+                        <Users size={13} /> Tambahkan yang Hadir
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    {(maizena.productionStaffNames.length > 0
+                      ? maizena.productionStaffNames
+                      : [""]
+                    ).map((staffName, index) => (
+                      <div key={index} className="flex items-end gap-2">
+                        <FieldLabel
+                          label={`Staf produksi ${index + 1}`}
+                          className="flex-1"
+                        >
+                          <AttendanceNameInput
+                            value={staffName}
+                            onChange={(nextName) =>
+                              updateMaizenaStaff(index, nextName)
+                            }
+                            attendedEmployees={allAttendedInLine}
+                            placeholder="Masukkan nama petugas packing / tumpah"
+                          />
+                        </FieldLabel>
+                        <Button
+                          type="button"
+                          variant="danger-outline"
+                          size="xs"
+                          onClick={() => removeMaizenaStaff(index)}
+                          className="min-h-9"
+                          aria-label={`Hapus staf produksi ${index + 1}`}
+                        >
+                          <Trash2 size={13} />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="mt-2.5 text-xs text-slate-500">
+                    Absensi tanggal{" "}
+                    <span className="tabular font-medium">{reportDate}</span>:{" "}
+                    <strong className="tabular text-slate-700">
+                      {ready ? attendanceByRole.packing.length : "—"}
+                    </strong>{" "}
+                    packing,{" "}
+                    <strong className="tabular text-slate-700">
+                      {ready ? attendanceByRole.tumpah.length : "—"}
+                    </strong>{" "}
+                    tumpah,{" "}
+                    <strong className="tabular text-slate-700">
+                      {ready ? attendanceByRole.pallet_output.length : "—"}
+                    </strong>{" "}
+                    pallet hasil hadir.
+                  </p>
+                </section>
+
+                <section className="rounded-xl border border-slate-200 bg-slate-50/40 p-4 sm:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-semibold text-slate-900">
                         Counter Mesin Terpakai
                       </h4>
                       <p className="mt-0.5 text-xs text-slate-500">
@@ -3352,15 +3628,14 @@ export default function ProductionReportForm({
                   Hasil Produksi
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Catat jumlah produksi dalam kilogram dan dus untuk setiap jenis produk.
+                  Catat jumlah produksi dalam dus untuk setiap jenis produk.
                 </p>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[540px] text-sm">
+                <table className="w-full min-w-[460px] text-sm">
                   <thead className="border-y border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
                       <th className="px-5 py-3">Jenis produk</th>
-                      <th className="px-5 py-3">Quantity (kg)</th>
                       <th className="px-5 py-3">Quantity (dus)</th>
                     </tr>
                   </thead>
@@ -3370,23 +3645,6 @@ export default function ProductionReportForm({
                         <th className="px-5 py-2.5 text-left font-medium text-slate-800">
                           {product.productType}
                         </th>
-                        <td className="px-5 py-2.5">
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            aria-label={`${product.productType} quantity kilogram`}
-                            value={product.kilograms}
-                            onChange={(event) =>
-                              updateMaizenaProduct(
-                                index,
-                                "kilograms",
-                                event.target.value,
-                              )
-                            }
-                            className={`${controlCompactClass} tabular min-h-9`}
-                          />
-                        </td>
                         <td className="px-5 py-2.5">
                           <input
                             type="number"
