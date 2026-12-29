@@ -1016,6 +1016,9 @@ export function renderDetailLaporanSheet(
       ]);
 
       addSectionTitle("Rincian Hasil Ayakan");
+      const hasLegacyBrandOrKanji = sr.items.some(
+        (item) => item.brand.trim() !== "" || item.kanjiSacks > 0,
+      );
       const totalKanji = sr.items.reduce((sum, item) => sum + item.kanjiSacks, 0);
       const totalZak = sr.items
         .filter((i) => i.outputUnit === "zak")
@@ -1028,39 +1031,65 @@ export function renderDetailLaporanSheet(
       if (totalDus > 0) outputSummaryParts.push(`${totalDus} dus`);
 
       addSubTable(
-        [
-          { header: "Merek", align: "left" },
-          { header: "Kanji / Zak", align: "right", numFmt: "#,##0.##" },
-          { header: "Jenis Merek Hasil", align: "left" },
-          {
-            header: "Hasil Ayakan",
-            align: "right",
-            numFmt: "#,##0.##",
-            highlightEmerald: true,
-          },
-          { header: "Satuan", align: "left" },
-          { header: "Keterangan", align: "left" },
-        ],
+        hasLegacyBrandOrKanji
+          ? [
+              { header: "Merek", align: "left" },
+              { header: "Kanji / Zak", align: "right", numFmt: "#,##0.##" },
+              { header: "Jenis", align: "left" },
+              {
+                header: "Hasil",
+                align: "right",
+                numFmt: "#,##0.##",
+                highlightEmerald: true,
+              },
+              { header: "Satuan", align: "left" },
+              { header: "Keterangan", align: "left" },
+            ]
+          : [
+              { header: "Jenis", align: "left" },
+              {
+                header: "Hasil",
+                align: "right",
+                numFmt: "#,##0.##",
+                highlightEmerald: true,
+              },
+              { header: "Satuan", align: "left" },
+              { header: "Keterangan", align: "left" },
+            ],
         [
           ...sr.items.map((item) => ({
-            cells: [
-              item.brand,
-              item.kanjiSacks,
-              item.outputBrand,
-              item.siftedOutput,
-              item.outputUnit,
-              item.notes || "—",
-            ],
+            cells: hasLegacyBrandOrKanji
+              ? [
+                  item.brand || "—",
+                  item.kanjiSacks,
+                  item.outputBrand,
+                  item.siftedOutput,
+                  item.outputUnit,
+                  item.notes || "—",
+                ]
+              : [
+                  item.outputBrand,
+                  item.siftedOutput,
+                  item.outputUnit,
+                  item.notes || "—",
+                ],
           })),
           {
-            cells: [
-              "TOTAL",
-              totalKanji,
-              `${sr.items.length} baris`,
-              outputSummaryParts.join(" · "),
-              "",
-              "",
-            ],
+            cells: hasLegacyBrandOrKanji
+              ? [
+                  "TOTAL",
+                  totalKanji,
+                  `${sr.items.length} baris`,
+                  outputSummaryParts.join(" · "),
+                  "",
+                  "",
+                ]
+              : [
+                  `TOTAL (${sr.items.length} baris)`,
+                  outputSummaryParts.join(" · "),
+                  "",
+                  "",
+                ],
             isTotal: true,
           },
         ],
@@ -1078,10 +1107,12 @@ export function renderDetailLaporanSheet(
         (acc, m) => ({
           opening: acc.opening + m.openingStock,
           added: acc.added + m.added,
-          used: acc.used + m.used,
           remaining: acc.remaining + m.remaining,
+          used: acc.used + m.used,
+          shortage: acc.shortage + (m.shortage ?? 0),
+          surplus: acc.surplus + (m.surplus ?? 0),
         }),
-        { opening: 0, added: 0, used: 0, remaining: 0 },
+        { opening: 0, added: 0, remaining: 0, used: 0, shortage: 0, surplus: 0 },
       );
 
       addSubTable(
@@ -1090,9 +1121,11 @@ export function renderDetailLaporanSheet(
           { header: "Warna benang", align: "left" },
           { header: "Stok awal", align: "right", numFmt: "#,##0" },
           { header: "Tambahan", align: "right", numFmt: "#,##0" },
-          { header: "Terpakai", align: "right", numFmt: "#,##0" },
+          { header: "Kurang", align: "right", numFmt: "#,##0" },
+          { header: "Lebih", align: "right", numFmt: "#,##0" },
+          { header: "Sisa benang", align: "right", numFmt: "#,##0" },
           {
-            header: "Sisa benang",
+            header: "Terpakai",
             align: "right",
             numFmt: "#,##0",
             highlightEmerald: true,
@@ -1105,8 +1138,10 @@ export function renderDetailLaporanSheet(
               m.color ?? "—",
               m.openingStock,
               m.added,
-              m.used,
+              m.shortage ?? 0,
+              m.surplus ?? 0,
               m.remaining,
+              m.used,
             ],
           })),
           {
@@ -1115,8 +1150,10 @@ export function renderDetailLaporanSheet(
               "",
               totals.opening,
               totals.added,
-              totals.used,
+              totals.shortage,
+              totals.surplus,
               totals.remaining,
+              totals.used,
             ],
             isTotal: true,
           },
@@ -1131,10 +1168,12 @@ export function renderDetailLaporanSheet(
         (acc, m) => ({
           opening: acc.opening + m.openingStock,
           added: acc.added + m.added,
-          used: acc.used + m.used,
           remaining: acc.remaining + m.remaining,
+          used: acc.used + m.used,
+          shortage: acc.shortage + (m.shortage ?? 0),
+          surplus: acc.surplus + (m.surplus ?? 0),
         }),
-        { opening: 0, added: 0, used: 0, remaining: 0 },
+        { opening: 0, added: 0, remaining: 0, used: 0, shortage: 0, surplus: 0 },
       );
 
       addSubTable(
@@ -1142,9 +1181,11 @@ export function renderDetailLaporanSheet(
           { header: "Mesin", align: "left" },
           { header: "Stok awal", align: "right", numFmt: "#,##0" },
           { header: "Tambahan", align: "right", numFmt: "#,##0" },
-          { header: "Terpakai", align: "right", numFmt: "#,##0" },
+          { header: "Kurang", align: "right", numFmt: "#,##0" },
+          { header: "Lebih", align: "right", numFmt: "#,##0" },
+          { header: "Sisa karung", align: "right", numFmt: "#,##0" },
           {
-            header: "Sisa karung",
+            header: "Terpakai",
             align: "right",
             numFmt: "#,##0",
             highlightEmerald: true,
@@ -1156,8 +1197,10 @@ export function renderDetailLaporanSheet(
               m.variant ? `M${m.machine} (${m.variant})` : `M${m.machine}`,
               m.openingStock,
               m.added,
-              m.used,
+              m.shortage ?? 0,
+              m.surplus ?? 0,
               m.remaining,
+              m.used,
             ],
           })),
           {
@@ -1165,8 +1208,10 @@ export function renderDetailLaporanSheet(
               "TOTAL",
               totals.opening,
               totals.added,
-              totals.used,
+              totals.shortage,
+              totals.surplus,
               totals.remaining,
+              totals.used,
             ],
             isTotal: true,
           },
@@ -1195,6 +1240,15 @@ export function renderDetailLaporanSheet(
         : mz.productionStaffName || "—";
 
       addKeyValueRows([
+        ...(mz.selectedProductTypes?.length
+          ? [
+              {
+                label: "Varian produksi",
+                value: mz.selectedProductTypes.join(", "),
+                fullWidth: true,
+              },
+            ]
+          : []),
         { label: "Operator mesin", value: mz.operatorName || "—" },
         { label: "Teknisi", value: mz.technicianName || "—" },
         {
@@ -1602,6 +1656,30 @@ export function renderDetailLaporanSheet(
           { cells: ["TOTAL", totalSacks], isTotal: true },
         ],
       );
+
+      if (
+        tp.kanjiReworkProducts?.some(
+          (row) => row.totalResult !== null && row.totalResult !== undefined,
+        )
+      ) {
+        addSectionTitle("Total Hasil Kanji Perbaikan");
+        const totalRework = tp.kanjiReworkProducts.reduce(
+          (sum, row) => sum + (row.totalResult ?? 0),
+          0,
+        );
+        addSubTable(
+          [
+            { header: "Varian produk", align: "left" },
+            { header: "Total hasil (zak)", align: "right", numFmt: "#,##0.##" },
+          ],
+          [
+            ...tp.kanjiReworkProducts.map((row) => ({
+              cells: [row.productType, row.totalResult],
+            })),
+            { cells: ["TOTAL", totalRework], isTotal: true },
+          ],
+        );
+      }
 
       addSectionTitle("Bahan Baku Terpakai");
       const totalMatKg = tp.rawMaterials.reduce((s, r) => s + (r.kilograms ?? 0), 0);

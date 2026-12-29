@@ -197,8 +197,10 @@ export default function ReportDetail({
       added: totals.added + machine.added,
       used: totals.used + machine.used,
       remaining: totals.remaining + machine.remaining,
+      shortage: totals.shortage + (machine.shortage ?? 0),
+      surplus: totals.surplus + (machine.surplus ?? 0),
     }),
-    { openingStock: 0, added: 0, used: 0, remaining: 0 },
+    { openingStock: 0, added: 0, used: 0, remaining: 0, shortage: 0, surplus: 0 },
   );
 
   const bagTotals = bagUsage?.reduce(
@@ -207,8 +209,10 @@ export default function ReportDetail({
       added: totals.added + machine.added,
       used: totals.used + machine.used,
       remaining: totals.remaining + machine.remaining,
+      shortage: totals.shortage + (machine.shortage ?? 0),
+      surplus: totals.surplus + (machine.surplus ?? 0),
     }),
-    { openingStock: 0, added: 0, used: 0, remaining: 0 },
+    { openingStock: 0, added: 0, used: 0, remaining: 0, shortage: 0, surplus: 0 },
   );
 
   const deleteReport = async () => {
@@ -543,89 +547,113 @@ export default function ReportDetail({
             </div>
 
             <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[680px] text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-                  <tr>
-                    <th className="w-12 px-3 py-2.5 text-center font-semibold">
-                      No
-                    </th>
-                    <th className="px-3.5 py-2.5 text-left font-semibold">
-                      Merek
-                    </th>
-                    <th className="px-3.5 py-2.5 text-right font-semibold">
-                      Kanji / Zak
-                    </th>
-                    <th className="px-3.5 py-2.5 text-left font-semibold">
-                      Jenis Merek Hasil
-                    </th>
-                    <th className="px-3.5 py-2.5 text-right font-semibold">
-                      Hasil Ayakan
-                    </th>
-                    <th className="px-3.5 py-2.5 text-left font-semibold">
-                      Keterangan
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {siftingReport.items.map((item, index) => (
-                    <tr
-                      key={`${item.brand}-${item.outputBrand}-${index}`}
-                      className="hover:bg-slate-50/70"
-                    >
-                      <td className="tabular px-3 py-2.5 text-center text-slate-500">
-                        {index + 1}
-                      </td>
-                      <td className="px-3.5 py-2.5 font-medium text-slate-800">
-                        {item.brand}
-                      </td>
-                      <td className="tabular px-3.5 py-2.5 text-right text-slate-700">
-                        {item.kanjiSacks.toLocaleString("id-ID")} zak
-                      </td>
-                      <td className="px-3.5 py-2.5 font-medium text-slate-800">
-                        {item.outputBrand}
-                      </td>
-                      <td className="tabular px-3.5 py-2.5 text-right font-semibold text-emerald-700">
-                        {item.siftedOutput.toLocaleString("id-ID")}{" "}
-                        {item.outputUnit}
-                      </td>
-                      <td className="px-3.5 py-2.5 text-slate-600">
-                        {item.notes || "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot className="border-t border-slate-200 bg-slate-50/80 font-semibold text-slate-800">
-                  <tr>
-                    <td className="px-3.5 py-2.5" colSpan={2}>
-                      Total
-                    </td>
-                    <td className="tabular px-3.5 py-2.5 text-right">
-                      {siftingReport.items
-                        .reduce((sum, item) => sum + item.kanjiSacks, 0)
-                        .toLocaleString("id-ID")}{" "}
-                      zak
-                    </td>
-                    <td className="px-3.5 py-2.5" />
-                    <td className="tabular px-3.5 py-2.5 text-right text-emerald-800">
-                      {(() => {
-                        const zak = siftingReport.items
-                          .filter((i) => i.outputUnit === "zak")
-                          .reduce((s, i) => s + i.siftedOutput, 0);
-                        const dus = siftingReport.items
-                          .filter((i) => i.outputUnit === "dus")
-                          .reduce((s, i) => s + i.siftedOutput, 0);
-                        const parts: string[] = [];
-                        if (zak > 0 || dus === 0)
-                          parts.push(`${zak.toLocaleString("id-ID")} zak`);
-                        if (dus > 0)
-                          parts.push(`${dus.toLocaleString("id-ID")} dus`);
-                        return parts.join(" · ");
-                      })()}
-                    </td>
-                    <td className="px-3.5 py-2.5" />
-                  </tr>
-                </tfoot>
-              </table>
+              {(() => {
+                const hasLegacyBrandOrKanji = siftingReport.items.some(
+                  (item) => item.brand.trim() !== "" || item.kanjiSacks > 0,
+                );
+                return (
+                  <table className="w-full min-w-[540px] text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                      <tr>
+                        <th className="w-12 px-3 py-2.5 text-center font-semibold">
+                          No
+                        </th>
+                        {hasLegacyBrandOrKanji && (
+                          <>
+                            <th className="px-3.5 py-2.5 text-left font-semibold">
+                              Merek
+                            </th>
+                            <th className="px-3.5 py-2.5 text-right font-semibold">
+                              Kanji / Zak
+                            </th>
+                          </>
+                        )}
+                        <th className="px-3.5 py-2.5 text-left font-semibold">
+                          Jenis
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-semibold">
+                          Hasil
+                        </th>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">
+                          Keterangan
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {siftingReport.items.map((item, index) => (
+                        <tr
+                          key={`${item.brand}-${item.outputBrand}-${index}`}
+                          className="hover:bg-slate-50/70"
+                        >
+                          <td className="tabular px-3 py-2.5 text-center text-slate-500">
+                            {index + 1}
+                          </td>
+                          {hasLegacyBrandOrKanji && (
+                            <>
+                              <td className="px-3.5 py-2.5 font-medium text-slate-800">
+                                {item.brand || "—"}
+                              </td>
+                              <td className="tabular px-3.5 py-2.5 text-right text-slate-700">
+                                {item.kanjiSacks > 0
+                                  ? `${item.kanjiSacks.toLocaleString("id-ID")} zak`
+                                  : "—"}
+                              </td>
+                            </>
+                          )}
+                          <td className="px-3.5 py-2.5 font-medium text-slate-800">
+                            {item.outputBrand}
+                          </td>
+                          <td className="tabular px-3.5 py-2.5 text-right font-semibold text-emerald-700">
+                            {item.siftedOutput.toLocaleString("id-ID")}{" "}
+                            {item.outputUnit}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-slate-600">
+                            {item.notes || "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot className="border-t border-slate-200 bg-slate-50/80 font-semibold text-slate-800">
+                      <tr>
+                        <td
+                          className="px-3.5 py-2.5"
+                          colSpan={hasLegacyBrandOrKanji ? 2 : 2}
+                        >
+                          Total
+                        </td>
+                        {hasLegacyBrandOrKanji && (
+                          <>
+                            <td className="tabular px-3.5 py-2.5 text-right">
+                              {siftingReport.items
+                                .reduce((sum, item) => sum + item.kanjiSacks, 0)
+                                .toLocaleString("id-ID")}{" "}
+                              zak
+                            </td>
+                            <td className="px-3.5 py-2.5" />
+                          </>
+                        )}
+                        <td className="tabular px-3.5 py-2.5 text-right text-emerald-800">
+                          {(() => {
+                            const zak = siftingReport.items
+                              .filter((i) => i.outputUnit === "zak")
+                              .reduce((s, i) => s + i.siftedOutput, 0);
+                            const dus = siftingReport.items
+                              .filter((i) => i.outputUnit === "dus")
+                              .reduce((s, i) => s + i.siftedOutput, 0);
+                            const parts: string[] = [];
+                            if (zak > 0 || dus === 0)
+                              parts.push(`${zak.toLocaleString("id-ID")} zak`);
+                            if (dus > 0)
+                              parts.push(`${dus.toLocaleString("id-ID")} dus`);
+                            return parts.join(" · ");
+                          })()}
+                        </td>
+                        <td className="px-3.5 py-2.5" />
+                      </tr>
+                    </tfoot>
+                  </table>
+                );
+              })()}
             </div>
             {siftingReport.notes && (
               <Alert tone="info" title="Catatan ayakan">
@@ -656,10 +684,16 @@ export default function ReportDetail({
                       Tambahan
                     </th>
                     <th className="px-3.5 py-2.5 text-right font-semibold">
-                      Terpakai
+                      Kurang
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Lebih
                     </th>
                     <th className="px-3.5 py-2.5 text-right font-semibold">
                       Sisa benang
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Terpakai
                     </th>
                   </tr>
                 </thead>
@@ -687,10 +721,16 @@ export default function ReportDetail({
                         {machine.added.toLocaleString("id-ID")}
                       </td>
                       <td className="tabular px-3.5 py-2.5 text-right">
-                        {machine.used.toLocaleString("id-ID")}
+                        {(machine.shortage ?? 0).toLocaleString("id-ID")}
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right">
+                        {(machine.surplus ?? 0).toLocaleString("id-ID")}
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right">
+                        {machine.remaining.toLocaleString("id-ID")}
                       </td>
                       <td className="tabular px-3.5 py-2.5 text-right font-semibold text-emerald-700">
-                        {machine.remaining.toLocaleString("id-ID")}
+                        {machine.used.toLocaleString("id-ID")}
                       </td>
                     </tr>
                   ))}
@@ -698,7 +738,7 @@ export default function ReportDetail({
               </table>
             </div>
             {threadTotals && (
-              <div className="grid gap-2.5 sm:grid-cols-4">
+              <div className="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
                   <p className="text-slate-500">Total stok awal</p>
                   <p className="tabular mt-1 text-base font-semibold text-slate-900">
@@ -712,15 +752,27 @@ export default function ReportDetail({
                   </p>
                 </div>
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
-                  <p className="text-slate-500">Total terpakai</p>
+                  <p className="text-slate-500">Total kurang</p>
                   <p className="tabular mt-1 text-base font-semibold text-slate-900">
-                    {threadTotals.used.toLocaleString("id-ID")}
+                    {threadTotals.shortage.toLocaleString("id-ID")}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <p className="text-slate-500">Total lebih</p>
+                  <p className="tabular mt-1 text-base font-semibold text-slate-900">
+                    {threadTotals.surplus.toLocaleString("id-ID")}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <p className="text-slate-500">Total sisa benang</p>
+                  <p className="tabular mt-1 text-base font-semibold text-slate-900">
+                    {threadTotals.remaining.toLocaleString("id-ID")}
                   </p>
                 </div>
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs">
-                  <p className="text-emerald-700">Total sisa benang</p>
+                  <p className="text-emerald-700">Total terpakai</p>
                   <p className="tabular mt-1 text-base font-semibold text-emerald-900">
-                    {threadTotals.remaining.toLocaleString("id-ID")}
+                    {threadTotals.used.toLocaleString("id-ID")}
                   </p>
                 </div>
               </div>
@@ -746,10 +798,16 @@ export default function ReportDetail({
                       Tambahan
                     </th>
                     <th className="px-3.5 py-2.5 text-right font-semibold">
-                      Terpakai
+                      Kurang
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Lebih
                     </th>
                     <th className="px-3.5 py-2.5 text-right font-semibold">
                       Sisa karung
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Terpakai
                     </th>
                   </tr>
                 </thead>
@@ -774,10 +832,16 @@ export default function ReportDetail({
                         {machine.added.toLocaleString("id-ID")}
                       </td>
                       <td className="tabular px-3.5 py-2.5 text-right">
-                        {machine.used.toLocaleString("id-ID")}
+                        {(machine.shortage ?? 0).toLocaleString("id-ID")}
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right">
+                        {(machine.surplus ?? 0).toLocaleString("id-ID")}
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right">
+                        {machine.remaining.toLocaleString("id-ID")}
                       </td>
                       <td className="tabular px-3.5 py-2.5 text-right font-semibold text-emerald-700">
-                        {machine.remaining.toLocaleString("id-ID")}
+                        {machine.used.toLocaleString("id-ID")}
                       </td>
                     </tr>
                   ))}
@@ -785,7 +849,7 @@ export default function ReportDetail({
               </table>
             </div>
             {bagTotals && (
-              <div className="grid gap-2.5 sm:grid-cols-4">
+              <div className="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
                   <p className="text-slate-500">Total stok awal</p>
                   <p className="tabular mt-1 text-base font-semibold text-slate-900">
@@ -799,15 +863,27 @@ export default function ReportDetail({
                   </p>
                 </div>
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
-                  <p className="text-slate-500">Total terpakai</p>
+                  <p className="text-slate-500">Total kurang</p>
                   <p className="tabular mt-1 text-base font-semibold text-slate-900">
-                    {bagTotals.used.toLocaleString("id-ID")}
+                    {bagTotals.shortage.toLocaleString("id-ID")}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <p className="text-slate-500">Total lebih</p>
+                  <p className="tabular mt-1 text-base font-semibold text-slate-900">
+                    {bagTotals.surplus.toLocaleString("id-ID")}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <p className="text-slate-500">Total sisa karung</p>
+                  <p className="tabular mt-1 text-base font-semibold text-slate-900">
+                    {bagTotals.remaining.toLocaleString("id-ID")}
                   </p>
                 </div>
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs">
-                  <p className="text-emerald-700">Total sisa karung</p>
+                  <p className="text-emerald-700">Total terpakai</p>
                   <p className="tabular mt-1 text-base font-semibold text-emerald-900">
-                    {bagTotals.remaining.toLocaleString("id-ID")}
+                    {bagTotals.used.toLocaleString("id-ID")}
                   </p>
                 </div>
               </div>
@@ -823,6 +899,21 @@ export default function ReportDetail({
                 Data Produksi Maizena RK
               </h3>
               <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                {maizenaProduction.selectedProductTypes?.length ? (
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <dt className="text-xs text-slate-500">Varian produksi</dt>
+                    <dd className="mt-1 flex flex-wrap gap-1.5">
+                      {maizenaProduction.selectedProductTypes.map((variant) => (
+                        <span
+                          key={variant}
+                          className="rounded-md border border-brand-200 bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-800"
+                        >
+                          {variant}
+                        </span>
+                      ))}
+                    </dd>
+                  </div>
+                ) : null}
                 <div>
                   <dt className="text-xs text-slate-500">Operator mesin</dt>
                   <dd className="mt-1 font-medium text-slate-900">
@@ -894,7 +985,14 @@ export default function ReportDetail({
                 <h3 className="text-sm font-semibold text-slate-900">Hasil Produksi</h3>
                 <div className="overflow-x-auto rounded-xl border border-slate-200">
                   {(() => {
-                    const hasLegacyKg = maizenaProduction.products.some(
+                    const visibleProducts = maizenaProduction.selectedProductTypes?.length
+                      ? maizenaProduction.products.filter((product) =>
+                          maizenaProduction.selectedProductTypes?.includes(
+                            product.productType,
+                          ),
+                        )
+                      : maizenaProduction.products;
+                    const hasLegacyKg = visibleProducts.some(
                       (product) =>
                         product.kilograms !== null &&
                         product.kilograms !== undefined,
@@ -917,7 +1015,7 @@ export default function ReportDetail({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {maizenaProduction.products.map((product) => (
+                          {visibleProducts.map((product) => (
                             <tr key={product.productType}>
                               <td className="px-3.5 py-2.5 text-slate-800">
                                 {product.productType}
@@ -1598,6 +1696,40 @@ export default function ReportDetail({
                     </tbody>
                   </table>
                 </div>
+
+                {tapiocaProduction.kanjiReworkProducts?.some(
+                  (row) => row.totalResult !== null && row.totalResult !== undefined,
+                ) && (
+                  <div className="space-y-2 pt-2">
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Total Hasil Kanji Perbaikan
+                    </h3>
+                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <table className="w-full text-sm">
+                        <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                          <tr>
+                            <th className="px-3.5 py-2.5 text-left font-semibold">
+                              Varian produk
+                            </th>
+                            <th className="px-3.5 py-2.5 text-right font-semibold">
+                              Total hasil (zak)
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {tapiocaProduction.kanjiReworkProducts.map((row) => (
+                            <tr key={row.productType}>
+                              <td className="px-3.5 py-2">{row.productType}</td>
+                              <td className="tabular px-3.5 py-2 text-right font-medium">
+                                {row.totalResult?.toLocaleString("id-ID") ?? "—"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2">

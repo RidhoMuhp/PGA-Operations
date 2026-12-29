@@ -664,7 +664,7 @@ begin
     raise exception 'Data laporan barang bekas tidak valid.';
   end if;
 
-  if jsonb_array_length(p_materials) not between 1 and 5 then
+  if jsonb_array_length(p_materials) not between 1 and 7 then
     raise exception 'Jumlah detail barang bekas tidak valid.';
   end if;
 
@@ -681,7 +681,9 @@ begin
         'Karung bekas 50 kg',
         'Kardus bekas',
         'Plastik daun bekas',
-        'Plastik PE bekas'
+        'Plastik PE bekas',
+        'Reject PE',
+        'Kanji Ayakan'
       )
       or item.quantity is null
       or item.quantity <= 0
@@ -765,7 +767,7 @@ begin
     raise exception 'Data laporan barang bekas tidak valid.';
   end if;
 
-  if jsonb_array_length(p_materials) not between 1 and 5 then
+  if jsonb_array_length(p_materials) not between 1 and 7 then
     raise exception 'Jumlah detail barang bekas tidak valid.';
   end if;
 
@@ -782,7 +784,9 @@ begin
         'Karung bekas 50 kg',
         'Kardus bekas',
         'Plastik daun bekas',
-        'Plastik PE bekas'
+        'Plastik PE bekas',
+        'Reject PE',
+        'Kanji Ayakan'
       )
       or item.quantity is null
       or item.quantity <= 0

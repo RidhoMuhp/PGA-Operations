@@ -2,7 +2,7 @@
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Eye, Plus, RotateCcw } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Eye, Filter, Plus, Recycle, RotateCcw } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import ExportActionBar from "@/components/operations/ExportActionBar";
 import ProductionQuickSwitcherBar, {
@@ -38,7 +38,7 @@ import {
   TableEmptyRow,
   TableLoadingRow,
 } from "@/components/ui";
-import { departmentName, divisions } from "@/data/mockOperations";
+import { departmentName, divisions, getLocalDateString } from "@/data/mockOperations";
 import type { OperationsReport } from "@/types/operations";
 import type { MachineStockUsage } from "@/types/threadUsage";
 import {
@@ -112,10 +112,6 @@ const reportCategories: Record<
     title: "Laporan Penanggung Jawab",
     divisionId: "operations",
   },
-  "laporan-petugas-kebersihan": {
-    title: "Laporan Petugas Kebersihan",
-    divisionId: "cleaning",
-  },
 };
 
 const editableReportSlugs = [
@@ -125,7 +121,6 @@ const editableReportSlugs = [
   "timbangan-hasil-produksi",
   "laporan-ayakan",
   "serah-terima-hasil-produksi",
-  "perbaikan-kanji",
   "laporan-plastik-kardus-bekas",
 ];
 
@@ -169,7 +164,26 @@ export default function ReportCategoryView({
   const [editing, setEditing] = useState<OperationsReport | null>(null);
   const [notice, setNotice] = useState("");
   const [noticeIsError, setNoticeIsError] = useState(false);
+  const [siftingSaveNotice, setSiftingSaveNotice] = useState("");
+  const [wasteSaveNotice, setWasteSaveNotice] = useState("");
+  const [siftingFormSeq, setSiftingFormSeq] = useState(0);
+  const [wasteFormSeq, setWasteFormSeq] = useState(0);
   const handledRouteKeyRef = useRef<string | null>(null);
+
+  const isUnifiedSiftingWastePage =
+    isProductionFormMode &&
+    !editing &&
+    (slug === "laporan-ayakan" || slug === "laporan-plastik-kardus-bekas");
+
+  useEffect(() => {
+    if (!isUnifiedSiftingWastePage || slug !== "laporan-plastik-kardus-bekas") {
+      return;
+    }
+    const target = document.getElementById("section-plastik-kardus-bekas");
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [isUnifiedSiftingWastePage, slug]);
 
   useEffect(() => {
     const routeKey = `${mode}:${slug}?${searchKey}`;
@@ -399,15 +413,19 @@ export default function ReportCategoryView({
     } else {
       await createWasteReport(formData);
     }
-    finishFormAfterSave(
-      editing
-        ? formData.status === "draft"
-          ? "Draft berhasil diperbarui."
-          : "Laporan berhasil dikirim ulang."
-        : formData.status === "draft"
-          ? "Draft berhasil disimpan."
-          : "Laporan berhasil disubmit.",
-    );
+    const successMessage = editing
+      ? formData.status === "draft"
+        ? "Draft plastik / kardus bekas berhasil diperbarui."
+        : "Laporan plastik / kardus bekas berhasil dikirim ulang."
+      : formData.status === "draft"
+        ? "Draft plastik / kardus bekas berhasil disimpan."
+        : "Laporan plastik / kardus bekas berhasil disubmit.";
+    if (isUnifiedSiftingWastePage) {
+      setWasteSaveNotice(successMessage);
+      setWasteFormSeq((seq) => seq + 1);
+      return;
+    }
+    finishFormAfterSave(successMessage);
   };
 
   const saveProductionMaterialUsage = async (
@@ -488,10 +506,10 @@ export default function ReportCategoryView({
 
   const saveSiftingReport = async (formData: SiftingReportFormData) => {
     const reportData = {
-      reportName: category.title,
-      department: departmentName[category.divisionId],
-      divisionId: category.divisionId,
-      reportTypeSlug: slug,
+      reportName: "Laporan Ayakan",
+      department: departmentName.production,
+      divisionId: "production" as const,
+      reportTypeSlug: "laporan-ayakan",
       reportDate: formData.reportDate,
       submittedBy: accountReporter,
       status: formData.status,
@@ -504,15 +522,19 @@ export default function ReportCategoryView({
       await saveReport(reportData);
     }
 
-    finishFormAfterSave(
-      editing
-        ? formData.status === "draft"
-          ? "Laporan ayakan berhasil diperbarui."
-          : "Laporan ayakan berhasil dikirim ulang."
-        : formData.status === "draft"
-          ? "Draft laporan ayakan berhasil disimpan."
-          : "Laporan ayakan berhasil dikirim.",
-    );
+    const successMessage = editing
+      ? formData.status === "draft"
+        ? "Laporan ayakan berhasil diperbarui."
+        : "Laporan ayakan berhasil dikirim ulang."
+      : formData.status === "draft"
+        ? "Draft laporan ayakan berhasil disimpan."
+        : "Laporan ayakan berhasil dikirim.";
+    if (isUnifiedSiftingWastePage) {
+      setSiftingSaveNotice(successMessage);
+      setSiftingFormSeq((seq) => seq + 1);
+      return;
+    }
+    finishFormAfterSave(successMessage);
   };
 
   if ((formOpen || isProductionFormMode) && !ready) {
@@ -598,6 +620,39 @@ export default function ReportCategoryView({
       </div>
     );
   }
+  if (isProductionFormMode && slug === "perbaikan-kanji" && !editing) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-4">
+        <Alert
+          tone="info"
+          title="Laporan Kanji Perbaikan telah digabung ke Laporan Produksi Tapioka"
+        >
+          <p className="mt-1">
+            Pengisian total hasil kanji perbaikan sekarang mengikuti varian produksi langsung di dalam form Laporan Produksi Tepung Tapioka.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() =>
+                router.push("/divisions/production/tapioka-1kg/reports/new")
+              }
+            >
+              Buka Laporan Produksi Tapioka
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => router.push("/reports/perbaikan-kanji")}
+            >
+              Lihat Riwayat Lama
+            </Button>
+          </div>
+        </Alert>
+      </div>
+    );
+  }
+
   if (shouldShowForm && slug === "perbaikan-kanji") {
     return (
       <div>
@@ -610,6 +665,139 @@ export default function ReportCategoryView({
       </div>
     );
   }
+  if (isUnifiedSiftingWastePage) {
+    const todayDate = getLocalDateString();
+    const siftingTodayReports = data.reports.filter(
+      (r) => r.reportTypeSlug === "laporan-ayakan" && r.reportDate === todayDate,
+    );
+    const wasteTodayReports = data.reports.filter(
+      (r) =>
+        r.reportTypeSlug === "laporan-plastik-kardus-bekas" &&
+        r.reportDate === todayDate,
+    );
+    const siftingDoneToday = siftingTodayReports.some(
+      (r) => r.status !== "draft",
+    );
+    const wasteDoneToday = wasteTodayReports.some((r) => r.status !== "draft");
+
+    return (
+      <div className="space-y-6">
+        {renderBackToListButton()}
+
+        {/* Quick Jump Header for the 2 Independent Forms */}
+        <div className="mx-auto max-w-5xl rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Waste
+              </h2>
+              <p className="text-xs text-slate-500">
+                Laporan Ayakan &amp; Plastik / Kardus Bekas — dua form terpisah dalam satu halaman dengan tombol Simpan Draft dan Submit masing-masing.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  document
+                    .getElementById("section-laporan-ayakan")
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100"
+              >
+                <Filter size={13} aria-hidden="true" />
+                <span>1. Laporan Ayakan</span>
+                {siftingDoneToday && (
+                  <CheckCircle2 size={13} className="text-emerald-600" aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  document
+                    .getElementById("section-plastik-kardus-bekas")
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100"
+              >
+                <Recycle size={13} aria-hidden="true" />
+                <span>2. Plastik / Kardus Bekas</span>
+                {wasteDoneToday && (
+                  <CheckCircle2 size={13} className="text-emerald-600" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Form 1: Laporan Ayakan (Independent) */}
+        <section id="section-laporan-ayakan" className="scroll-mt-4 space-y-3">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 border-b border-emerald-200 pb-2">
+            <div className="flex items-center gap-2">
+              <span className="grid h-7 w-7 place-items-center rounded-lg bg-emerald-50 text-emerald-700">
+                <Filter size={15} aria-hidden="true" />
+              </span>
+              <h3 className="text-base font-semibold text-slate-900">
+                1. Form Laporan Ayakan
+              </h3>
+            </div>
+            <span className="text-xs text-slate-500">
+              {siftingDoneToday
+                ? "Sudah disubmit hari ini"
+                : siftingTodayReports.length > 0
+                  ? "Draft hari ini tersimpan"
+                  : "Belum diisi hari ini"}
+            </span>
+          </div>
+          {siftingSaveNotice && (
+            <div className="mx-auto max-w-5xl">
+              <Alert tone="success">{siftingSaveNotice}</Alert>
+            </div>
+          )}
+          <SiftingReportForm
+            key={`laporan-ayakan:unified:${siftingFormSeq}`}
+            onSave={saveSiftingReport}
+            onCancel={handleCloseForm}
+          />
+        </section>
+
+        {/* Form 2: Plastik / Kardus Bekas (Independent) */}
+        <section
+          id="section-plastik-kardus-bekas"
+          className="scroll-mt-4 space-y-3 border-t-2 border-dashed border-slate-200 pt-6"
+        >
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 border-b border-amber-200 pb-2">
+            <div className="flex items-center gap-2">
+              <span className="grid h-7 w-7 place-items-center rounded-lg bg-amber-50 text-amber-700">
+                <Recycle size={15} aria-hidden="true" />
+              </span>
+              <h3 className="text-base font-semibold text-slate-900">
+                2. Form Laporan Plastik / Kardus Bekas
+              </h3>
+            </div>
+            <span className="text-xs text-slate-500">
+              {wasteDoneToday
+                ? "Sudah disubmit hari ini"
+                : wasteTodayReports.length > 0
+                  ? "Draft hari ini tersimpan"
+                  : "Belum diisi hari ini"}
+            </span>
+          </div>
+          {wasteSaveNotice && (
+            <div className="mx-auto max-w-5xl">
+              <Alert tone="success">{wasteSaveNotice}</Alert>
+            </div>
+          )}
+          <WasteMaterialForm
+            key={`laporan-plastik-kardus-bekas:unified:${wasteFormSeq}`}
+            onSuccess={saveWasteReport}
+            onCancel={handleCloseForm}
+          />
+        </section>
+      </div>
+    );
+  }
+
   if (shouldShowForm && slug === "laporan-plastik-kardus-bekas") {
     return (
       <div className="space-y-4">

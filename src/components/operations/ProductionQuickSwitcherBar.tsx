@@ -19,9 +19,7 @@ export type SwitcherItemKey =
   | "laporan-ayakan"
   | "pemakaian-benang"
   | "pemakaian-karung"
-  | "serah-terima-hasil-produksi"
-  | "perbaikan-kanji"
-  | "laporan-plastik-kardus-bekas";
+  | "serah-terima-hasil-produksi";
 
 export interface SwitcherNavItem {
   key: SwitcherItemKey;
@@ -81,8 +79,8 @@ export const PRODUCTION_SWITCHER_ITEMS: readonly SwitcherNavItem[] = [
   },
   {
     key: "laporan-ayakan",
-    label: "Laporan Ayakan",
-    shortLabel: "Ayakan",
+    label: "Waste",
+    shortLabel: "Waste",
     group: "daily",
     href: "/divisions/production/forms/laporan-ayakan",
   },
@@ -107,20 +105,6 @@ export const PRODUCTION_SWITCHER_ITEMS: readonly SwitcherNavItem[] = [
     group: "daily",
     href: "/divisions/production/forms/serah-terima-hasil-produksi",
   },
-  {
-    key: "perbaikan-kanji",
-    label: "Kanji Perbaikan",
-    shortLabel: "Perbaikan",
-    group: "daily",
-    href: "/divisions/production/forms/perbaikan-kanji",
-  },
-  {
-    key: "laporan-plastik-kardus-bekas",
-    label: "Plastik / Kardus",
-    shortLabel: "Plastik/Kardus",
-    group: "daily",
-    href: "/divisions/production/forms/laporan-plastik-kardus-bekas",
-  },
 ];
 
 export function normalizeSwitcherKeyFromProductionType(
@@ -136,6 +120,7 @@ export function normalizeSwitcherKeyFromProductionType(
 export function normalizeSwitcherKeyFromSlug(
   slug: string,
 ): SwitcherItemKey | null {
+  if (slug === "laporan-plastik-kardus-bekas") return "laporan-ayakan";
   const match = PRODUCTION_SWITCHER_ITEMS.find((item) => item.key === slug);
   return match ? match.key : null;
 }
@@ -147,6 +132,22 @@ function getDailyStatusForKey(
   key: SwitcherItemKey,
   date: string,
 ): DailyStatus {
+  if (key === "laporan-ayakan") {
+    const siftingReports = reports.filter(
+      (r) => r.reportDate === date && r.reportTypeSlug === "laporan-ayakan",
+    );
+    const wasteReports = reports.filter(
+      (r) =>
+        r.reportDate === date &&
+        r.reportTypeSlug === "laporan-plastik-kardus-bekas",
+    );
+    const siftingDone = siftingReports.some((r) => r.status !== "draft");
+    const wasteDone = wasteReports.some((r) => r.status !== "draft");
+    if (siftingDone && wasteDone) return "submitted";
+    if (siftingReports.length > 0 || wasteReports.length > 0) return "draft";
+    return "none";
+  }
+
   const matching = reports.filter((report) => {
     if (report.reportDate !== date) return false;
     if (key === "tapioka") {

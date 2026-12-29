@@ -36,7 +36,9 @@ type MachineValues = {
   color: ThreadColor | "";
   openingStock: string;
   added: string;
-  used: string;
+  remaining: string;
+  shortage: string;
+  surplus: string;
 };
 
 export interface MachineUsageFormData {
@@ -76,6 +78,17 @@ function formatSlotLabel(slot: MachineUsageSlot): string {
   return `M${slot.machine} (${slot.variant})`;
 }
 
+function toBlankIfZero(value: number | null | undefined): string {
+  return value && value > 0 ? String(value) : "";
+}
+
+function parseNonNegativeInt(value: string): number | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return 0;
+  const parsed = Number(trimmed);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
 function findMatchingUsageRow<T extends MachineStockUsage>(
   rows: readonly T[] | undefined,
   slot: MachineUsageSlot,
@@ -98,19 +111,23 @@ function findMatchingUsageRow<T extends MachineStockUsage>(
   );
 }
 
-function machineRemaining(machine: MachineValues): number {
+/** Hitung otomatis jumlah terpakai = stok awal + tambahan - sisa. */
+function machineUsed(machine: MachineValues): number {
   return (
     (Number(machine.openingStock) || 0) +
     (Number(machine.added) || 0) -
-    (Number(machine.used) || 0)
+    (Number(machine.remaining) || 0)
   );
 }
 
 function machineHasStock(machine: MachineValues): boolean {
   return (
-    Number(machine.openingStock) > 0 ||
-    Number(machine.added) > 0 ||
-    Number(machine.used) > 0
+    (Number(machine.openingStock) || 0) > 0 ||
+    (Number(machine.added) || 0) > 0 ||
+    (Number(machine.remaining) || 0) > 0 ||
+    machineUsed(machine) > 0 ||
+    (Number(machine.shortage) || 0) > 0 ||
+    (Number(machine.surplus) || 0) > 0
   );
 }
 
@@ -153,13 +170,14 @@ function buildInitialMachines(
         slot,
         slotIndex,
       );
+      const source = threadUsage ?? bagUsage;
       return {
         color: threadUsage?.color ?? "",
-        openingStock: String(
-          threadUsage?.openingStock ?? bagUsage?.openingStock ?? 0,
-        ),
-        added: String(threadUsage?.added ?? bagUsage?.added ?? 0),
-        used: String(threadUsage?.used ?? bagUsage?.used ?? 0),
+        openingStock: toBlankIfZero(source?.openingStock),
+        added: toBlankIfZero(source?.added),
+        remaining: toBlankIfZero(source?.remaining),
+        shortage: toBlankIfZero(source?.shortage),
+        surplus: toBlankIfZero(source?.surplus),
       };
     }
 
@@ -175,9 +193,11 @@ function buildInitialMachines(
     );
     return {
       color: itemName === "benang" ? (prevThread?.color ?? "") : "",
-      openingStock: String(prevThread?.remaining ?? prevBag?.remaining ?? 0),
-      added: "0",
-      used: "0",
+      openingStock: toBlankIfZero(prevThread?.remaining ?? prevBag?.remaining),
+      added: "",
+      remaining: "",
+      shortage: "",
+      surplus: "",
     };
   });
 }
@@ -238,7 +258,44 @@ export default function MachineUsageForm({
         Array.isArray(draft.machines) &&
         draft.machines.length === machineUsageSlots.length
       ) {
-        setMachines(draft.machines);
+        setMachines(
+          draft.machines.map((row) => {
+            const candidate = row as Partial<MachineValues> & { used?: string };
+            const openingStock =
+              typeof candidate.openingStock === "string"
+                ? candidate.openingStock
+                : "";
+            const added =
+              typeof candidate.added === "string" ? candidate.added : "";
+            const remaining =
+              typeof candidate.remaining === "string"
+                ? candidate.remaining
+                : typeof candidate.used === "string" && candidate.used !== ""
+                  ? toBlankIfZero(
+                      Math.max(
+                        0,
+                        (Number(openingStock) || 0) +
+                          (Number(added) || 0) -
+                          (Number(candidate.used) || 0),
+                      ),
+                    )
+                  : "";
+            return {
+              color:
+                typeof candidate.color === "string" &&
+                (threadColors as readonly string[]).includes(candidate.color)
+                  ? (candidate.color as ThreadColor)
+                  : "",
+              openingStock,
+              added,
+              remaining,
+              shortage:
+                typeof candidate.shortage === "string" ? candidate.shortage : "",
+              surplus:
+                typeof candidate.surplus === "string" ? candidate.surplus : "",
+            };
+          }),
+        );
       }
     },
   });
@@ -260,6 +317,7 @@ export default function MachineUsageForm({
   };
 
   const handleDateChange = (nextDate: string) => {
+    setDirty(true);
     setReportDate(nextDate);
     if (!initialReport) {
       const prev = findPreviousMachineReport(data.reports, itemName, nextDate);
@@ -267,7 +325,14 @@ export default function MachineUsageForm({
     }
   };
 
-  const fieldOrder = ["openingStock", "added", "used"] as const;
+  const fieldOrder = [
+    "openingStock",
+    "added",
+    "shortage",
+    "surplus",
+    "remaining",
+  ] as const;
+
   const handleCellKeyDown = (
     event: KeyboardEvent<HTMLInputElement>,
     field: (typeof fieldOrder)[number],
@@ -292,15 +357,20 @@ export default function MachineUsageForm({
     (summary, machine) => {
       const openingStock = Number(machine.openingStock) || 0;
       const added = Number(machine.added) || 0;
-      const used = Number(machine.used) || 0;
+      const remaining = Number(machine.remaining) || 0;
+      const used = openingStock + added - remaining;
+      const shortage = Number(machine.shortage) || 0;
+      const surplus = Number(machine.surplus) || 0;
       return {
         openingStock: summary.openingStock + openingStock,
         added: summary.added + added,
+        remaining: summary.remaining + remaining,
         used: summary.used + used,
-        remaining: summary.remaining + openingStock + added - used,
+        shortage: summary.shortage + shortage,
+        surplus: summary.surplus + surplus,
       };
     },
-    { openingStock: 0, added: 0, used: 0, remaining: 0 },
+    { openingStock: 0, added: 0, remaining: 0, used: 0, shortage: 0, surplus: 0 },
   );
 
   const updateMachine = (
@@ -323,14 +393,17 @@ export default function MachineUsageForm({
     }
 
     const invalidMachineIndex = machines.findIndex((machine) =>
-      [machine.openingStock, machine.added, machine.used].some((value) => {
-        const quantity = Number(value);
-        return !Number.isInteger(quantity) || quantity < 0;
-      }),
+      [
+        machine.openingStock,
+        machine.added,
+        machine.remaining,
+        machine.shortage,
+        machine.surplus,
+      ].some((value) => parseNonNegativeInt(value) === undefined),
     );
     if (invalidMachineIndex !== -1) {
       setError(
-        `Stok mesin ${formatSlotLabel(machineUsageSlots[invalidMachineIndex])} harus berupa bilangan bulat nol atau lebih.`,
+        `Nilai mesin ${formatSlotLabel(machineUsageSlots[invalidMachineIndex])} harus berupa bilangan bulat nol atau lebih.`,
       );
       return;
     }
@@ -362,9 +435,12 @@ export default function MachineUsageForm({
         return;
       }
 
-      const openingStock = Number(machine.openingStock);
-      const added = Number(machine.added);
-      const used = Number(machine.used);
+      const openingStock = parseNonNegativeInt(machine.openingStock) ?? 0;
+      const added = parseNonNegativeInt(machine.added) ?? 0;
+      const remaining = parseNonNegativeInt(machine.remaining) ?? 0;
+      const shortage = parseNonNegativeInt(machine.shortage) ?? 0;
+      const surplus = parseNonNegativeInt(machine.surplus) ?? 0;
+      const used = openingStock + added - remaining;
 
       machineUsage.push({
         machine: slot.machine,
@@ -373,14 +449,16 @@ export default function MachineUsageForm({
         openingStock,
         added,
         used,
-        remaining: openingStock + added - used,
+        remaining,
+        shortage,
+        surplus,
       });
     }
 
-    const overusedMachine = machineUsage.find((machine) => machine.remaining < 0);
-    if (overusedMachine) {
+    const invalidUsedMachine = machineUsage.find((machine) => machine.used < 0);
+    if (invalidUsedMachine) {
       setError(
-        `Jumlah terpakai mesin M${overusedMachine.machine}${overusedMachine.variant ? ` (${overusedMachine.variant})` : ""} melebihi stok awal dan tambahan.`,
+        `Sisa ${itemName} mesin M${invalidUsedMachine.machine}${invalidUsedMachine.variant ? ` (${invalidUsedMachine.variant})` : ""} melebihi stok awal dan tambahan.`,
       );
       return;
     }
@@ -465,7 +543,7 @@ export default function MachineUsageForm({
             showColors
               ? "Warna wajib dipilih untuk mesin yang memiliki stok. "
               : ""
-          }Sisa ${itemName} dihitung otomatis dari stok awal + tambahan − terpakai.`}
+          }Isi stok awal, tambahan stok, dan sisa ${itemName}. Jumlah terpakai dihitung otomatis dari stok awal + tambahan − sisa.`}
         />
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1160px] border-collapse text-sm">
@@ -532,7 +610,9 @@ export default function MachineUsageForm({
                 [
                   ["Stok awal", "openingStock"],
                   ["Tambahan stok", "added"],
-                  ["Terpakai", "used"],
+                  ["Kurang", "shortage"],
+                  ["Lebih", "surplus"],
+                  [`Sisa ${itemName}`, "remaining"],
                 ] as const
               ).map(([label, field]) => (
                 <tr key={field}>
@@ -550,6 +630,8 @@ export default function MachineUsageForm({
                         type="number"
                         min="0"
                         step="1"
+                        inputMode="numeric"
+                        placeholder=""
                         aria-label={`${label} ${formatSlotLabel(machineUsageSlots[index])} (${unitLabel})`}
                         value={machine[field]}
                         onFocus={(event) => event.currentTarget.select()}
@@ -567,18 +649,18 @@ export default function MachineUsageForm({
               ))}
               <tr className="bg-emerald-50/70">
                 <th className="sticky left-0 z-10 bg-emerald-50 px-4 py-3 text-left font-semibold text-emerald-900">
-                  Sisa {itemName}
+                  Terpakai (otomatis)
                 </th>
                 {machines.map((machine, index) => {
-                  const remaining = machineRemaining(machine);
+                  const used = machineUsed(machine);
                   return (
                     <td
                       key={machineUsageSlots[index].key}
                       className={`tabular px-3 py-3 text-center font-semibold ${
-                        remaining < 0 ? "text-red-700" : "text-emerald-800"
+                        used < 0 ? "text-red-700" : "text-emerald-800"
                       }`}
                     >
-                      {remaining.toLocaleString("id-ID")}
+                      {used !== 0 ? used.toLocaleString("id-ID") : "—"}
                     </td>
                   );
                 })}
@@ -588,12 +670,14 @@ export default function MachineUsageForm({
         </div>
 
         <div className="space-y-3 border-t border-slate-100 bg-slate-50/60 p-4">
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             {[
               ["Total stok awal", totals.openingStock, false],
               ["Total tambahan stok", totals.added, false],
-              ["Total terpakai", totals.used, false],
-              [`Total sisa ${itemName}`, totals.remaining, true],
+              ["Total kurang", totals.shortage, false],
+              ["Total lebih", totals.surplus, false],
+              [`Total sisa ${itemName}`, totals.remaining, false],
+              ["Total terpakai", totals.used, true],
             ].map(([label, amount, highlight]) => (
               <div
                 key={String(label)}
@@ -632,14 +716,28 @@ export default function MachineUsageForm({
               const variantUsed = machines.reduce(
                 (sum, m, idx) =>
                   machineUsageSlots[idx].variant === variant
-                    ? sum + (Number(m.used) || 0)
+                    ? sum + machineUsed(m)
                     : sum,
                 0,
               );
               const variantRemaining = machines.reduce(
                 (sum, m, idx) =>
                   machineUsageSlots[idx].variant === variant
-                    ? sum + machineRemaining(m)
+                    ? sum + (Number(m.remaining) || 0)
+                    : sum,
+                0,
+              );
+              const variantShortage = machines.reduce(
+                (sum, m, idx) =>
+                  machineUsageSlots[idx].variant === variant
+                    ? sum + (Number(m.shortage) || 0)
+                    : sum,
+                0,
+              );
+              const variantSurplus = machines.reduce(
+                (sum, m, idx) =>
+                  machineUsageSlots[idx].variant === variant
+                    ? sum + (Number(m.surplus) || 0)
                     : sum,
                 0,
               );
@@ -650,7 +748,14 @@ export default function MachineUsageForm({
                 >
                   <strong className="text-slate-900">Produksi {variant}:</strong>{" "}
                   terpakai {variantUsed.toLocaleString("id-ID")} · sisa{" "}
-                  {variantRemaining.toLocaleString("id-ID")} {unitLabel}
+                  {variantRemaining.toLocaleString("id-ID")}
+                  {variantShortage > 0
+                    ? ` · kurang ${variantShortage.toLocaleString("id-ID")}`
+                    : ""}
+                  {variantSurplus > 0
+                    ? ` · lebih ${variantSurplus.toLocaleString("id-ID")}`
+                    : ""}{" "}
+                  {unitLabel}
                 </span>
               );
             })}

@@ -119,7 +119,6 @@ const reportSlugLabels: Record<string, string> = {
   "laporan-plastik-kardus-bekas": "Plastik / Kardus Bekas",
   "laporan-staff-gudang": "Laporan Staff Gudang",
   "laporan-penanggung-jawab": "Laporan Penanggung Jawab",
-  "laporan-petugas-kebersihan": "Laporan Petugas Kebersihan",
 };
 
 interface Crumb {

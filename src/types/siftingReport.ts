@@ -1,11 +1,10 @@
-export const siftingOutputBrandOptions = [
-  "Kanji 200 gr",
-  "Kanji 1/2 kg",
-  "Kanji 1 kg",
-  "Kanji 2 kg",
-  "Maizena RK",
-  "Sagu Merpati",
-] as const;
+/** Pilihan jenis hasil ayakan (Food / Non Food). */
+export const siftingCategoryOptions = ["Food", "Non Food"] as const;
+
+export type SiftingCategory = (typeof siftingCategoryOptions)[number];
+
+/** @deprecated Pilihan merek hasil lama, dipertahankan untuk kompatibilitas laporan historis. */
+export const siftingOutputBrandOptions = siftingCategoryOptions;
 
 export const siftingOutputUnitOptions = [
   { value: "zak", label: "Zak" },
@@ -16,8 +15,11 @@ export type SiftingOutputUnit =
   (typeof siftingOutputUnitOptions)[number]["value"];
 
 export interface SiftingReportItem {
+  /** Kosong pada format baru; tetap terisi pada laporan historis. */
   brand: string;
+  /** 0 pada format baru; tetap terisi pada laporan historis. */
   kanjiSacks: number;
+  /** Jenis ayakan: "Food" atau "Non Food" (atau nama merek lama untuk laporan historis). */
   outputBrand: string;
   siftedOutput: number;
   outputUnit: SiftingOutputUnit;

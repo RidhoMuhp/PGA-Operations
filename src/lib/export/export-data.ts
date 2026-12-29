@@ -919,8 +919,10 @@ function buildMachineStockSheets(
           : {}),
         openingStock: row.openingStock,
         added: row.added,
-        used: row.used,
         remaining: row.remaining,
+        used: row.used,
+        shortage: row.shortage ?? 0,
+        surplus: row.surplus ?? 0,
         status: formatReportStatusLabel(report.status),
       });
     }
@@ -940,16 +942,20 @@ function buildMachineStockSheets(
           : []),
         { key: "openingStock", header: "Stok Awal", type: "integer" as const, width: 13 },
         { key: "added", header: "Tambahan", type: "integer" as const, width: 13 },
-        { key: "used", header: "Terpakai", type: "integer" as const, width: 13 },
+        { key: "shortage", header: "Kurang", type: "integer" as const, width: 13 },
+        { key: "surplus", header: "Lebih", type: "integer" as const, width: 13 },
         { key: "remaining", header: "Sisa", type: "integer" as const, width: 13 },
+        { key: "used", header: "Terpakai", type: "integer" as const, width: 13 },
         { key: "status", header: "Status", width: 15 },
       ],
       rows: detailRows,
       totalsRow: buildTotalsRow(detailRows, "reportNumber", [
         "openingStock",
         "added",
-        "used",
+        "shortage",
+        "surplus",
         "remaining",
+        "used",
       ]),
     },
   ];
@@ -1149,6 +1155,12 @@ function buildSiftingSheets(
     }
   }
 
+  const hasLegacyBrandOrKanji = reports.some((report) =>
+    report.siftingReport?.items.some(
+      (item) => item.brand.trim() !== "" || item.kanjiSacks > 0,
+    ),
+  );
+
   return [
     {
       name: "Ringkasan Ayakan",
@@ -1158,7 +1170,16 @@ function buildSiftingSheets(
         { key: "submittedBy", header: "Pelapor", width: 20 },
         { key: "staffNames", header: "Staff Bagian Ayakan", width: 30 },
         { key: "itemCount", header: "Jumlah Baris", type: "integer", width: 14 },
-        { key: "totalKanjiSacks", header: "Total Kanji (Zak)", type: "number", width: 18 },
+        ...(hasLegacyBrandOrKanji
+          ? [
+              {
+                key: "totalKanjiSacks",
+                header: "Total Kanji (Zak)",
+                type: "number" as const,
+                width: 18,
+              },
+            ]
+          : []),
         { key: "totalOutputZak", header: "Hasil Ayakan (Zak)", type: "number", width: 18 },
         { key: "totalOutputDus", header: "Hasil Ayakan (Dus)", type: "number", width: 18 },
         { key: "status", header: "Status", width: 15 },
@@ -1167,7 +1188,7 @@ function buildSiftingSheets(
       rows: summaryRows,
       totalsRow: buildTotalsRow(summaryRows, "reportNumber", [
         "itemCount",
-        "totalKanjiSacks",
+        ...(hasLegacyBrandOrKanji ? ["totalKanjiSacks"] : []),
         "totalOutputZak",
         "totalOutputDus",
       ]),
@@ -1178,18 +1199,28 @@ function buildSiftingSheets(
         { key: "reportNumber", header: "No. Laporan", width: 24 },
         { key: "reportDate", header: "Tanggal", type: "date", width: 15 },
         { key: "staffNames", header: "Staff Bagian Ayakan", width: 28 },
-        { key: "brand", header: "Merek", width: 20 },
-        { key: "kanjiSacks", header: "Kanji / Zak", type: "number", width: 14 },
-        { key: "outputBrand", header: "Jenis Merek Hasil", width: 22 },
-        { key: "siftedOutput", header: "Hasil Ayakan", type: "number", width: 15 },
+        ...(hasLegacyBrandOrKanji
+          ? [
+              { key: "brand", header: "Merek", width: 20 },
+              {
+                key: "kanjiSacks",
+                header: "Kanji / Zak",
+                type: "number" as const,
+                width: 14,
+              },
+            ]
+          : []),
+        { key: "outputBrand", header: "Jenis", width: 18 },
+        { key: "siftedOutput", header: "Hasil", type: "number", width: 15 },
         { key: "outputUnit", header: "Satuan", width: 10 },
         { key: "notes", header: "Keterangan", width: 26 },
       ],
       rows: detailRows,
-      totalsRow: buildTotalsRow(detailRows, "brand", [
-        "kanjiSacks",
-        "siftedOutput",
-      ]),
+      totalsRow: buildTotalsRow(
+        detailRows,
+        hasLegacyBrandOrKanji ? "brand" : "outputBrand",
+        [...(hasLegacyBrandOrKanji ? ["kanjiSacks"] : []), "siftedOutput"],
+      ),
     },
   ];
 }

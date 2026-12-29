@@ -111,12 +111,17 @@ function isMachineStockUsage(value: unknown): value is MachineStockUsage[] {
         Number.isInteger(row.added) &&
         Number.isInteger(row.used) &&
         Number.isInteger(row.remaining) &&
+        (row.shortage === undefined ||
+          (Number.isInteger(row.shortage) && Number(row.shortage) >= 0)) &&
+        (row.surplus === undefined ||
+          (Number.isInteger(row.surplus) && Number(row.surplus) >= 0)) &&
         Number(row.machine) >= 1 &&
         Number(row.machine) <= 11 &&
         Number(row.openingStock) >= 0 &&
         Number(row.added) >= 0 &&
         Number(row.used) >= 0 &&
-        Number(row.remaining) === Number(row.openingStock) + Number(row.added) - Number(row.used),
+        Number(row.remaining) >= 0 &&
+        Number(row.used) === Number(row.openingStock) + Number(row.added) - Number(row.remaining),
     )
   );
 }
@@ -159,7 +164,12 @@ function isCompleteThreadUsage(
     matchesExpectedMachineSlots(value) &&
     value.every((row) => {
       const hasStock =
-        row.openingStock > 0 || row.added > 0 || row.used > 0;
+        row.openingStock > 0 ||
+        row.added > 0 ||
+        row.used > 0 ||
+        row.remaining > 0 ||
+        (row.shortage ?? 0) > 0 ||
+        (row.surplus ?? 0) > 0;
       return !hasStock || threadColors.some((color) => color === row.color);
     })
   );
@@ -528,6 +538,7 @@ function parseProductionMachineCounters(
 export function parseMaizenaProduction(value: unknown): MaizenaProduction | null {
   if (!isRecord(value)) return null;
   const {
+    selectedProductTypes,
     operatorName,
     technicianName,
     machineCounter,
@@ -539,6 +550,27 @@ export function parseMaizenaProduction(value: unknown): MaizenaProduction | null
     products,
     rawMaterials,
   } = value;
+
+  let parsedSelectedProductTypes: MaizenaProduction["selectedProductTypes"];
+  if (selectedProductTypes !== undefined) {
+    if (
+      !Array.isArray(selectedProductTypes) ||
+      selectedProductTypes.length > maizenaProductTypes.length
+    ) {
+      return null;
+    }
+    const matched = selectedProductTypes.flatMap((candidate) => {
+      const allowed = maizenaProductTypes.find((item) => item === candidate);
+      return allowed ? [allowed] : [];
+    });
+    if (
+      matched.length !== selectedProductTypes.length ||
+      new Set(matched).size !== matched.length
+    ) {
+      return null;
+    }
+    parsedSelectedProductTypes = matched;
+  }
 
   if (
     typeof operatorName !== "string" ||
@@ -670,6 +702,9 @@ export function parseMaizenaProduction(value: unknown): MaizenaProduction | null
     }));
 
   return {
+    ...(parsedSelectedProductTypes !== undefined
+      ? { selectedProductTypes: parsedSelectedProductTypes }
+      : {}),
     operatorName: operatorName.trim(),
     technicianName: technicianName.trim(),
     machineCounters: parsedMachineCounters,
@@ -966,6 +1001,7 @@ export function parseTapiocaProduction(
     wasteTotals,
     wasteRecords,
     products,
+    kanjiReworkProducts,
     rawMaterials,
     rawMaterialsByVariant,
   } = value;
@@ -1306,6 +1342,31 @@ export function parseTapiocaProduction(
     parsedProducts.push({ productType, sacks });
   }
 
+  let parsedKanjiReworkProducts: TapiocaProduction["kanjiReworkProducts"];
+  if (kanjiReworkProducts !== undefined) {
+    if (
+      !Array.isArray(kanjiReworkProducts) ||
+      kanjiReworkProducts.length > parsedSelectedProductTypes.length
+    ) {
+      return null;
+    }
+    const seenReworkTypes = new Set<string>();
+    parsedKanjiReworkProducts = [];
+    for (const row of kanjiReworkProducts) {
+      if (!isRecord(row)) return null;
+      const productType = parsedSelectedProductTypes.find(
+        (allowedType) => allowedType === row.productType,
+      );
+      if (!productType || seenReworkTypes.has(productType)) {
+        return null;
+      }
+      const totalResult = parseNonNegativeAmount(row.totalResult, false);
+      if (totalResult === undefined) return null;
+      seenReworkTypes.add(productType);
+      parsedKanjiReworkProducts.push({ productType, totalResult });
+    }
+  }
+
   // Accepts both current 1-item ["Tapioka"] and legacy 2-item ["Tapioka", "Tereos"] payloads
   const parseTapiocaRawMaterialRows = (
     rows: unknown,
@@ -1387,6 +1448,9 @@ export function parseTapiocaProduction(
     wasteTotals: parsedWasteTotals,
     wasteRecords: parsedWasteRecords,
     products: parsedProducts,
+    ...(parsedKanjiReworkProducts !== undefined
+      ? { kanjiReworkProducts: parsedKanjiReworkProducts }
+      : {}),
     rawMaterials: parsedRawMaterials,
     ...(parsedRawMaterialsByVariant !== undefined
       ? { rawMaterialsByVariant: parsedRawMaterialsByVariant }
@@ -1791,15 +1855,25 @@ export function parseSiftingReport(value: unknown): SiftingReport | null {
       outputUnit,
       notes: itemNotes,
     } = item;
+    const normalizedBrand =
+      brand === undefined || brand === null
+        ? ""
+        : typeof brand === "string"
+          ? brand.trim()
+          : null;
+    const normalizedKanjiSacks =
+      kanjiSacks === undefined || kanjiSacks === null
+        ? 0
+        : typeof kanjiSacks === "number"
+          ? kanjiSacks
+          : Number.NaN;
     if (
-      typeof brand !== "string" ||
-      !brand.trim() ||
-      brand.trim().length > 100 ||
-      typeof kanjiSacks !== "number" ||
-      !Number.isFinite(kanjiSacks) ||
-      kanjiSacks <= 0 ||
-      kanjiSacks > 9_999_999_999.99 ||
-      Number(kanjiSacks.toFixed(2)) !== kanjiSacks ||
+      normalizedBrand === null ||
+      normalizedBrand.length > 100 ||
+      !Number.isFinite(normalizedKanjiSacks) ||
+      normalizedKanjiSacks < 0 ||
+      normalizedKanjiSacks > 9_999_999_999.99 ||
+      Number(normalizedKanjiSacks.toFixed(2)) !== normalizedKanjiSacks ||
       typeof outputBrand !== "string" ||
       !outputBrand.trim() ||
       outputBrand.trim().length > 100 ||
@@ -1817,8 +1891,8 @@ export function parseSiftingReport(value: unknown): SiftingReport | null {
     }
 
     parsedItems.push({
-      brand: brand.trim(),
-      kanjiSacks,
+      brand: normalizedBrand,
+      kanjiSacks: normalizedKanjiSacks,
       outputBrand: outputBrand.trim(),
       siftedOutput,
       outputUnit: outputUnit as SiftingOutputUnit,

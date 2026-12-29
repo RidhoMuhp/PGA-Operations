@@ -57,6 +57,7 @@ import TapiocaProductionFields from "@/components/operations/TapiocaProductionFi
 import type { AttendanceRole } from "@/types/operations";
 
 type MaizenaFormValues = {
+  selectedProductTypes: (typeof maizenaProductTypes)[number][];
   operatorName: string;
   technicianName: string;
   machineCounters: {
@@ -205,7 +206,23 @@ export default function ProductionReportForm({
         row.machineNumber === null ? "" : String(row.machineNumber),
       counter: row.counter === null ? "" : String(row.counter),
     }));
+    const savedSelectedProductTypes: (typeof maizenaProductTypes)[number][] =
+      saved?.selectedProductTypes?.length
+        ? [...saved.selectedProductTypes]
+        : saved
+          ? (() => {
+              const filled = saved.products
+                .filter(
+                  (item) =>
+                    (item.dus !== null && item.dus !== undefined) ||
+                    (item.kilograms !== null && item.kilograms !== undefined),
+                )
+                .map((item) => item.productType);
+              return filled.length > 0 ? filled : [...maizenaProductTypes];
+            })()
+          : [];
     return {
+      selectedProductTypes: savedSelectedProductTypes,
       operatorName: saved?.operatorName ?? "",
       technicianName: saved?.technicianName ?? "",
       machineCounters:
@@ -385,10 +402,29 @@ export default function ProductionReportForm({
       }),
     };
   });
+  const updateMaizenaProductSelection = (
+    productType: (typeof maizenaProductTypes)[number],
+    isSelected: boolean,
+  ) => {
+    setDirty(true);
+    setMaizena((current) => {
+      if (current.selectedProductTypes.includes(productType) === isSelected) {
+        return current;
+      }
+      const selectedProductTypes = isSelected
+        ? [...current.selectedProductTypes, productType]
+        : current.selectedProductTypes.filter((item) => item !== productType);
+      return {
+        ...current,
+        selectedProductTypes,
+      };
+    });
+  };
   const updateTapiocaProductSelection = (
     productType: TapiocaProductType,
     isSelected: boolean,
   ) => {
+    setDirty(true);
     setTapioca((current) => {
       if (current.selectedProductTypes.includes(productType) === isSelected) {
         return current;
@@ -408,6 +444,15 @@ export default function ProductionReportForm({
             current.products.find((row) => row.productType === item) ?? {
               productType: item,
               sacks: "",
+            },
+        ),
+        kanjiReworkProducts: selectedProductTypes.map(
+          (item) =>
+            current.kanjiReworkProducts.find(
+              (row) => row.productType === item,
+            ) ?? {
+              productType: item,
+              totalResult: "",
             },
         ),
       };
@@ -592,6 +637,11 @@ export default function ProductionReportForm({
         setMaizena((current) => ({
           ...current,
           ...draft.maizena,
+          selectedProductTypes: Array.isArray(draft.maizena?.selectedProductTypes)
+            ? draft.maizena.selectedProductTypes.filter((item) =>
+                (maizenaProductTypes as readonly string[]).includes(item),
+              )
+            : current.selectedProductTypes,
           products: maizenaProductTypes.map((productType) => {
             const found = draft.maizena?.products?.find(
               (item) => item.productType === productType,
@@ -613,7 +663,27 @@ export default function ProductionReportForm({
         setCinnamon((current) => ({ ...current, ...draft.cinnamon }));
       }
       if (draft.tapioca && type.id.startsWith("tapioka-")) {
-        setTapioca((current) => ({ ...current, ...draft.tapioca }));
+        setTapioca((current) => {
+          const restoredTypes = Array.isArray(draft.tapioca?.selectedProductTypes)
+            ? draft.tapioca.selectedProductTypes
+            : current.selectedProductTypes;
+          const restoredRework = Array.isArray(draft.tapioca?.kanjiReworkProducts)
+            ? restoredTypes.map(
+                (item) =>
+                  draft.tapioca?.kanjiReworkProducts?.find(
+                    (row) => row.productType === item,
+                  ) ?? { productType: item, totalResult: "" },
+              )
+            : restoredTypes.map((item) => ({
+                productType: item,
+                totalResult: "",
+              }));
+          return {
+            ...current,
+            ...draft.tapioca,
+            kanjiReworkProducts: restoredRework,
+          };
+        });
       }
     },
   });
@@ -992,6 +1062,10 @@ export default function ProductionReportForm({
     setNotes(initialReport?.notes ?? "");
     if (type.id === "maizena-rk") {
       setMaizena({
+        selectedProductTypes:
+          initialReport?.maizenaProduction?.selectedProductTypes?.length
+            ? [...initialReport.maizenaProduction.selectedProductTypes]
+            : [],
         operatorName: initialReport?.maizenaProduction?.operatorName ?? "",
         technicianName: initialReport?.maizenaProduction?.technicianName ?? "",
         machineCounters: [{ machineNumber: "", counter: "" }],
@@ -1516,6 +1590,15 @@ export default function ProductionReportForm({
       );
       return;
     }
+    if (
+      type.id === "maizena-rk" &&
+      maizena.selectedProductTypes.length === 0
+    ) {
+      setError(
+        "Pilih minimal satu varian produksi Maizena (1 kg atau 200 gr) sebelum menyimpan laporan.",
+      );
+      return;
+    }
 
     let maizenaProduction: OperationsReport["maizenaProduction"];
     if (type.id === "maizena-rk") {
@@ -1530,11 +1613,16 @@ export default function ProductionReportForm({
           machineNumber: row.machineNumber ? Number(row.machineNumber) : null,
           counter: parseAmount(row.counter, true),
         }));
-      const products = maizena.products.map((product) => ({
-        productType: product.productType,
-        kilograms: parseAmount(product.kilograms, false),
-        dus: parseAmount(product.dus, true),
-      }));
+      const products = maizena.products.map((product) => {
+        const isSelected = maizena.selectedProductTypes.includes(
+          product.productType,
+        );
+        return {
+          productType: product.productType,
+          kilograms: isSelected ? parseAmount(product.kilograms, false) : null,
+          dus: isSelected ? parseAmount(product.dus, true) : null,
+        };
+      });
       const rawMaterials = maizena.rawMaterials.map((material) => ({
         materialType: material.materialType,
         kilograms: parseAmount(material.kilograms, false),
@@ -1577,6 +1665,7 @@ export default function ProductionReportForm({
         .filter(Boolean);
 
       maizenaProduction = {
+        selectedProductTypes: [...maizena.selectedProductTypes],
         operatorName: maizena.operatorName.trim(),
         technicianName: maizena.technicianName.trim(),
         machineCounters: machineCounters.map((row) => ({
@@ -2012,6 +2101,17 @@ export default function ProductionReportForm({
         kilograms: parseAmount(row.kilograms, false),
         sacks: parseAmount(row.sacks, true),
       }));
+      const kanjiReworkProducts = tapioca.selectedProductTypes.map(
+        (productType) => {
+          const existing = tapioca.kanjiReworkProducts.find(
+            (row) => row.productType === productType,
+          );
+          return {
+            productType,
+            totalResult: parseAmount(existing?.totalResult ?? "", false),
+          };
+        },
+      );
       const activeConveyorEntries = tapioca.conveyorEntries
         .filter(
           (row) => row.counter.trim() !== "" || row.difference.trim() !== "",
@@ -2025,12 +2125,21 @@ export default function ProductionReportForm({
           (row) =>
             row.rollCount.trim() !== "" || row.kilograms.trim() !== "",
         )
-        .map((row) => ({
-          rollType: row.rollType || null,
-          variant: row.variant || null,
-          rollCount: parseAmount(row.rollCount, true),
-          kilograms: parseAmount(row.kilograms, false),
-        }));
+        .map((row) => {
+          const parsedCount = parseAmount(row.rollCount, true);
+          const parsedKg = parseAmount(row.kilograms, false);
+          return {
+            rollType: row.rollType || null,
+            variant: row.variant || null,
+            rollCount:
+              parsedCount !== null
+                ? parsedCount
+                : parsedKg !== null && parsedKg !== undefined
+                  ? 1
+                  : null,
+            kilograms: parsedKg,
+          };
+        });
 
       const hasInvalidConveyorEntry = activeConveyorEntries.some(
         (row) => row.counter === undefined || row.difference === undefined,
@@ -2105,6 +2214,7 @@ export default function ProductionReportForm({
         ) ||
         Object.values(wasteTotals).some((amount) => amount === undefined) ||
         products.some((row) => row.sacks === undefined) ||
+        kanjiReworkProducts.some((row) => row.totalResult === undefined) ||
         rawMaterials.some(
           (row) =>
             row.kilograms === undefined || row.sacks === undefined,
@@ -2192,6 +2302,16 @@ export default function ProductionReportForm({
           productType: row.productType,
           sacks: row.sacks ?? null,
         })),
+        ...(kanjiReworkProducts.some(
+          (row) => row.totalResult !== null && row.totalResult !== undefined,
+        )
+          ? {
+              kanjiReworkProducts: kanjiReworkProducts.map((row) => ({
+                productType: row.productType,
+                totalResult: row.totalResult ?? null,
+              })),
+            }
+          : {}),
         rawMaterials: rawMaterials.map((row) => ({
           materialType: row.materialType,
           kilograms: row.kilograms ?? null,
@@ -2296,7 +2416,13 @@ export default function ProductionReportForm({
                 productType.replace("Tepung Tapioka ", ""),
               )
               .join(", ")}`
-          : `Laporan Harian ${type.product}`,
+          : type.id === "maizena-rk" && maizena.selectedProductTypes.length > 0
+            ? `Laporan Produksi Harian Maizena RK ${maizena.selectedProductTypes
+                .map((productType) =>
+                  productType.replace("Maizena Rumah Kelinci ", ""),
+                )
+                .join(", ")}`
+            : `Laporan Harian ${type.product}`,
         department: "Produksi",
         divisionId: "production",
         productionTypeId: type.id,
@@ -2617,7 +2743,7 @@ export default function ProductionReportForm({
                 {initialReport ? "Edit Informasi Laporan" : "Informasi Laporan"}
               </h3>
               <p className="text-xs text-slate-500">
-                {type.id.startsWith("tapioka-")
+                {type.id.startsWith("tapioka-") || type.id === "maizena-rk"
                   ? "Pilih varian yang diproduksi. Pilihan ini menentukan judul dan baris hasil laporan."
                   : `Data dicatat hanya untuk ${type.product}.`}
               </p>
@@ -2693,6 +2819,58 @@ export default function ProductionReportForm({
                     )
                     .join(", ")}`
                 : "Pilih minimal satu varian untuk membentuk judul laporan."}
+            </p>
+          </section>
+        )}
+
+        {type.id === "maizena-rk" && (
+          <section className="border-b border-slate-100 bg-slate-50/40 p-5">
+            <h4 className="text-sm font-semibold text-slate-900">
+              Varian produksi dalam laporan <span className="text-red-600">*</span>
+            </h4>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Pilih varian produksi Maizena RK (1 kg dan/atau 200 gr) sebelum mengisi hasil produksi.
+            </p>
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+              {maizenaProductTypes.map((productType) => {
+                const checked =
+                  maizena.selectedProductTypes.includes(productType);
+                return (
+                  <label
+                    key={productType}
+                    className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition-colors ${
+                      checked
+                        ? "border-brand-300 bg-brand-50/70 font-medium text-brand-900"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(event) =>
+                        updateMaizenaProductSelection(
+                          productType,
+                          event.target.checked,
+                        )
+                      }
+                      className="h-4 w-4 accent-brand-600"
+                    />
+                    <span>{productType}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <p
+              aria-live="polite"
+              className="mt-3 text-xs font-medium text-brand-700"
+            >
+              {maizena.selectedProductTypes.length
+                ? `Judul laporan: Laporan Produksi Harian Maizena RK ${maizena.selectedProductTypes
+                    .map((productType) =>
+                      productType.replace("Maizena Rumah Kelinci ", ""),
+                    )
+                    .join(", ")}`
+                : "Pilih minimal satu varian (1 kg atau 200 gr) untuk membentuk judul laporan."}
             </p>
           </section>
         )}
@@ -3643,30 +3821,50 @@ export default function ProductionReportForm({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {maizena.products.map((product, index) => (
-                      <tr key={product.productType}>
-                        <th className="px-5 py-2.5 text-left font-medium text-slate-800">
-                          {product.productType}
-                        </th>
-                        <td className="px-5 py-2.5">
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            aria-label={`${product.productType} quantity dus`}
-                            value={product.dus}
-                            onChange={(event) =>
-                              updateMaizenaProduct(
-                                index,
-                                "dus",
-                                event.target.value,
-                              )
-                            }
-                            className={`${controlCompactClass} tabular min-h-9`}
-                          />
+                    {maizena.selectedProductTypes.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={2}
+                          className="px-5 py-4 text-xs text-slate-500"
+                        >
+                          Pilih varian produksi (1 kg atau 200 gr) di bagian atas untuk mengisi hasil produksi.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      maizena.products.map((product, index) => {
+                        if (
+                          !maizena.selectedProductTypes.includes(
+                            product.productType,
+                          )
+                        ) {
+                          return null;
+                        }
+                        return (
+                          <tr key={product.productType}>
+                            <th className="px-5 py-2.5 text-left font-medium text-slate-800">
+                              {product.productType}
+                            </th>
+                            <td className="px-5 py-2.5">
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                aria-label={`${product.productType} quantity dus`}
+                                value={product.dus}
+                                onChange={(event) =>
+                                  updateMaizenaProduct(
+                                    index,
+                                    "dus",
+                                    event.target.value,
+                                  )
+                                }
+                                className={`${controlCompactClass} tabular min-h-9`}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>

@@ -18,7 +18,7 @@ export default function DivisionWorkspacePage() {
   const division = divisions.find((item) => item.id === divisionId);
   const { data, ready } = useOperations();
 
-  if (!division || division.id === "production") {
+  if (!division || division.id === "production" || division.id === "cleaning") {
     return (
       <Card className="p-8 text-center">
         <p className="text-base font-semibold text-slate-900">

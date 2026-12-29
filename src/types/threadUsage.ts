@@ -59,6 +59,10 @@ export interface MachineStockUsage {
   added: number;
   used: number;
   remaining: number;
+  /** Jumlah kekurangan stok (baris Kurang). Opsional agar laporan lama tetap kompatibel. */
+  shortage?: number;
+  /** Jumlah kelebihan stok (baris Lebih). Opsional agar laporan lama tetap kompatibel. */
+  surplus?: number;
 }
 
 export interface MachineThreadUsage extends MachineStockUsage {

@@ -119,13 +119,6 @@ const launcherApps: LauncherSearchApp[] = [
     keywords: ["gudang", "warehouse", "benang", "karung", "serah terima", "stok"],
   },
   {
-    id: "cleaning",
-    label: "Kebersihan",
-    subtitle: "Absensi & area kebersihan",
-    href: "/divisions/cleaning",
-    keywords: ["kebersihan", "cleaning", "sanitasi"],
-  },
-  {
     id: "operations-div",
     label: "Operasional",
     subtitle: "Barang bekas & pengawasan",
@@ -237,10 +230,22 @@ const quickFormShortcuts: SearchShortcut[] = [
   },
   {
     id: "form-ayakan",
-    label: "Laporan Ayakan",
-    subtitle: "Form merek, kanji/zak, staff ayakan, dan hasil ayakan",
+    label: "Waste (Ayakan & Plastik / Kardus)",
+    subtitle: "Dua form terpisah dalam satu halaman: laporan ayakan & plastik/kardus bekas",
     href: "/divisions/production/forms/laporan-ayakan",
-    keywords: ["ayak", "ayakan", "kanji", "merek", "zak", "hasil ayakan"],
+    keywords: [
+      "ayak",
+      "ayakan",
+      "kanji",
+      "merek",
+      "zak",
+      "hasil ayakan",
+      "plastik",
+      "kardus",
+      "bekas",
+      "limbah",
+      "waste",
+    ],
     group: "Halaman & Form",
   },
   {
@@ -268,14 +273,6 @@ const quickFormShortcuts: SearchShortcut[] = [
     group: "Halaman & Form",
   },
   {
-    id: "form-perbaikan-kanji",
-    label: "Serah Terima Kanji Perbaikan",
-    subtitle: "Form repack kanji perbaikan ke gudang barang jadi",
-    href: "/divisions/production/forms/perbaikan-kanji",
-    keywords: ["kanji", "perbaikan", "rework", "repack"],
-    group: "Halaman & Form",
-  },
-  {
     id: "form-plastik-kardus",
     label: "Laporan Plastik / Kardus Bekas",
     subtitle: "Form harian barang bekas (karung, kardus, plastik)",
@@ -289,14 +286,6 @@ const quickFormShortcuts: SearchShortcut[] = [
     subtitle: "Form manual & barcode staf gudang",
     href: "/divisions/warehouse/attendance",
     keywords: ["absen", "absensi", "gudang", "hadir", "izin", "sakit"],
-    group: "Halaman & Form",
-  },
-  {
-    id: "absen-kebersihan",
-    label: "Absensi Kebersihan",
-    subtitle: "Form manual & barcode petugas kebersihan",
-    href: "/divisions/cleaning/attendance",
-    keywords: ["absen", "absensi", "kebersihan", "cleaning"],
     group: "Halaman & Form",
   },
   ...attendanceTerminals.map((terminal) => ({
@@ -316,7 +305,6 @@ const editableReportSlugs = [
   "timbangan-hasil-produksi",
   "laporan-ayakan",
   "serah-terima-hasil-produksi",
-  "perbaikan-kanji",
   "laporan-plastik-kardus-bekas",
 ];
 

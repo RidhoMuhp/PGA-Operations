@@ -32,6 +32,7 @@ export interface MaizenaMachineCounter {
 }
 
 export interface MaizenaProduction {
+  selectedProductTypes?: MaizenaProductType[];
   operatorName: string;
   technicianName: string;
   machineCounters: MaizenaMachineCounter[];

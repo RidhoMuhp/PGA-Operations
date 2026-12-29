@@ -11,9 +11,7 @@ import {
   Filter,
   History,
   Package,
-  Recycle,
   Scale,
-  Sparkles,
   UserCheck,
   Warehouse,
 } from "lucide-react";
@@ -29,6 +27,8 @@ import type { OperationsReport } from "@/types/operations";
 
 interface SimpleReportCard {
   slug: string;
+  /** Optional extra slugs checked together when one page hosts multiple independent forms. */
+  pairedSlugs?: readonly string[];
   label: string;
   hasForm: boolean;
   iconClass: string;
@@ -52,7 +52,8 @@ const simpleReportCards: SimpleReportCard[] = [
   },
   {
     slug: "laporan-ayakan",
-    label: "Laporan Ayakan",
+    pairedSlugs: ["laporan-ayakan", "laporan-plastik-kardus-bekas"],
+    label: "Waste",
     hasForm: true,
     iconClass: "bg-emerald-50 text-emerald-700",
     Icon: Filter,
@@ -77,27 +78,6 @@ const simpleReportCards: SimpleReportCard[] = [
     hasForm: true,
     iconClass: "bg-brand-50 text-brand-700",
     Icon: ClipboardList,
-  },
-  {
-    slug: "perbaikan-kanji",
-    label: "Kanji Perbaikan",
-    hasForm: true,
-    iconClass: "bg-cyan-50 text-cyan-700",
-    Icon: Package,
-  },
-  {
-    slug: "laporan-plastik-kardus-bekas",
-    label: "Plastik / Kardus Bekas",
-    hasForm: true,
-    iconClass: "bg-amber-50 text-amber-700",
-    Icon: Recycle,
-  },
-  {
-    slug: "laporan-petugas-kebersihan",
-    label: "Petugas Kebersihan",
-    hasForm: false,
-    iconClass: "bg-slate-100 text-slate-600",
-    Icon: Sparkles,
   },
 ];
 
@@ -217,15 +197,30 @@ export default function ProductionWorkspacePage() {
           </div>
         </div>
 
-        {/* Cards 2–10: Ultra-Simple 1-Click Report Cards */}
+        {/* Cards 2–7: Ultra-Simple 1-Click Report Cards */}
         {simpleReportCards.map((item) => {
           const Icon = item.Icon;
-          const status = resolveDailyStatus(
-            data.reports.filter(
-              (r) => r.reportTypeSlug === item.slug && r.reportDate === today,
+          const slugsToCheck = item.pairedSlugs ?? [item.slug];
+          const perSlugStatuses = slugsToCheck.map((targetSlug) =>
+            resolveDailyStatus(
+              data.reports.filter(
+                (r) => r.reportTypeSlug === targetSlug && r.reportDate === today,
+              ),
+              ready,
             ),
-            ready,
           );
+          const submittedCount = perSlugStatuses.filter(
+            (s) => s === "submitted",
+          ).length;
+          const hasAnyDraftOrPartial =
+            submittedCount > 0 || perSlugStatuses.some((s) => s === "draft");
+          const status: DailyReportBadgeState = !ready
+            ? "loading"
+            : submittedCount === slugsToCheck.length
+              ? "submitted"
+              : hasAnyDraftOrPartial
+                ? "draft"
+                : "none";
           const primaryHref = item.hasForm
             ? `/divisions/production/forms/${item.slug}`
             : `/reports/${item.slug}`;
@@ -253,13 +248,19 @@ export default function ProductionWorkspacePage() {
                       <>
                         <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                         <span className="font-medium text-emerald-700">
-                          Sudah diisi
+                          {slugsToCheck.length > 1
+                            ? `${submittedCount}/${slugsToCheck.length} selesai`
+                            : "Sudah diisi"}
                         </span>
                       </>
                     ) : status === "draft" ? (
                       <>
                         <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                        <span className="font-medium text-amber-700">Draft</span>
+                        <span className="font-medium text-amber-700">
+                          {slugsToCheck.length > 1 && submittedCount > 0
+                            ? `${submittedCount}/${slugsToCheck.length} selesai`
+                            : "Draft"}
+                        </span>
                       </>
                     ) : (
                       <span>{item.hasForm ? "Klik untuk isi" : "Lihat riwayat"}</span>

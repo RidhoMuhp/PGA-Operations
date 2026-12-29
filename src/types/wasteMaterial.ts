@@ -6,6 +6,8 @@ export const wasteMaterialTypes = [
   "Kardus bekas",
   "Plastik daun bekas",
   "Plastik PE bekas",
+  "Reject PE",
+  "Kanji Ayakan",
 ] as const;
 
 export type WasteMaterialType = (typeof wasteMaterialTypes)[number];

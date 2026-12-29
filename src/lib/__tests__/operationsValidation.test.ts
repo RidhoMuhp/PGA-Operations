@@ -67,9 +67,12 @@ describe("operationsValidation", () => {
       materials: [
         { itemName: "Kardus bekas", quantity: 12.5, quantityUnit: "kg" },
         { itemName: "Plastik PE bekas", quantity: 3, quantityUnit: "bal" },
+        { itemName: "Reject PE", quantity: 4.25, quantityUnit: "kg" },
+        { itemName: "Kanji Ayakan", quantity: 2, quantityUnit: "bal" },
       ],
     });
     expect(valid).not.toBeNull();
+    expect(valid?.materials).toHaveLength(4);
     expect(valid?.notes).toBe("Kardus kering");
 
     const duplicate = parseWasteMaterialSubmission({
@@ -418,8 +421,8 @@ describe("operationsValidation", () => {
         items: [
           {
             brand: "SPM",
-            kanjiSacks: 0,
-            outputBrand: "Sagu Merpati",
+            kanjiSacks: -1,
+            outputBrand: "Food",
             siftedOutput: 9,
             outputUnit: "zak",
             notes: "",
@@ -428,6 +431,47 @@ describe("operationsValidation", () => {
         notes: "",
       }),
     ).toBeNull();
+
+    // New simplified format (Food / Non Food without brand or kanjiSacks)
+    const simplifiedSifting = parseSiftingReport({
+      staffNames: ["Andi"],
+      items: [
+        {
+          brand: "",
+          kanjiSacks: 0,
+          outputBrand: "Food",
+          siftedOutput: 12,
+          outputUnit: "zak",
+          notes: "Bagus",
+        },
+        {
+          outputBrand: "Non Food",
+          siftedOutput: 3.5,
+          outputUnit: "dus",
+          notes: "",
+        },
+      ],
+      notes: "",
+    });
+    expect(simplifiedSifting).not.toBeNull();
+    expect(simplifiedSifting?.items).toEqual([
+      {
+        brand: "",
+        kanjiSacks: 0,
+        outputBrand: "Food",
+        siftedOutput: 12,
+        outputUnit: "zak",
+        notes: "Bagus",
+      },
+      {
+        brand: "",
+        kanjiSacks: 0,
+        outputBrand: "Non Food",
+        siftedOutput: 3.5,
+        outputUnit: "dus",
+        notes: "",
+      },
+    ]);
   });
 
   it("validates Kayu Manis production report payload (2 dus products, 4 kg raw materials, roll qty & weight)", () => {
@@ -712,5 +756,147 @@ describe("operationsValidation", () => {
     });
     expect(bagReport).not.toBeNull();
     expect(bagReport?.bagUsage).toHaveLength(11);
+  });
+
+  it("validates Maizena selectedProductTypes (1 kg & 200 gr), Tapioka kanjiReworkProducts, and Benang/Karung shortage & surplus", () => {
+    const parsedMaizena = parseMaizenaProduction({
+      selectedProductTypes: ["Maizena Rumah Kelinci 1 kg"],
+      operatorName: "Budi",
+      technicianName: "",
+      machineCounters: [{ machineNumber: 1, counter: 120 }],
+      productionStaffNames: ["Andi"],
+      maizenaRoll: 2,
+      products: [
+        { productType: "Maizena Rumah Kelinci 1 kg", kilograms: null, dus: 45 },
+        { productType: "Maizena Rumah Kelinci 200 gr", kilograms: null, dus: null },
+      ],
+      rawMaterials: [
+        { materialType: "Mekar Mas", kilograms: 250, sacks: 10 },
+        { materialType: "Tereos", kilograms: null, sacks: null },
+      ],
+    });
+    expect(parsedMaizena).not.toBeNull();
+    expect(parsedMaizena?.selectedProductTypes).toEqual([
+      "Maizena Rumah Kelinci 1 kg",
+    ]);
+
+    const invalidMaizenaVariant = parseMaizenaProduction({
+      selectedProductTypes: ["Maizena Rumah Kelinci 500 gr"],
+      operatorName: "Budi",
+      technicianName: "",
+      machineCounters: [],
+      productionStaffNames: [],
+      maizenaRoll: 1,
+      products: [
+        { productType: "Maizena Rumah Kelinci 1 kg", kilograms: null, dus: 10 },
+      ],
+      rawMaterials: [{ materialType: "Mekar Mas", kilograms: 25, sacks: 1 }],
+    });
+    expect(invalidMaizenaVariant).toBeNull();
+
+    const parsedTapioca = parseTapiocaProduction({
+      selectedProductTypes: ["Tepung Tapioka 1 kg", "Tepung Tapioka 500 gr"],
+      operatorNames: ["Budi"],
+      technicianNames: [],
+      machineCounters: [
+        { productType: "Tepung Tapioka 1 kg", machineNumber: 1, counter: 100 },
+      ],
+      staffAssignments: [],
+      conveyorCounter: null,
+      counterDifference: null,
+      plasticRollKilograms: 10,
+      wasteTotals: {
+        rejectSheets: null,
+        wastePeKg: null,
+        wasteCoverRollKg: null,
+        wasteCardboardRollKg: null,
+      },
+      wasteRecords: [],
+      products: [
+        { productType: "Tepung Tapioka 1 kg", sacks: 50 },
+        { productType: "Tepung Tapioka 500 gr", sacks: 30 },
+      ],
+      kanjiReworkProducts: [
+        { productType: "Tepung Tapioka 1 kg", totalResult: 4 },
+        { productType: "Tepung Tapioka 500 gr", totalResult: 2.5 },
+      ],
+      rawMaterials: [{ materialType: "Tapioka", kilograms: 500, sacks: 10 }],
+    });
+    expect(parsedTapioca).not.toBeNull();
+    expect(parsedTapioca?.kanjiReworkProducts).toEqual([
+      { productType: "Tepung Tapioka 1 kg", totalResult: 4 },
+      { productType: "Tepung Tapioka 500 gr", totalResult: 2.5 },
+    ]);
+
+    // Reject kanjiReworkProducts containing a variant not in selectedProductTypes
+    const invalidTapiocaRework = parseTapiocaProduction({
+      selectedProductTypes: ["Tepung Tapioka 1 kg"],
+      operatorNames: ["Budi"],
+      technicianNames: [],
+      machineCounters: [],
+      staffAssignments: [],
+      conveyorCounter: null,
+      counterDifference: null,
+      plasticRollKilograms: 10,
+      wasteTotals: {
+        rejectSheets: null,
+        wastePeKg: null,
+        wasteCoverRollKg: null,
+        wasteCardboardRollKg: null,
+      },
+      wasteRecords: [],
+      products: [{ productType: "Tepung Tapioka 1 kg", sacks: 50 }],
+      kanjiReworkProducts: [
+        { productType: "Tepung Tapioka 2 kg", totalResult: 3 },
+      ],
+      rawMaterials: [{ materialType: "Tapioka", kilograms: 500, sacks: 10 }],
+    });
+    expect(invalidTapiocaRework).toBeNull();
+
+    // Validate shortage (Kurang) & surplus (Lebih) with used = opening + added - remaining
+    const bagWithDiff = machineUsageSlots.map((slot, idx) => ({
+      machine: slot.machine,
+      variant: slot.variant,
+      openingStock: 10,
+      added: 5,
+      remaining: 9,
+      used: 6,
+      shortage: idx === 0 ? 2 : 0,
+      surplus: idx === 1 ? 3 : 0,
+    }));
+    const validBag = parseReportSubmission({
+      reportName: "Pemakaian Karung",
+      department: "Produksi",
+      divisionId: "production",
+      reportTypeSlug: "pemakaian-karung",
+      reportDate: "2026-12-29",
+      submittedBy: "SPV Produksi",
+      status: "submitted",
+      bagUsage: bagWithDiff,
+    });
+    expect(validBag).not.toBeNull();
+    expect(validBag?.bagUsage?.[0]).toMatchObject({
+      openingStock: 10,
+      added: 5,
+      remaining: 9,
+      used: 6,
+      shortage: 2,
+      surplus: 0,
+    });
+    expect(validBag?.bagUsage?.[1]?.surplus).toBe(3);
+
+    const invalidBagShortage = parseReportSubmission({
+      reportName: "Pemakaian Karung",
+      department: "Produksi",
+      divisionId: "production",
+      reportTypeSlug: "pemakaian-karung",
+      reportDate: "2026-12-29",
+      submittedBy: "SPV Produksi",
+      status: "submitted",
+      bagUsage: bagWithDiff.map((row, idx) =>
+        idx === 0 ? { ...row, shortage: -1 } : row,
+      ),
+    });
+    expect(invalidBagShortage).toBeNull();
   });
 });

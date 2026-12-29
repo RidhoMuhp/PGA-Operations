@@ -162,6 +162,24 @@ export default function TapiocaProductionFields({
     });
   };
 
+  const updateKanjiRework = (
+    productType: TapiocaProductType,
+    totalResult: string,
+  ) => {
+    const exists = value.kanjiReworkProducts.some(
+      (row) => row.productType === productType,
+    );
+    const nextRows = exists
+      ? value.kanjiReworkProducts.map((row) =>
+          row.productType === productType ? { ...row, totalResult } : row,
+        )
+      : [...value.kanjiReworkProducts, { productType, totalResult }];
+    onChange({
+      ...value,
+      kanjiReworkProducts: nextRows,
+    });
+  };
+
   const [activeMaterialVariant, setActiveMaterialVariant] =
     useState<TapiocaProductType>(
       () => value.selectedProductTypes[0] ?? tapiocaProductTypes[0],
@@ -425,15 +443,31 @@ export default function TapiocaProductionFields({
         : tapiocaPlasticRollVariants[0];
     });
 
+  const countRollsInEntries = (
+    entries: TapiocaProductionFormValues["plasticRollEntries"],
+  ): number =>
+    entries.reduce((sum, row) => {
+      if (row.rollCount.trim() !== "") {
+        const parsed = Number(row.rollCount);
+        if (Number.isSafeInteger(parsed) && parsed > 0) {
+          return sum + parsed;
+        }
+      }
+      if (row.kilograms.trim() !== "") {
+        return sum + 1;
+      }
+      return sum;
+    }, 0);
+
   const updatePlasticRollEntries = (
     nextEntries: TapiocaProductionFormValues["plasticRollEntries"],
   ) => {
-    const totalRolls = sumIntInputs(nextEntries.map((row) => row.rollCount));
+    const totalRolls = countRollsInEntries(nextEntries);
     const totalKg = sumDecimalInputs(nextEntries.map((row) => row.kilograms));
     onChange({
       ...value,
       plasticRollEntries: nextEntries,
-      plasticRollCount: totalRolls === null ? "" : String(totalRolls),
+      plasticRollCount: totalRolls > 0 ? String(totalRolls) : "",
       plasticRollKilograms: totalKg === null ? "" : String(totalKg),
     });
   };
@@ -1255,9 +1289,13 @@ export default function TapiocaProductionFields({
           <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-950">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold">
-                Total Berat Plastik Roll (Semua Jenis &amp; Varian):
+                Total Plastik Roll (Semua Jenis &amp; Varian):
               </span>
               <span className="tabular font-semibold">
+                {countRollsInEntries(value.plasticRollEntries).toLocaleString(
+                  "id-ID",
+                )}{" "}
+                roll ·{" "}
                 {value.plasticRollKilograms
                   ? `${value.plasticRollKilograms} kg`
                   : "0 kg"}
@@ -1283,6 +1321,7 @@ export default function TapiocaProductionFields({
                         row.kilograms.trim() !== "",
                     );
                     if (matching.length === 0) return null;
+                    const varRolls = countRollsInEntries(matching);
                     const varKg = sumDecimalInputs(
                       matching.map((r) => r.kilograms),
                     );
@@ -1299,7 +1338,7 @@ export default function TapiocaProductionFields({
                         <strong className="text-emerald-800">
                           {rt} · {v}:
                         </strong>{" "}
-                        {varKg ?? 0} kg
+                        {varRolls.toLocaleString("id-ID")} roll · {varKg ?? 0} kg
                       </button>
                     );
                   }),
@@ -1506,6 +1545,67 @@ export default function TapiocaProductionFields({
                   </td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section
+        id="tapioka-sec-kanji-perbaikan"
+        className="scroll-mt-14 border-t border-slate-100"
+      >
+        <div className="px-5 py-4">
+          <h3 className="text-[15px] font-semibold text-slate-900">
+            Total Hasil Kanji Perbaikan
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Mengikuti varian produksi yang dipilih di atas. Kosongkan jika tidak ada kanji perbaikan pada hari ini.
+          </p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[460px] text-sm">
+            <thead className="border-y border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-5 py-3">Varian produk</th>
+                <th className="px-5 py-3">Total hasil kanji perbaikan (zak)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {value.selectedProductTypes.length === 0 ? (
+                <tr>
+                  <td colSpan={2} className="px-5 py-4 text-xs text-slate-500">
+                    Pilih minimal satu varian produksi di bagian atas untuk mengisi total hasil kanji perbaikan.
+                  </td>
+                </tr>
+              ) : (
+                value.selectedProductTypes.map((productType) => {
+                  const currentVal =
+                    value.kanjiReworkProducts.find(
+                      (row) => row.productType === productType,
+                    )?.totalResult ?? "";
+                  return (
+                    <tr key={productType}>
+                      <th className="px-5 py-2.5 text-left font-medium text-slate-800">
+                        {productType}
+                      </th>
+                      <td className="px-5 py-2.5">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          placeholder="0"
+                          value={currentVal}
+                          onChange={(event) =>
+                            updateKanjiRework(productType, event.target.value)
+                          }
+                          aria-label={`Total hasil kanji perbaikan ${productType} (zak)`}
+                          className={`${controlCompactClass} tabular min-h-9`}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>

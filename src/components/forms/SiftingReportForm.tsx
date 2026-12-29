@@ -11,8 +11,9 @@ import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
 import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import type { OperationsReport } from "@/types/operations";
 import {
-  siftingOutputBrandOptions,
+  siftingCategoryOptions,
   siftingOutputUnitOptions,
+  type SiftingCategory,
   type SiftingOutputUnit,
   type SiftingReport,
   type SiftingReportItem,
@@ -36,21 +37,8 @@ export interface SiftingReportFormData {
   siftingReport: SiftingReport;
 }
 
-const CUSTOM_BRAND_VALUE = "__custom__";
-
-const rawBrandSuggestions = [
-  "SPM",
-  "CAM",
-  "Mekar Mas",
-  "Sagu",
-  "Tereos",
-];
-
 type ItemValues = {
-  brand: string;
-  kanjiSacks: string;
-  outputBrandSelect: string;
-  customOutputBrand: string;
+  category: SiftingCategory;
   siftedOutput: string;
   outputUnit: SiftingOutputUnit;
   notes: string;
@@ -58,24 +46,21 @@ type ItemValues = {
 
 const initialItems = (): ItemValues[] => [
   {
-    brand: "",
-    kanjiSacks: "",
-    outputBrandSelect: siftingOutputBrandOptions[0],
-    customOutputBrand: "",
+    category: "Food",
     siftedOutput: "",
     outputUnit: "zak",
     notes: "",
   },
 ];
 
-function isPresetOutputBrand(value: string): boolean {
-  return (siftingOutputBrandOptions as readonly string[]).includes(value);
-}
-
-function resolveItemOutputBrand(item: ItemValues): string {
-  return item.outputBrandSelect === CUSTOM_BRAND_VALUE
-    ? item.customOutputBrand.trim()
-    : item.outputBrandSelect.trim();
+function normalizeCategory(value: unknown): SiftingCategory {
+  if (typeof value === "string") {
+    const trimmed = value.trim().toLocaleLowerCase();
+    if (trimmed === "non food" || trimmed === "non-food" || trimmed === "nonfood") {
+      return "Non Food";
+    }
+  }
+  return "Food";
 }
 
 function formatNumber(value: number) {
@@ -104,14 +89,7 @@ export default function SiftingReportForm({
   const [items, setItems] = useState<ItemValues[]>(
     () =>
       initialReport?.siftingReport?.items.map((item) => ({
-        brand: item.brand,
-        kanjiSacks: String(item.kanjiSacks),
-        outputBrandSelect: isPresetOutputBrand(item.outputBrand)
-          ? item.outputBrand
-          : CUSTOM_BRAND_VALUE,
-        customOutputBrand: isPresetOutputBrand(item.outputBrand)
-          ? ""
-          : item.outputBrand,
+        category: normalizeCategory(item.outputBrand),
         siftedOutput: String(item.siftedOutput),
         outputUnit: item.outputUnit,
         notes: item.notes,
@@ -123,9 +101,8 @@ export default function SiftingReportForm({
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const brandInputRefs = useRef(new Map<number, HTMLInputElement>());
-  const kanjiInputRefs = useRef(new Map<number, HTMLInputElement>());
   const outputInputRefs = useRef(new Map<number, HTMLInputElement>());
+  const notesInputRefs = useRef(new Map<number, HTMLInputElement>());
   const staffManuallyEditedRef = useRef(false);
   const lastAutoFilledSignatureRef = useRef("");
 
@@ -153,7 +130,25 @@ export default function SiftingReportForm({
         setStaffNames(draft.staffNames);
       }
       if (Array.isArray(draft.items) && draft.items.length > 0) {
-        setItems(draft.items);
+        setItems(
+          draft.items.map((row) => {
+            const candidate = row as Partial<ItemValues> & {
+              outputBrandSelect?: string;
+            };
+            return {
+              category: normalizeCategory(
+                candidate.category ?? candidate.outputBrandSelect,
+              ),
+              siftedOutput:
+                typeof candidate.siftedOutput === "string"
+                  ? candidate.siftedOutput
+                  : "",
+              outputUnit:
+                candidate.outputUnit === "dus" ? "dus" : "zak",
+              notes: typeof candidate.notes === "string" ? candidate.notes : "",
+            };
+          }),
+        );
       }
       if (typeof draft.notes === "string") {
         setNotes(draft.notes);
@@ -176,38 +171,32 @@ export default function SiftingReportForm({
   const handleRowEnter = (
     event: KeyboardEvent<HTMLInputElement>,
     rowIndex: number,
-    column: "brand" | "kanji" | "output" | "notes",
+    column: "output" | "notes",
   ) => {
     if (event.key !== "Enter") return;
     event.preventDefault();
-    if (column === "brand") {
-      kanjiInputRefs.current.get(rowIndex)?.focus();
-      kanjiInputRefs.current.get(rowIndex)?.select();
-      return;
-    }
-    if (column === "kanji") {
-      outputInputRefs.current.get(rowIndex)?.focus();
-      outputInputRefs.current.get(rowIndex)?.select();
+    if (column === "output") {
+      notesInputRefs.current.get(rowIndex)?.focus();
+      notesInputRefs.current.get(rowIndex)?.select();
       return;
     }
     const nextRow = rowIndex + 1;
     if (nextRow < items.length) {
-      brandInputRefs.current.get(nextRow)?.focus();
+      outputInputRefs.current.get(nextRow)?.focus();
+      outputInputRefs.current.get(nextRow)?.select();
     } else if (items.length < 50) {
+      setDirty(true);
       setItems((current) => [
         ...current,
         {
-          brand: "",
-          kanjiSacks: "",
-          outputBrandSelect: siftingOutputBrandOptions[0],
-          customOutputBrand: "",
+          category: "Food",
           siftedOutput: "",
           outputUnit: "zak",
           notes: "",
         },
       ]);
       window.setTimeout(() => {
-        brandInputRefs.current.get(nextRow)?.focus();
+        outputInputRefs.current.get(nextRow)?.focus();
       }, 0);
     }
   };
@@ -231,7 +220,7 @@ export default function SiftingReportForm({
       seen.add(key);
       names.push(emp.name);
     }
-    return names.sort((a, b) => a.localeCompare(b, "id-ID"));
+    return names.sort((a, b) => a.localeCompare(b));
   }, [data.attendance, data.employees, reportDate]);
 
   useEffect(() => {
@@ -285,6 +274,7 @@ export default function SiftingReportForm({
   const fillFromSiftingAttendance = () => {
     if (siftingAttendanceStaffNames.length === 0) return;
     staffManuallyEditedRef.current = false;
+    setDirty(true);
     setStaffNames((current) => {
       const next = [...current];
       const existingLower = new Set(
@@ -310,19 +300,16 @@ export default function SiftingReportForm({
   };
 
   const totals = useMemo(() => {
-    let totalKanjiSacks = 0;
     let totalOutputZak = 0;
     let totalOutputDus = 0;
     for (const item of items) {
-      const kanji = Number(item.kanjiSacks);
-      if (Number.isFinite(kanji) && kanji > 0) totalKanjiSacks += kanji;
       const output = Number(item.siftedOutput);
       if (Number.isFinite(output) && output >= 0) {
         if (item.outputUnit === "dus") totalOutputDus += output;
         else totalOutputZak += output;
       }
     }
-    return { totalKanjiSacks, totalOutputZak, totalOutputDus };
+    return { totalOutputZak, totalOutputDus };
   }, [items]);
 
   const submit = async (nextStatus: "draft" | "submitted") => {
@@ -347,17 +334,8 @@ export default function SiftingReportForm({
 
     const parsedItems: SiftingReportItem[] = [];
     for (const [index, item] of items.entries()) {
-      const kanjiSacks = Number(item.kanjiSacks);
       const siftedOutput = Number(item.siftedOutput);
-      const outputBrand = resolveItemOutputBrand(item);
       if (
-        !item.brand.trim() ||
-        !item.kanjiSacks.trim() ||
-        !Number.isFinite(kanjiSacks) ||
-        kanjiSacks <= 0 ||
-        kanjiSacks > 9_999_999_999.99 ||
-        Number(kanjiSacks.toFixed(2)) !== kanjiSacks ||
-        !outputBrand ||
         !item.siftedOutput.trim() ||
         !Number.isFinite(siftedOutput) ||
         siftedOutput < 0 ||
@@ -365,15 +343,15 @@ export default function SiftingReportForm({
         Number(siftedOutput.toFixed(2)) !== siftedOutput
       ) {
         setError(
-          `Periksa kembali merek bahan, kanji/zak, jenis merek hasil ayakan, dan jumlah hasil ayakan pada baris ${index + 1}.`,
+          `Periksa kembali jumlah hasil ayakan pada baris ${index + 1}.`,
         );
         return;
       }
 
       parsedItems.push({
-        brand: item.brand.trim(),
-        kanjiSacks,
-        outputBrand,
+        brand: "",
+        kanjiSacks: 0,
+        outputBrand: item.category,
         siftedOutput,
         outputUnit: item.outputUnit,
         notes: item.notes.trim(),
@@ -406,7 +384,7 @@ export default function SiftingReportForm({
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
+    <div className="mx-auto max-w-5xl space-y-5">
       <DraftAutoSaveBanner
         savedAt={draftSavedAt}
         restored={draftRestored}
@@ -427,7 +405,10 @@ export default function SiftingReportForm({
                 required
                 disabled={saving}
                 value={reportDate}
-                onChange={(event) => setReportDate(event.target.value)}
+                onChange={(event) => {
+                  setDirty(true);
+                  setReportDate(event.target.value);
+                }}
                 className={`${controlBaseClass} min-h-10`}
               />
             </FieldLabel>
@@ -521,51 +502,39 @@ export default function SiftingReportForm({
           title={
             initialReport ? "Edit Rincian Hasil Ayakan" : "Rincian Hasil Ayakan"
           }
-          description="Catat merek bahan, jumlah kanji/zak, jenis merek hasil ayakan, jumlah hasil (zak/dus), dan keterangan."
+          description="Pilih jenis (Food / Non Food), isi jumlah hasil ayakan, satuan (zak/dus), dan keterangan."
           action={
             <Button
               type="button"
               variant="primary"
               size="sm"
               disabled={saving || items.length >= 50}
-              onClick={() =>
+              onClick={() => {
+                setDirty(true);
                 setItems((current) => [
                   ...current,
                   {
-                    brand: "",
-                    kanjiSacks: "",
-                    outputBrandSelect: siftingOutputBrandOptions[0],
-                    customOutputBrand: "",
+                    category: "Food",
                     siftedOutput: "",
                     outputUnit: "zak",
                     notes: "",
                   },
-                ])
-              }
+                ]);
+              }}
             >
               <Plus size={14} /> Tambah Baris
             </Button>
           }
         />
 
-        <datalist id="sifting-raw-brands">
-          {rawBrandSuggestions.map((brand) => (
-            <option key={brand} value={brand} />
-          ))}
-        </datalist>
-
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1040px] border-collapse text-sm">
+          <table className="w-full min-w-[680px] border-collapse text-sm">
             <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="w-12 px-3 py-3 text-center">No</th>
-                <th className="min-w-44 px-3 py-3 text-left">Merek</th>
-                <th className="min-w-32 px-3 py-3 text-left">Kanji / Zak</th>
-                <th className="min-w-52 px-3 py-3 text-left">
-                  Jenis Merek Hasil Ayakan
-                </th>
-                <th className="min-w-36 px-3 py-3 text-left">Hasil Ayakan</th>
-                <th className="w-28 min-w-28 px-3 py-3 text-left">Satuan</th>
+                <th className="w-40 min-w-36 px-3 py-3 text-left">Jenis</th>
+                <th className="w-40 min-w-32 px-3 py-3 text-left">Hasil</th>
+                <th className="w-32 min-w-28 px-3 py-3 text-left">Satuan</th>
                 <th className="min-w-48 px-3 py-3 text-left">Keterangan</th>
                 <th className="w-16 px-3 py-3 text-right">Aksi</th>
               </tr>
@@ -577,93 +546,23 @@ export default function SiftingReportForm({
                     {index + 1}
                   </td>
                   <td className="px-2 py-2">
-                    <input
-                      ref={(el) => {
-                        if (el) brandInputRefs.current.set(index, el);
-                        else brandInputRefs.current.delete(index);
-                      }}
-                      list="sifting-raw-brands"
-                      required
-                      maxLength={100}
+                    <select
                       disabled={saving}
-                      value={item.brand}
-                      onKeyDown={(event) =>
-                        handleRowEnter(event, index, "brand")
-                      }
+                      value={item.category}
                       onChange={(event) =>
-                        updateItem(index, { brand: event.target.value })
+                        updateItem(index, {
+                          category: normalizeCategory(event.target.value),
+                        })
                       }
-                      aria-label={`Merek baris ${index + 1}`}
+                      aria-label={`Jenis baris ${index + 1}`}
                       className={`${controlCompactClass} min-h-10`}
-                      placeholder="Contoh: SPM / CAM"
-                    />
-                  </td>
-                  <td className="px-2 py-2">
-                    <input
-                      ref={(el) => {
-                        if (el) kanjiInputRefs.current.set(index, el);
-                        else kanjiInputRefs.current.delete(index);
-                      }}
-                      required
-                      type="number"
-                      min="0.01"
-                      step="0.01"
-                      disabled={saving}
-                      value={item.kanjiSacks}
-                      onFocus={(event) => event.currentTarget.select()}
-                      onKeyDown={(event) =>
-                        handleRowEnter(event, index, "kanji")
-                      }
-                      onChange={(event) =>
-                        updateItem(index, { kanjiSacks: event.target.value })
-                      }
-                      aria-label={`Kanji per zak baris ${index + 1}`}
-                      className={`${controlCompactClass} tabular min-h-10 min-w-24`}
-                      placeholder="0"
-                    />
-                  </td>
-                  <td className="px-2 py-2">
-                    <div className="space-y-1.5">
-                      <select
-                        disabled={saving}
-                        value={item.outputBrandSelect}
-                        onChange={(event) =>
-                          updateItem(index, {
-                            outputBrandSelect: event.target.value,
-                            ...(event.target.value !== CUSTOM_BRAND_VALUE
-                              ? { customOutputBrand: "" }
-                              : {}),
-                          })
-                        }
-                        aria-label={`Jenis merek hasil ayakan baris ${index + 1}`}
-                        className={`${controlCompactClass} min-h-10`}
-                      >
-                        {siftingOutputBrandOptions.map((brandOption) => (
-                          <option key={brandOption} value={brandOption}>
-                            {brandOption}
-                          </option>
-                        ))}
-                        <option value={CUSTOM_BRAND_VALUE}>
-                          Lainnya (ketik manual)
+                    >
+                      {siftingCategoryOptions.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
                         </option>
-                      </select>
-                      {item.outputBrandSelect === CUSTOM_BRAND_VALUE && (
-                        <input
-                          required
-                          maxLength={100}
-                          disabled={saving}
-                          value={item.customOutputBrand}
-                          onChange={(event) =>
-                            updateItem(index, {
-                              customOutputBrand: event.target.value,
-                            })
-                          }
-                          aria-label={`Nama merek hasil ayakan lainnya baris ${index + 1}`}
-                          className={`${controlCompactClass} min-h-9`}
-                          placeholder="Ketik jenis merek hasil..."
-                        />
-                      )}
-                    </div>
+                      ))}
+                    </select>
                   </td>
                   <td className="px-2 py-2">
                     <input
@@ -712,6 +611,10 @@ export default function SiftingReportForm({
                   </td>
                   <td className="px-2 py-2">
                     <input
+                      ref={(el) => {
+                        if (el) notesInputRefs.current.set(index, el);
+                        else notesInputRefs.current.delete(index);
+                      }}
                       maxLength={500}
                       disabled={saving}
                       value={item.notes}
@@ -730,11 +633,12 @@ export default function SiftingReportForm({
                     <button
                       type="button"
                       disabled={saving || items.length <= 1}
-                      onClick={() =>
+                      onClick={() => {
+                        setDirty(true);
                         setItems((current) =>
                           current.filter((_, idx) => idx !== index),
-                        )
-                      }
+                        );
+                      }}
                       aria-label={`Hapus baris ${index + 1}`}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 transition-colors hover:bg-red-50 disabled:opacity-30"
                     >
@@ -748,30 +652,26 @@ export default function SiftingReportForm({
         </div>
 
         <CardContent className="space-y-4 border-t border-slate-100 bg-slate-50/40">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="brand">
-              Total Kanji:{" "}
-              <span className="tabular font-semibold">
-                {formatNumber(totals.totalKanjiSacks)} zak
-              </span>
-            </Badge>
-            {totals.totalOutputZak > 0 && (
-              <Badge tone="success">
-                Total Hasil Ayakan:{" "}
-                <span className="tabular font-semibold">
-                  {formatNumber(totals.totalOutputZak)} zak
-                </span>
-              </Badge>
-            )}
-            {totals.totalOutputDus > 0 && (
-              <Badge tone="info">
-                Total Hasil Ayakan:{" "}
-                <span className="tabular font-semibold">
-                  {formatNumber(totals.totalOutputDus)} dus
-                </span>
-              </Badge>
-            )}
-          </div>
+          {(totals.totalOutputZak > 0 || totals.totalOutputDus > 0) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {totals.totalOutputZak > 0 && (
+                <Badge tone="success">
+                  Total Hasil:{" "}
+                  <span className="tabular font-semibold">
+                    {formatNumber(totals.totalOutputZak)} zak
+                  </span>
+                </Badge>
+              )}
+              {totals.totalOutputDus > 0 && (
+                <Badge tone="info">
+                  Total Hasil:{" "}
+                  <span className="tabular font-semibold">
+                    {formatNumber(totals.totalOutputDus)} dus
+                  </span>
+                </Badge>
+              )}
+            </div>
+          )}
 
           <FieldLabel label="Catatan tambahan">
             <textarea
@@ -779,7 +679,10 @@ export default function SiftingReportForm({
               maxLength={2000}
               disabled={saving}
               value={notes}
-              onChange={(event) => setNotes(event.target.value)}
+              onChange={(event) => {
+                setDirty(true);
+                setNotes(event.target.value);
+              }}
               className={`${controlBaseClass} min-h-20 py-2`}
               placeholder="Catatan tambahan terkait proses atau hasil ayakan (opsional)..."
             />

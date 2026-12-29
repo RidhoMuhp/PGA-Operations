@@ -108,6 +108,11 @@ export interface TapiocaRawMaterialByVariant {
   materials: TapiocaRawMaterialEntry[];
 }
 
+export interface TapiocaKanjiReworkEntry {
+  productType: TapiocaProductType;
+  totalResult: number | null;
+}
+
 export interface TapiocaProduction {
   selectedProductTypes: TapiocaProductType[];
   operatorNames: string[];
@@ -126,6 +131,7 @@ export interface TapiocaProduction {
     productType: TapiocaProductType;
     sacks: number | null;
   }[];
+  kanjiReworkProducts?: TapiocaKanjiReworkEntry[];
   rawMaterials: TapiocaRawMaterialEntry[];
   rawMaterialsByVariant?: TapiocaRawMaterialByVariant[];
 }
@@ -175,6 +181,10 @@ export interface TapiocaProductionFormValues {
   products: {
     productType: TapiocaProductType;
     sacks: string;
+  }[];
+  kanjiReworkProducts: {
+    productType: TapiocaProductType;
+    totalResult: string;
   }[];
   rawMaterials: {
     materialType: TapiocaRawMaterialType;
@@ -289,6 +299,14 @@ export function createTapiocaProductionFormValues(
       productType,
       sacks: toInput(
         saved?.products.find((row) => row.productType === productType)?.sacks,
+      ),
+    })),
+    kanjiReworkProducts: selectedProductTypes.map((productType) => ({
+      productType,
+      totalResult: toInput(
+        saved?.kanjiReworkProducts?.find(
+          (row) => row.productType === productType,
+        )?.totalResult,
       ),
     })),
     rawMaterials: tapiocaRawMaterialTypes.map((materialType) => {
