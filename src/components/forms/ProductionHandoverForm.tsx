@@ -137,7 +137,7 @@ export default function ProductionHandoverForm({
   });
 
   const handleResetLocalDraft = () => {
-    clearDraft();
+    clearDraft({ resetBaseline: true });
     setDirty(false);
     setReportDate(initialReport?.reportDate ?? getLocalDateString());
     setRecordings([

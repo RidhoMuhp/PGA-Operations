@@ -139,16 +139,17 @@ export default function SiftingReportForm({
     restored: draftRestored,
     flushDraft,
     clearDraft,
+    markSystemUpdate,
   } = useFormDraftAutoSave<typeof draftState>({
     storageKey: `sifting:${initialReport?.id ?? "new"}`,
     state: draftState,
     dirty,
     onRestore: (draft) => {
+      staffManuallyEditedRef.current = true;
       if (typeof draft.reportDate === "string" && draft.reportDate) {
         setReportDate(draft.reportDate);
       }
       if (Array.isArray(draft.staffNames)) {
-        staffManuallyEditedRef.current = true;
         setStaffNames(draft.staffNames);
       }
       if (Array.isArray(draft.items) && draft.items.length > 0) {
@@ -161,7 +162,7 @@ export default function SiftingReportForm({
   });
 
   const handleResetLocalDraft = () => {
-    clearDraft();
+    clearDraft({ resetBaseline: true });
     setDirty(false);
     staffManuallyEditedRef.current = false;
     lastAutoFilledSignatureRef.current = "";
@@ -248,12 +249,13 @@ export default function SiftingReportForm({
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled || staffManuallyEditedRef.current) return;
+      markSystemUpdate();
       setStaffNames(siftingAttendanceStaffNames);
     });
     return () => {
       cancelled = true;
     };
-  }, [initialReport, ready, reportDate, siftingAttendanceStaffNames]);
+  }, [initialReport, markSystemUpdate, ready, reportDate, siftingAttendanceStaffNames]);
 
   const addStaffName = (rawName: string) => {
     const trimmed = rawName.trim();

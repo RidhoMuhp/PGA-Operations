@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { RotateCcw, ShieldCheck } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
+import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import { getLocalDateString } from "@/data/mockOperations";
 import { getReporterNameForRole } from "@/lib/authRoles";
+import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
 import type { OperationsReport } from "@/types/operations";
 import {
   wasteMaterialTypes,
@@ -90,46 +92,56 @@ export default function WasteMaterialForm({
     nextInput?.select();
   };
 
-  useEffect(() => {
-    if (!dirty) return;
+  const draftState = useMemo(
+    () => ({ reportDate, department, notes, rows }),
+    [department, notes, reportDate, rows],
+  );
 
-    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    const confirmInternalNavigation = (event: MouseEvent) => {
-      if (!(event.target instanceof Element)) return;
-      const link = event.target.closest("a");
-      if (!link || link.target === "_blank") return;
-
-      const destination = new URL(link.href, window.location.href);
-      if (destination.origin !== window.location.origin) return;
-      if (window.confirm("Perubahan belum disimpan. Tinggalkan form?")) return;
-
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    };
-
-    window.addEventListener("beforeunload", warnBeforeUnload);
-    document.addEventListener("click", confirmInternalNavigation, true);
-    return () => {
-      window.removeEventListener("beforeunload", warnBeforeUnload);
-      document.removeEventListener("click", confirmInternalNavigation, true);
-    };
-  }, [dirty]);
+  const {
+    savedAt: draftSavedAt,
+    restored: draftRestored,
+    flushDraft,
+    clearDraft,
+  } = useFormDraftAutoSave<typeof draftState>({
+    storageKey: `waste-material:${initialReport?.id ?? "new"}`,
+    state: draftState,
+    dirty,
+    onRestore: (draft) => {
+      if (typeof draft.reportDate === "string" && draft.reportDate) {
+        setReportDate(draft.reportDate);
+      }
+      const matchedDept = departments.find((value) => value === draft.department);
+      if (matchedDept) {
+        setDepartment(matchedDept);
+      }
+      if (typeof draft.notes === "string") {
+        setNotes(draft.notes);
+      }
+      if (Array.isArray(draft.rows)) {
+        setRows(
+          wasteMaterialTypes.map((itemName) => {
+            const found = draft.rows.find((item) => item.itemName === itemName);
+            return found
+              ? {
+                  itemName,
+                  quantity: typeof found.quantity === "string" ? found.quantity : "",
+                  unit: found.unit === "bal" ? "bal" : "kg",
+                }
+              : { itemName, quantity: "", unit: "kg" };
+          }),
+        );
+      }
+    },
+  });
 
   const cancel = () => {
-    if (
-      dirty &&
-      !window.confirm("Perubahan belum disimpan. Batalkan dan tinggalkan form?")
-    ) {
-      return;
-    }
+    flushDraft();
     onCancel();
   };
 
   const reset = () => {
     if (dirty && !window.confirm("Reset semua perubahan pada form ini?")) return;
+    clearDraft({ resetBaseline: true });
     setRows(makeRows(initialReport));
     setReportDate(initialReport?.reportDate ?? getLocalDateString());
     setDepartment(
@@ -199,6 +211,7 @@ export default function WasteMaterialForm({
         notes: notes.trim(),
         materials,
       });
+      clearDraft();
       setDirty(false);
     } catch (error) {
       setErrors([
@@ -213,6 +226,12 @@ export default function WasteMaterialForm({
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
+      <DraftAutoSaveBanner
+        savedAt={draftSavedAt}
+        restored={draftRestored}
+        onResetDraft={reset}
+      />
+
       {errors.length > 0 && (
         <Alert tone="danger" title="Periksa kembali isian berikut:">
           <ul className="mt-1 list-disc space-y-0.5 pl-4">

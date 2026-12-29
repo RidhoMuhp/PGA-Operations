@@ -244,7 +244,7 @@ export default function MachineUsageForm({
   });
 
   const handleResetLocalDraft = () => {
-    clearDraft();
+    clearDraft({ resetBaseline: true });
     setDirty(false);
     setReportDate(initialDate);
     setMachines(

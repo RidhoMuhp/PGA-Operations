@@ -555,6 +555,69 @@ export default function ProductionReportForm({
     }
   };
 
+  const [dirty, setDirty] = useState(false);
+
+  const draftStorageKey = `production:${type.id.startsWith("tapioka-") ? "tapioka" : type.id}:${initialReport?.id ?? "new"}`;
+  const draftState = useMemo(
+    () => ({
+      reportDate,
+      notes,
+      ...(type.id === "maizena-rk" ? { maizena } : {}),
+      ...(type.id === "sagu" ? { sagu } : {}),
+      ...(type.id === "kayu-manis" ? { cinnamon } : {}),
+      ...(type.id.startsWith("tapioka-") ? { tapioca } : {}),
+    }),
+    [cinnamon, maizena, notes, reportDate, sagu, tapioca, type.id],
+  );
+
+  const {
+    savedAt: draftSavedAt,
+    restored: draftRestored,
+    flushDraft,
+    clearDraft,
+    markSystemUpdate,
+  } = useFormDraftAutoSave<typeof draftState>({
+    storageKey: draftStorageKey,
+    state: draftState,
+    dirty,
+    onRestore: (draft) => {
+      teamManuallyEditedRef.current = true;
+      if (typeof draft.reportDate === "string" && draft.reportDate) {
+        setReportDate(draft.reportDate);
+      }
+      if (typeof draft.notes === "string") {
+        setNotes(draft.notes);
+      }
+      if (draft.maizena && type.id === "maizena-rk") {
+        setMaizena((current) => ({
+          ...current,
+          ...draft.maizena,
+          products: maizenaProductTypes.map((productType) => {
+            const found = draft.maizena?.products?.find(
+              (item) => item.productType === productType,
+            );
+            return found ?? { productType, kilograms: "", dus: "" };
+          }),
+          rawMaterials: maizenaRawMaterialTypes.map((materialType) => {
+            const found = draft.maizena?.rawMaterials?.find(
+              (item) => item.materialType === materialType,
+            );
+            return found ?? { materialType, kilograms: "", sacks: "" };
+          }),
+        }));
+      }
+      if (draft.sagu && type.id === "sagu") {
+        setSagu((current) => ({ ...current, ...draft.sagu }));
+      }
+      if (draft.cinnamon && type.id === "kayu-manis") {
+        setCinnamon((current) => ({ ...current, ...draft.cinnamon }));
+      }
+      if (draft.tapioca && type.id.startsWith("tapioka-")) {
+        setTapioca((current) => ({ ...current, ...draft.tapioca }));
+      }
+    },
+  });
+
   useEffect(() => {
     if (initialReport || !ready || teamManuallyEditedRef.current) return;
     const operators = attendanceByRole.machine_operator.map((e) => e.name);
@@ -597,6 +660,7 @@ export default function ProductionReportForm({
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled || teamManuallyEditedRef.current) return;
+      markSystemUpdate();
 
       if (type.id === "sagu") {
         setSagu((current) => {
@@ -782,9 +846,10 @@ export default function ProductionReportForm({
     return () => {
       cancelled = true;
     };
-  }, [attendanceByRole, initialReport, ready, reportDate, type.id]);
+  }, [attendanceByRole, initialReport, markSystemUpdate, ready, reportDate, type.id]);
 
   const fillAllTeamFromAttendance = () => {
+    setDirty(true);
     teamManuallyEditedRef.current = false;
     const operators = attendanceByRole.machine_operator.map((e) => e.name);
     const packingEntries = attendanceByRole.packing;
@@ -906,7 +971,6 @@ export default function ProductionReportForm({
     }
   };
 
-  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [missingFields, setMissingFields] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -919,71 +983,8 @@ export default function ProductionReportForm({
     }
   };
 
-  const draftStorageKey = `production:${type.id.startsWith("tapioka-") ? "tapioka" : type.id}:${initialReport?.id ?? "new"}`;
-  const draftState = useMemo(
-    () => ({
-      reportDate,
-      notes,
-      ...(type.id === "maizena-rk" ? { maizena } : {}),
-      ...(type.id === "sagu" ? { sagu } : {}),
-      ...(type.id === "kayu-manis" ? { cinnamon } : {}),
-      ...(type.id.startsWith("tapioka-") ? { tapioca } : {}),
-    }),
-    [cinnamon, maizena, notes, reportDate, sagu, tapioca, type.id],
-  );
-
-  const {
-    savedAt: draftSavedAt,
-    restored: draftRestored,
-    flushDraft,
-    clearDraft,
-  } = useFormDraftAutoSave<typeof draftState>({
-    storageKey: draftStorageKey,
-    state: draftState,
-    dirty,
-    onRestore: (draft) => {
-      if (typeof draft.reportDate === "string" && draft.reportDate) {
-        setReportDate(draft.reportDate);
-      }
-      if (typeof draft.notes === "string") {
-        setNotes(draft.notes);
-      }
-      if (draft.maizena && type.id === "maizena-rk") {
-        teamManuallyEditedRef.current = true;
-        setMaizena((current) => ({
-          ...current,
-          ...draft.maizena,
-          products: maizenaProductTypes.map((productType) => {
-            const found = draft.maizena?.products?.find(
-              (item) => item.productType === productType,
-            );
-            return found ?? { productType, kilograms: "", dus: "" };
-          }),
-          rawMaterials: maizenaRawMaterialTypes.map((materialType) => {
-            const found = draft.maizena?.rawMaterials?.find(
-              (item) => item.materialType === materialType,
-            );
-            return found ?? { materialType, kilograms: "", sacks: "" };
-          }),
-        }));
-      }
-      if (draft.sagu && type.id === "sagu") {
-        teamManuallyEditedRef.current = true;
-        setSagu((current) => ({ ...current, ...draft.sagu }));
-      }
-      if (draft.cinnamon && type.id === "kayu-manis") {
-        teamManuallyEditedRef.current = true;
-        setCinnamon((current) => ({ ...current, ...draft.cinnamon }));
-      }
-      if (draft.tapioca && type.id.startsWith("tapioka-")) {
-        teamManuallyEditedRef.current = true;
-        setTapioca((current) => ({ ...current, ...draft.tapioca }));
-      }
-    },
-  });
-
   const handleResetLocalDraft = () => {
-    clearDraft();
+    clearDraft({ resetBaseline: true });
     setDirty(false);
     teamManuallyEditedRef.current = false;
     lastAutoFilledSignatureRef.current = "";
@@ -1121,6 +1122,7 @@ export default function ProductionReportForm({
     field: "machineNumber" | "counter",
     value: string,
   ) => {
+    setDirty(true);
     setMaizena((current) => ({
       ...current,
       machineCounters: current.machineCounters.map((row, rowIndex) =>
@@ -2734,6 +2736,7 @@ export default function ProductionReportForm({
           <TapiocaProductionFields
             value={tapioca}
             onChange={(nextValue) => {
+              setDirty(true);
               const teamChanged =
                 nextValue.operatorNames.join("|") !==
                   tapioca.operatorNames.join("|") ||

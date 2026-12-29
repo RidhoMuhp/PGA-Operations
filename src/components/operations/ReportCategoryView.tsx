@@ -555,11 +555,14 @@ export default function ReportCategoryView({
 
   const shouldShowForm = formOpen || (isProductionFormMode && editableReportSlugs.includes(slug));
 
+  const formInstanceKey = `${slug}:${editing?.id ?? "new"}`;
+
   if (shouldShowForm && slug === "pemakaian-benang") {
     return (
       <div>
         {renderBackToListButton()}
         <MachineUsageForm
+          key={formInstanceKey}
           initialReport={editing ?? undefined}
           itemName="benang"
           unitLabel="roll/cone"
@@ -574,6 +577,7 @@ export default function ReportCategoryView({
       <div>
         {renderBackToListButton()}
         <MachineUsageForm
+          key={formInstanceKey}
           initialReport={editing ?? undefined}
           itemName="karung"
           unitLabel="karung"
@@ -587,6 +591,7 @@ export default function ReportCategoryView({
       <div>
         {renderBackToListButton()}
         <ProductionHandoverForm
+          key={formInstanceKey}
           initialReport={editing ?? undefined}
           onSave={saveProductionHandover}
         />
@@ -598,6 +603,7 @@ export default function ReportCategoryView({
       <div>
         {renderBackToListButton()}
         <KanjiReworkHandoverForm
+          key={formInstanceKey}
           initialReport={editing ?? undefined}
           onSave={saveKanjiReworkHandover}
         />
@@ -611,6 +617,7 @@ export default function ReportCategoryView({
           <ProductionQuickSwitcherBar activeKey={activeSwitcherKey} />
         )}
         <WasteMaterialForm
+          key={formInstanceKey}
           initialReport={editing ?? undefined}
           onSuccess={saveWasteReport}
           onCancel={handleCloseForm}
@@ -625,6 +632,7 @@ export default function ReportCategoryView({
           <ProductionQuickSwitcherBar activeKey={activeSwitcherKey} />
         )}
         <ProductionMaterialUsageForm
+          key={formInstanceKey}
           initialReport={editing ?? undefined}
           onSave={saveProductionMaterialUsage}
           onCancel={handleCloseForm}
@@ -639,6 +647,7 @@ export default function ReportCategoryView({
           <ProductionQuickSwitcherBar activeKey={activeSwitcherKey} />
         )}
         <ProductionWeighingForm
+          key={formInstanceKey}
           initialReport={editing ?? undefined}
           onSave={saveProductionWeighing}
           onCancel={handleCloseForm}
@@ -651,6 +660,7 @@ export default function ReportCategoryView({
       <div>
         {renderBackToListButton()}
         <SiftingReportForm
+          key={formInstanceKey}
           initialReport={editing ?? undefined}
           onSave={saveSiftingReport}
           onCancel={handleCloseForm}

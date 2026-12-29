@@ -157,7 +157,7 @@ export default function ProductionWeighingForm({
   });
 
   const handleResetLocalDraft = () => {
-    clearDraft();
+    clearDraft({ resetBaseline: true });
     setDirty(false);
     setReportDate(initialDate);
     setProducts(createFormValues(initialDate, data.reports, initialReport));

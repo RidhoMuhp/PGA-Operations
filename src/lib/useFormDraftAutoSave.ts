@@ -1,14 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-interface StoredDraftEnvelope<T> {
+export interface StoredDraftEnvelope<T> {
   version: 1;
   savedAt: string;
   data: T;
 }
 
-const DRAFT_KEY_PREFIX = "pga_form_draft_v1:";
+export const DRAFT_KEY_PREFIX = "pga_form_draft_v1:";
 
 export function formatDraftClock(iso: string): string {
   const date = new Date(iso);
@@ -19,13 +19,27 @@ export function formatDraftClock(iso: string): string {
   }).format(date);
 }
 
-function readRawDraft<T>(
-  fullKey: string,
-  isValidDraft?: (value: unknown) => value is T,
-): StoredDraftEnvelope<T> | null {
-  if (typeof window === "undefined") return null;
+function safeStringify(value: unknown): string {
   try {
-    const raw = window.localStorage.getItem(fullKey);
+    return JSON.stringify(value) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function readStoredFormDraft<T>(
+  storageKey: string,
+  isValidDraft?: (value: unknown) => value is T,
+  storage?: Pick<Storage, "getItem">,
+): StoredDraftEnvelope<T> | null {
+  const store =
+    storage ?? (typeof window !== "undefined" ? window.localStorage : undefined);
+  if (!store) return null;
+  const fullKey = storageKey.startsWith(DRAFT_KEY_PREFIX)
+    ? storageKey
+    : `${DRAFT_KEY_PREFIX}${storageKey}`;
+  try {
+    const raw = store.getItem(fullKey);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (
@@ -49,8 +63,17 @@ function readRawDraft<T>(
   }
 }
 
-function writeRawDraft<T>(fullKey: string, data: T): string | null {
-  if (typeof window === "undefined") return null;
+export function writeStoredFormDraft<T>(
+  storageKey: string,
+  data: T,
+  storage?: Pick<Storage, "setItem">,
+): string | null {
+  const store =
+    storage ?? (typeof window !== "undefined" ? window.localStorage : undefined);
+  if (!store) return null;
+  const fullKey = storageKey.startsWith(DRAFT_KEY_PREFIX)
+    ? storageKey
+    : `${DRAFT_KEY_PREFIX}${storageKey}`;
   const savedAt = new Date().toISOString();
   const envelope: StoredDraftEnvelope<T> = {
     version: 1,
@@ -58,17 +81,25 @@ function writeRawDraft<T>(fullKey: string, data: T): string | null {
     data,
   };
   try {
-    window.localStorage.setItem(fullKey, JSON.stringify(envelope));
+    store.setItem(fullKey, JSON.stringify(envelope));
     return savedAt;
   } catch {
     return null;
   }
 }
 
-function removeRawDraft(fullKey: string): void {
-  if (typeof window === "undefined") return;
+export function removeStoredFormDraft(
+  storageKey: string,
+  storage?: Pick<Storage, "removeItem">,
+): void {
+  const store =
+    storage ?? (typeof window !== "undefined" ? window.localStorage : undefined);
+  if (!store) return;
+  const fullKey = storageKey.startsWith(DRAFT_KEY_PREFIX)
+    ? storageKey
+    : `${DRAFT_KEY_PREFIX}${storageKey}`;
   try {
-    window.localStorage.removeItem(fullKey);
+    store.removeItem(fullKey);
   } catch {
     // Ignore storage access errors
   }
@@ -79,14 +110,25 @@ export interface UseFormDraftAutoSaveOptions<T> {
   storageKey: string;
   /** Current serializable form snapshot. */
   state: T;
-  /** True once the user has modified any field in this session. */
-  dirty: boolean;
+  /**
+   * Optional hint that the user modified a field.
+   * The hook also detects any diff against the initial baseline automatically,
+   * so buttons/dropdowns that do not toggle `dirty` are still auto-saved.
+   */
+  dirty?: boolean;
   /** Called once on mount if a previously auto-saved draft exists in localStorage. */
   onRestore: (draft: T) => void;
   /** Optional runtime guard to reject incompatible stale drafts. */
   isValidDraft?: (value: unknown) => value is T;
-  /** Debounce duration in milliseconds (default: 350ms). */
-  debounceMs?: number;
+}
+
+export interface ClearDraftOptions {
+  /**
+   * Set to true when resetting the form in place ("Hapus Draft Lokal") so the
+   * reset state becomes the clean baseline and future edits auto-save again.
+   * Leave false/omitted after DB save/submit so unmount never re-saves.
+   */
+  resetBaseline?: boolean;
 }
 
 export interface UseFormDraftAutoSaveResult {
@@ -97,105 +139,227 @@ export interface UseFormDraftAutoSaveResult {
   /** Immediately flush current state into localStorage (e.g. before clicking Kembali). */
   flushDraft: () => void;
   /** Remove the local auto-saved draft (e.g. after DB save/submit or Reset Draft). */
-  clearDraft: () => void;
+  clearDraft: (options?: ClearDraftOptions) => void;
+  /**
+   * Call immediately before a programmatic non-user state update (such as
+   * attendance auto-fill) so that update becomes the clean baseline and is not
+   * persisted as a user draft edit.
+   */
+  markSystemUpdate: () => void;
 }
 
 /**
- * Automatically saves form state to browser localStorage as a local draft on edits
- * and flushes immediately on unmount / pagehide (including when clicking Kembali),
- * without submitting the report to the server.
+ * Automatically persists form state to browser localStorage on every user edit
+ * (synchronously on commit, with zero debounce loss) and restores it when the
+ * user navigates back from another form or clicks Kembali — without submitting
+ * the report to the server.
  */
 export function useFormDraftAutoSave<T>({
   storageKey,
   state,
-  dirty,
+  dirty = false,
   onRestore,
   isValidDraft,
-  debounceMs = 350,
 }: UseFormDraftAutoSaveOptions<T>): UseFormDraftAutoSaveResult {
   const fullKey = `${DRAFT_KEY_PREFIX}${storageKey}`;
+  const stateJson = useMemo(() => safeStringify(state), [state]);
+
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [restored, setRestored] = useState(false);
 
-  const hydratedRef = useRef(false);
+  const hydratedKeyRef = useRef<string | null>(null);
+  const baselineJsonRef = useRef<string>("");
+  const lastPersistedJsonRef = useRef<string | null>(null);
+  const pendingRestoreRef = useRef(false);
+  const pendingSystemUpdateRef = useRef(false);
+  const systemUpdateFromJsonRef = useRef<string | null>(null);
   const clearedRef = useRef(false);
+
   const latestStateRef = useRef(state);
+  const latestJsonRef = useRef(stateJson);
   const dirtyRef = useRef(dirty);
-  const hasSavedDraftRef = useRef(false);
   const onRestoreRef = useRef(onRestore);
   const isValidDraftRef = useRef(isValidDraft);
 
   useEffect(() => {
     latestStateRef.current = state;
+    latestJsonRef.current = stateJson;
     dirtyRef.current = dirty;
     onRestoreRef.current = onRestore;
     isValidDraftRef.current = isValidDraft;
-    if (dirty) {
-      clearedRef.current = false;
-    }
-  }, [dirty, isValidDraft, onRestore, state]);
+  }, [dirty, isValidDraft, onRestore, state, stateJson]);
 
-  // Hydrate once per storageKey on client mount
+  // Hydrate once per storageKey on mount
   useEffect(() => {
-    hydratedRef.current = false;
+    hydratedKeyRef.current = null;
+    baselineJsonRef.current = latestJsonRef.current;
     clearedRef.current = false;
-    const existing = readRawDraft<T>(fullKey, isValidDraftRef.current);
+    pendingSystemUpdateRef.current = false;
+    systemUpdateFromJsonRef.current = null;
+
+    const existing = readStoredFormDraft<T>(fullKey, isValidDraftRef.current);
     if (existing) {
-      hasSavedDraftRef.current = true;
+      pendingRestoreRef.current = true;
+      lastPersistedJsonRef.current = safeStringify(existing.data);
       onRestoreRef.current(existing.data);
       queueMicrotask(() => {
         setSavedAt(existing.savedAt);
         setRestored(true);
       });
     } else {
-      hasSavedDraftRef.current = false;
+      pendingRestoreRef.current = false;
+      lastPersistedJsonRef.current = null;
       queueMicrotask(() => {
         setSavedAt(null);
         setRestored(false);
       });
     }
-    hydratedRef.current = true;
+
+    hydratedKeyRef.current = fullKey;
   }, [fullKey]);
 
+  const markSystemUpdate = useCallback(() => {
+    pendingSystemUpdateRef.current = true;
+    systemUpdateFromJsonRef.current = latestJsonRef.current;
+  }, []);
+
   const flushDraft = useCallback(() => {
-    if (!hydratedRef.current || clearedRef.current) return;
-    if (!dirtyRef.current && !hasSavedDraftRef.current) return;
-    const nextSavedAt = writeRawDraft(fullKey, latestStateRef.current);
+    if (hydratedKeyRef.current !== fullKey) return;
+    if (clearedRef.current || pendingRestoreRef.current) return;
+    const currentJson = latestJsonRef.current;
+    if (!currentJson || currentJson === lastPersistedJsonRef.current) return;
+    if (
+      lastPersistedJsonRef.current === null &&
+      currentJson === baselineJsonRef.current &&
+      !dirtyRef.current
+    ) {
+      return;
+    }
+    const nextSavedAt = writeStoredFormDraft(fullKey, latestStateRef.current);
     if (nextSavedAt) {
-      hasSavedDraftRef.current = true;
+      lastPersistedJsonRef.current = currentJson;
       setSavedAt(nextSavedAt);
+      setRestored(false);
     }
   }, [fullKey]);
 
-  const clearDraft = useCallback(() => {
-    clearedRef.current = true;
-    hasSavedDraftRef.current = false;
-    removeRawDraft(fullKey);
-    setSavedAt(null);
-    setRestored(false);
-  }, [fullKey]);
-
-  // Debounced auto-save whenever form state changes and user has made edits
-  useEffect(() => {
-    if (!hydratedRef.current || clearedRef.current) return;
-    if (!dirty && !hasSavedDraftRef.current) return;
-    const timer = window.setTimeout(() => {
-      const nextSavedAt = writeRawDraft(fullKey, latestStateRef.current);
-      if (nextSavedAt) {
-        hasSavedDraftRef.current = true;
-        setSavedAt(nextSavedAt);
+  const clearDraft = useCallback(
+    (options?: ClearDraftOptions) => {
+      removeStoredFormDraft(fullKey);
+      lastPersistedJsonRef.current = null;
+      pendingRestoreRef.current = false;
+      if (options?.resetBaseline) {
+        clearedRef.current = false;
+        pendingSystemUpdateRef.current = true;
+        systemUpdateFromJsonRef.current = latestJsonRef.current;
+      } else {
+        clearedRef.current = true;
+        pendingSystemUpdateRef.current = false;
+        systemUpdateFromJsonRef.current = null;
       }
-    }, debounceMs);
-    return () => window.clearTimeout(timer);
-  }, [debounceMs, dirty, fullKey, state]);
+      setSavedAt(null);
+      setRestored(false);
+    },
+    [fullKey],
+  );
 
-  // Flush synchronously on pagehide / beforeunload and component unmount (e.g. clicking Kembali)
+  // Synchronously persist whenever form state diverges from baseline (0ms delay)
+  useEffect(() => {
+    if (hydratedKeyRef.current !== fullKey) return;
+    if (!stateJson) return;
+
+    // Programmatic non-user update (e.g. attendance auto-fill or Hapus Draft Lokal)
+    if (pendingSystemUpdateRef.current) {
+      if (dirty) {
+        pendingSystemUpdateRef.current = false;
+        systemUpdateFromJsonRef.current = null;
+      } else if (stateJson !== systemUpdateFromJsonRef.current) {
+        pendingSystemUpdateRef.current = false;
+        systemUpdateFromJsonRef.current = null;
+        if (lastPersistedJsonRef.current === null) {
+          baselineJsonRef.current = stateJson;
+          return;
+        }
+      } else {
+        return;
+      }
+    }
+
+    // Wait for the restored state render to commit before allowing any write.
+    // Prevents React StrictMode / fast-unmount from overwriting localStorage with empty initial state.
+    if (pendingRestoreRef.current) {
+      if (stateJson === baselineJsonRef.current && !dirty) {
+        return;
+      }
+      pendingRestoreRef.current = false;
+      lastPersistedJsonRef.current = stateJson;
+      return;
+    }
+
+    // Stay cleared after DB save/submit so unmount never resurrects submitted data
+    if (clearedRef.current) {
+      return;
+    }
+
+    // Already persisted in localStorage
+    if (stateJson === lastPersistedJsonRef.current) {
+      return;
+    }
+
+    // Untouched form matching baseline (no prior draft)
+    if (
+      lastPersistedJsonRef.current === null &&
+      stateJson === baselineJsonRef.current &&
+      !dirty
+    ) {
+      return;
+    }
+
+    // User manually erased all edits back to clean baseline -> remove stale draft
+    if (
+      lastPersistedJsonRef.current !== null &&
+      stateJson === baselineJsonRef.current
+    ) {
+      removeStoredFormDraft(fullKey);
+      lastPersistedJsonRef.current = null;
+      queueMicrotask(() => {
+        setSavedAt(null);
+        setRestored(false);
+      });
+      return;
+    }
+
+    const nextSavedAt = writeStoredFormDraft(fullKey, state);
+    if (nextSavedAt) {
+      lastPersistedJsonRef.current = stateJson;
+      queueMicrotask(() => {
+        setSavedAt(nextSavedAt);
+        setRestored(false);
+      });
+    }
+  }, [dirty, fullKey, state, stateJson]);
+
+  // Safety-net flush on pagehide / beforeunload / unmount
   useEffect(() => {
     const flushNow = () => {
-      if (!hydratedRef.current || clearedRef.current) return;
-      if (!dirtyRef.current && !hasSavedDraftRef.current) return;
-      writeRawDraft(fullKey, latestStateRef.current);
+      if (hydratedKeyRef.current !== fullKey) return;
+      if (clearedRef.current || pendingRestoreRef.current) return;
+      if (pendingSystemUpdateRef.current && !dirtyRef.current) return;
+      const currentJson = latestJsonRef.current;
+      if (!currentJson || currentJson === lastPersistedJsonRef.current) return;
+      if (
+        lastPersistedJsonRef.current === null &&
+        currentJson === baselineJsonRef.current &&
+        !dirtyRef.current
+      ) {
+        return;
+      }
+      const nextSavedAt = writeStoredFormDraft(fullKey, latestStateRef.current);
+      if (nextSavedAt) {
+        lastPersistedJsonRef.current = currentJson;
+      }
     };
+
     window.addEventListener("pagehide", flushNow);
     window.addEventListener("beforeunload", flushNow);
     return () => {
@@ -205,5 +369,5 @@ export function useFormDraftAutoSave<T>({
     };
   }, [fullKey]);
 
-  return { savedAt, restored, flushDraft, clearDraft };
+  return { savedAt, restored, flushDraft, clearDraft, markSystemUpdate };
 }

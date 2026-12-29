@@ -367,7 +367,7 @@ export default function ProductionMaterialUsageForm({
   });
 
   const handleResetLocalDraft = () => {
-    clearDraft();
+    clearDraft({ resetBaseline: true });
     setDirty(false);
     setReportDate(initialDate);
     setVariantState(createVariantFormValues(initialDate, data.reports, initialReport));

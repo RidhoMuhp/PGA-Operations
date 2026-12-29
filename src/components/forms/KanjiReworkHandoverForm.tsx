@@ -101,7 +101,7 @@ export default function KanjiReworkHandoverForm({
   });
 
   const handleResetLocalDraft = () => {
-    clearDraft();
+    clearDraft({ resetBaseline: true });
     setDirty(false);
     setReportDate(initialReport?.reportDate ?? getLocalDateString());
     setGiver(initialReport?.kanjiReworkHandover?.giver ?? "");
