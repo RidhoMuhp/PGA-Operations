@@ -2,7 +2,11 @@
 
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Plus, Trash2, Users } from "lucide-react";
-import { parseMachineNumberFromLabel } from "@/lib/attendance";
+import {
+  parseMachineNumberFromLabel,
+  type OperationalTaskAttendanceMap,
+  type ResolvedTapiocaTaskEntry,
+} from "@/lib/attendance";
 import {
   TAPIOCA_MAX_PLASTIC_ROLL_ENTRIES_TOTAL,
   TAPIOCA_MAX_PLASTIC_ROLL_ROWS_PER_VARIANT,
@@ -17,6 +21,7 @@ import {
   type TapiocaPlasticRollVariant,
   type TapiocaProductType,
   type TapiocaProductionFormValues,
+  type TapiocaStaffTask,
 } from "@/types/tapiocaProduction";
 import type { AttendanceRole } from "@/types/operations";
 import AttendanceNameInput, {
@@ -34,12 +39,16 @@ export default function TapiocaProductionFields({
   value,
   onChange,
   attendanceByRole,
+  operationalTaskAttended,
+  orderedTapiocaTasks,
   reportDate,
   ready = true,
 }: {
   value: TapiocaProductionFormValues;
   onChange: (value: TapiocaProductionFormValues) => void;
   attendanceByRole: Record<AttendanceRole, AttendedEmployeeOption[]>;
+  operationalTaskAttended?: OperationalTaskAttendanceMap;
+  orderedTapiocaTasks?: ResolvedTapiocaTaskEntry[];
   reportDate: string;
   ready?: boolean;
 }) {
@@ -256,6 +265,45 @@ export default function TapiocaProductionFields({
     });
   };
 
+  const packingDropdownEmployees = (() => {
+    const merged = new Map<string, AttendedEmployeeOption>();
+    for (const emp of [
+      ...attendanceByRole.packing,
+      ...attendanceByRole.production_staff,
+    ]) {
+      merged.set(emp.id, emp);
+    }
+    return Array.from(merged.values()).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+  })();
+
+  const getAttendedEmployeesForTask = (
+    task: TapiocaStaffTask,
+  ): AttendedEmployeeOption[] => {
+    switch (task) {
+      case "packing":
+        return packingDropdownEmployees;
+      case "tumpah":
+        return attendanceByRole.tumpah;
+      case "pallet_output":
+        return attendanceByRole.pallet_output;
+      case "pallet_material":
+        return (
+          operationalTaskAttended?.pallet_material ??
+          attendanceByRole.pallet_material
+        );
+      case "sack_folding":
+        return operationalTaskAttended?.sack_folding ?? [];
+      case "forklift":
+        return operationalTaskAttended?.forklift ?? [];
+      case "cleaning":
+        return operationalTaskAttended?.cleaning ?? [];
+      default:
+        return [];
+    }
+  };
+
   const combinedTaskAttended = (() => {
     const merged = new Map<string, AttendedEmployeeOption>();
     for (const emp of [
@@ -279,40 +327,79 @@ export default function TapiocaProductionFields({
         row.sewingMachineNumber ||
         row.color.trim(),
     );
-    const existingNames = new Set(
-      nonEmptyRows.map((row) => row.name.trim().toLocaleLowerCase()),
-    );
     const incoming: {
       name: string;
       task: "packing" | "tumpah" | "pallet_output";
       workMachine?: string | null;
-    }[] = [
-      ...attendanceByRole.packing.map((emp) => ({
-        name: emp.name,
-        task: "packing" as const,
-        workMachine: emp.workMachine,
-      })),
-      ...attendanceByRole.tumpah.map((emp) => ({
-        name: emp.name,
-        task: "tumpah" as const,
-        workMachine: emp.workMachine,
-      })),
-      ...attendanceByRole.pallet_output.map((emp) => ({
-        name: emp.name,
-        task: "pallet_output" as const,
-        workMachine: emp.workMachine,
-      })),
-      ...attendanceByRole.production_staff.map((emp) => ({
-        name: emp.name,
-        task: "packing" as const,
-        workMachine: emp.workMachine,
-      })),
-    ];
+    }[] = orderedTapiocaTasks
+      ? orderedTapiocaTasks.map((entry) => ({
+          name: entry.name,
+          task: entry.task,
+          workMachine: entry.workMachine,
+        }))
+      : [
+          ...attendanceByRole.packing.map((emp) => ({
+            name: emp.name,
+            task: "packing" as const,
+            workMachine: emp.workMachine,
+          })),
+          ...attendanceByRole.tumpah.map((emp) => ({
+            name: emp.name,
+            task: "tumpah" as const,
+            workMachine: emp.workMachine,
+          })),
+          ...attendanceByRole.pallet_output.map((emp) => ({
+            name: emp.name,
+            task: "pallet_output" as const,
+            workMachine: emp.workMachine,
+          })),
+          ...attendanceByRole.production_staff.map((emp) => ({
+            name: emp.name,
+            task: "packing" as const,
+            workMachine: emp.workMachine,
+          })),
+        ];
+
+    const incomingByName = new Map(
+      incoming.map((item) => [item.name.toLocaleLowerCase(), item]),
+    );
+    const seenNames = new Set<string>();
+    const updatedExisting = nonEmptyRows.map((row) => {
+      const key = row.name.trim().toLocaleLowerCase();
+      if (!key) return row;
+      seenNames.add(key);
+      const matched = incomingByName.get(key);
+      if (!matched) return row;
+      const parsed = parseMachineNumberFromLabel(matched.workMachine);
+      if (row.task !== matched.task) {
+        return {
+          ...row,
+          task: matched.task,
+          machineNumber:
+            matched.task === "tumpah" && parsed.number ? parsed.number : "",
+          sewingMachineNumber:
+            matched.task === "packing" && parsed.number ? parsed.number : "",
+          color: matched.task === "packing" ? row.color : "",
+        };
+      }
+      return {
+        ...row,
+        machineNumber:
+          matched.task === "tumpah"
+            ? row.machineNumber || (parsed.number ?? "")
+            : "",
+        sewingMachineNumber:
+          matched.task === "packing"
+            ? row.sewingMachineNumber || (parsed.number ?? "")
+            : "",
+      };
+    });
+
     const newRows = incoming
       .filter(({ name }) => {
         const key = name.toLocaleLowerCase();
-        if (existingNames.has(key)) return false;
-        existingNames.add(key);
+        if (seenNames.has(key)) return false;
+        seenNames.add(key);
         return true;
       })
       .map(({ name, task, workMachine }) => {
@@ -329,7 +416,7 @@ export default function TapiocaProductionFields({
       });
     onChange({
       ...value,
-      staffAssignments: [...nonEmptyRows, ...newRows].slice(0, 100),
+      staffAssignments: [...updatedExisting, ...newRows].slice(0, 100),
     });
   };
 
@@ -953,21 +1040,10 @@ export default function TapiocaProductionFields({
             >
               <FieldLabel label="Nama petugas">
                 <AttendanceNameInput
+                  key={`${index}:${row.task}`}
                   value={row.name}
                   onChange={(nextName) => updateStaff(index, "name", nextName)}
-                  attendedEmployees={
-                    row.task === "packing" && attendanceByRole.packing.length > 0
-                      ? attendanceByRole.packing
-                      : row.task === "tumpah" && attendanceByRole.tumpah.length > 0
-                        ? attendanceByRole.tumpah
-                        : row.task === "pallet_output" &&
-                            attendanceByRole.pallet_output.length > 0
-                          ? attendanceByRole.pallet_output
-                          : row.task === "pallet_material" &&
-                              attendanceByRole.pallet_material.length > 0
-                            ? attendanceByRole.pallet_material
-                            : combinedTaskAttended
-                  }
+                  attendedEmployees={getAttendedEmployeesForTask(row.task)}
                   placeholder="Masukkan nama petugas"
                 />
               </FieldLabel>

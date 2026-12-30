@@ -1,11 +1,21 @@
 import {
   attendanceStatusOptions,
   type AttendanceRecord,
+  type AttendanceRole,
   type DivisionId,
   type Employee,
   type ProductionTypeId,
   type StaffAttendanceDivision,
 } from "@/types/operations";
+import {
+  CLEANING_WORK_UNIT_TERMINAL_ID,
+  FORKLIFT_TERMINAL_ID,
+  GENERAL_ATTENDANCE_TERMINAL_ID,
+  getAttendanceTerminal,
+  isTapiocaProductionTypeId,
+  PALLET_MATERIAL_TERMINAL_ID,
+  SACK_FOLDING_TERMINAL_ID,
+} from "@/data/mockOperations";
 
 /**
  * Standard operational work hours (WITA / Asia/Makassar, UTC+8):
@@ -933,4 +943,318 @@ export function workMachineOptionsForRole(
     value: `M${idx + 1}`,
     label: `M${idx + 1} (Mesin ${idx + 1})`,
   }));
+}
+
+export interface AttendedLineMember {
+  id: string;
+  name: string;
+  workMachine: string | null;
+  productionTypeId: string | null;
+  latestAt: string;
+}
+
+export interface OperationalTaskAttendanceMap {
+  pallet_material: AttendedLineMember[];
+  sack_folding: AttendedLineMember[];
+  forklift: AttendedLineMember[];
+  cleaning: AttendedLineMember[];
+}
+
+export interface ResolvedTapiocaTaskEntry {
+  id: string;
+  name: string;
+  task: "packing" | "tumpah" | "pallet_output";
+  workMachine: string | null;
+  latestAt: string;
+}
+
+export interface ResolvedProductionAttendance {
+  byRole: Record<AttendanceRole, AttendedLineMember[]>;
+  operationalTasks: OperationalTaskAttendanceMap;
+  orderedTapiocaTasks: ResolvedTapiocaTaskEntry[];
+  /** Packing, Tumpah, Pallet Hasil, and legacy production_staff for this line (excludes machine_operator & line-free roles). */
+  lineWorkers: AttendedLineMember[];
+  /** All production-line members including machine_operator (for Penanggung Jawab selection). */
+  allInLine: AttendedLineMember[];
+}
+
+function getRecordSortTimestamp(record: AttendanceRecord): string {
+  return record.checkInAt ?? record.scannedAt ?? "";
+}
+
+function isNonGeneralWorkUnitRecord(record: AttendanceRecord): boolean {
+  if (record.terminalId === GENERAL_ATTENDANCE_TERMINAL_ID) return false;
+  if (record.divisionId === "operations" && !record.terminalId) return false;
+  return true;
+}
+
+function resolveRecordProductionTypeId(
+  record: AttendanceRecord,
+): ProductionTypeId | null {
+  if (record.productionTypeId) return record.productionTypeId;
+  if (record.terminalId) {
+    return getAttendanceTerminal(record.terminalId)?.productionTypeId ?? null;
+  }
+  return null;
+}
+
+function isSupersededTransferCorrection(
+  record: AttendanceRecord,
+  hasNewerWorkRecordForEmployee: boolean,
+): boolean {
+  if (!hasNewerWorkRecordForEmployee || !record.checkOutAt) return false;
+  const notes = record.notes ?? "";
+  if (!/Pindah ke /i.test(notes)) return false;
+  const duration =
+    typeof record.workDurationMinutes === "number"
+      ? record.workDurationMinutes
+      : (() => {
+          const start = Date.parse(record.checkInAt ?? record.scannedAt);
+          const end = Date.parse(record.checkOutAt);
+          if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+          return Math.max(0, Math.floor((end - start) / 60_000));
+        })();
+  return duration !== null && duration <= 10;
+}
+
+/**
+ * Resolves present employees for a production line report date, grouped accurately
+ * by their Pembagian Kerja role (Packing, Tumpah, Pallet Hasil, Operator Mesin)
+ * plus line-free operational work units (Pallet Bahan Baku, Lipat Karung, Forklift,
+ * Kebersihan) for Tapioka's task-specific dropdown without polluting auto-fill.
+ *
+ * Processes records newest-first so newer machine assignments and mid-day transfers
+ * (e.g. Packing -> Tumpah) take precedence over superseded earlier records.
+ */
+export function resolveProductionLineAttendance({
+  attendance,
+  employees,
+  reportDate,
+  productionTypeId,
+}: {
+  attendance: readonly AttendanceRecord[];
+  employees: readonly Employee[];
+  reportDate: string;
+  productionTypeId: ProductionTypeId;
+}): ResolvedProductionAttendance {
+  const employeeById = new Map<string, Employee>();
+  for (const emp of employees) {
+    if (!emp.isTestRecord) {
+      employeeById.set(emp.id, emp);
+    }
+  }
+
+  const presentByRole: Record<AttendanceRole, Map<string, AttendedLineMember>> = {
+    machine_operator: new Map(),
+    technician: new Map(),
+    packing: new Map(),
+    tumpah: new Map(),
+    pallet_output: new Map(),
+    pallet_material: new Map(),
+    production_staff: new Map(),
+  };
+
+  const operationalMaps: Record<
+    keyof OperationalTaskAttendanceMap,
+    Map<string, AttendedLineMember>
+  > = {
+    pallet_material: new Map(),
+    sack_folding: new Map(),
+    forklift: new Map(),
+    cleaning: new Map(),
+  };
+
+  const dayRecords = attendance
+    .filter(
+      (record) =>
+        record.workDate === reportDate &&
+        (!record.attendanceStatus || record.attendanceStatus === "present") &&
+        isNonGeneralWorkUnitRecord(record) &&
+        employeeById.has(record.employeeId),
+    )
+    .sort((a, b) =>
+      getRecordSortTimestamp(b).localeCompare(getRecordSortTimestamp(a)),
+    );
+
+  // Track latest work-unit timestamp per employee so short typo/transfer corrections
+  // (<= 10 min closed with "Pindah ke ...") are excluded when a newer record exists.
+  const latestWorkTimestampByEmployee = new Map<string, string>();
+  for (const record of dayRecords) {
+    const ts = getRecordSortTimestamp(record);
+    const currentLatest = latestWorkTimestampByEmployee.get(record.employeeId);
+    if (!currentLatest || ts > currentLatest) {
+      latestWorkTimestampByEmployee.set(record.employeeId, ts);
+    }
+  }
+
+  const isTapioca = isTapiocaProductionTypeId(productionTypeId);
+  const isSupportedLine =
+    productionTypeId === "maizena-rk" ||
+    productionTypeId === "sagu" ||
+    productionTypeId === "kayu-manis" ||
+    isTapioca;
+
+  const upsertNewestFirst = (
+    targetMap: Map<string, AttendedLineMember>,
+    emp: Employee,
+    record: AttendanceRecord,
+    resolvedLine: ProductionTypeId | null,
+  ) => {
+    const existing = targetMap.get(emp.id);
+    const extractedMachine = extractWorkMachineFromNotes(record.notes);
+    const ts = getRecordSortTimestamp(record);
+    if (!existing) {
+      targetMap.set(emp.id, {
+        id: emp.id,
+        name: emp.name,
+        workMachine: extractedMachine ?? null,
+        productionTypeId: resolvedLine,
+        latestAt: ts,
+      });
+    } else if (!existing.workMachine && extractedMachine) {
+      targetMap.set(emp.id, {
+        ...existing,
+        workMachine: extractedMachine,
+      });
+    }
+  };
+
+  // Ordered candidate tasks for Tapioka auto-fill, newest-first so an employee
+  // transferred from Packing -> Tumpah is assigned to their latest role (Tumpah).
+  const orderedTapiocaTasks: ResolvedTapiocaTaskEntry[] = [];
+  const seenTapiocaEmployeeIds = new Set<string>();
+
+  for (const record of dayRecords) {
+    const emp = employeeById.get(record.employeeId);
+    if (!emp) continue;
+
+    const ts = getRecordSortTimestamp(record);
+    const latestForEmp = latestWorkTimestampByEmployee.get(record.employeeId) ?? "";
+    const hasNewer = latestForEmp > ts;
+    if (isSupersededTransferCorrection(record, hasNewer)) {
+      continue;
+    }
+
+    const resolvedLine = resolveRecordProductionTypeId(record);
+
+    // 1. Line-free operational work units (used only in task-specific dropdowns, never auto-filled into line staff)
+    if (
+      record.terminalId === PALLET_MATERIAL_TERMINAL_ID ||
+      record.attendanceRole === "pallet_material"
+    ) {
+      upsertNewestFirst(operationalMaps.pallet_material, emp, record, resolvedLine);
+      upsertNewestFirst(presentByRole.pallet_material, emp, record, resolvedLine);
+    }
+    if (record.terminalId === SACK_FOLDING_TERMINAL_ID) {
+      upsertNewestFirst(operationalMaps.sack_folding, emp, record, resolvedLine);
+    }
+    if (record.terminalId === FORKLIFT_TERMINAL_ID) {
+      upsertNewestFirst(operationalMaps.forklift, emp, record, resolvedLine);
+    }
+    if (
+      record.terminalId === CLEANING_WORK_UNIT_TERMINAL_ID ||
+      record.divisionId === "cleaning"
+    ) {
+      upsertNewestFirst(operationalMaps.cleaning, emp, record, resolvedLine);
+    }
+
+    if (!isSupportedLine) continue;
+
+    // 2. Production-line roles strictly scoped to this line
+    const matchesLine = isTapioca
+      ? isTapiocaProductionTypeId(resolvedLine)
+      : productionTypeId === "maizena-rk"
+        ? resolvedLine === "maizena-rk" || resolvedLine === "maizena"
+        : resolvedLine === productionTypeId;
+
+    if (
+      !matchesLine ||
+      !record.attendanceRole ||
+      record.attendanceRole === "pallet_material" ||
+      record.attendanceRole === "technician"
+    ) {
+      continue;
+    }
+
+    upsertNewestFirst(presentByRole[record.attendanceRole], emp, record, resolvedLine);
+
+    if (
+      isTapioca &&
+      !seenTapiocaEmployeeIds.has(emp.id) &&
+      (record.attendanceRole === "packing" ||
+        record.attendanceRole === "tumpah" ||
+        record.attendanceRole === "pallet_output" ||
+        record.attendanceRole === "production_staff")
+    ) {
+      seenTapiocaEmployeeIds.add(emp.id);
+      const task: "packing" | "tumpah" | "pallet_output" =
+        record.attendanceRole === "tumpah"
+          ? "tumpah"
+          : record.attendanceRole === "pallet_output"
+            ? "pallet_output"
+            : "packing";
+      orderedTapiocaTasks.push({
+        id: emp.id,
+        name: emp.name,
+        task,
+        workMachine: extractWorkMachineFromNotes(record.notes) ?? null,
+        latestAt: ts,
+      });
+    }
+  }
+
+  const sortByName = (map: Map<string, AttendedLineMember>): AttendedLineMember[] =>
+    Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+
+  const byRole: Record<AttendanceRole, AttendedLineMember[]> = {
+    machine_operator: sortByName(presentByRole.machine_operator),
+    technician: sortByName(presentByRole.technician),
+    packing: sortByName(presentByRole.packing),
+    tumpah: sortByName(presentByRole.tumpah),
+    pallet_output: sortByName(presentByRole.pallet_output),
+    pallet_material: sortByName(presentByRole.pallet_material),
+    production_staff: sortByName(presentByRole.production_staff),
+  };
+
+  const operationalTasks: OperationalTaskAttendanceMap = {
+    pallet_material: sortByName(operationalMaps.pallet_material),
+    sack_folding: sortByName(operationalMaps.sack_folding),
+    forklift: sortByName(operationalMaps.forklift),
+    cleaning: sortByName(operationalMaps.cleaning),
+  };
+
+  // Sort orderedTapiocaTasks cleanly: Packing -> Tumpah -> Pallet Hasil, then alphabetical
+  const taskOrder: Record<ResolvedTapiocaTaskEntry["task"], number> = {
+    packing: 0,
+    tumpah: 1,
+    pallet_output: 2,
+  };
+  orderedTapiocaTasks.sort(
+    (a, b) => taskOrder[a.task] - taskOrder[b.task] || a.name.localeCompare(b.name),
+  );
+
+  const lineWorkersMap = new Map<string, AttendedLineMember>();
+  for (const emp of [
+    ...byRole.packing,
+    ...byRole.tumpah,
+    ...byRole.pallet_output,
+    ...byRole.production_staff,
+  ]) {
+    lineWorkersMap.set(emp.id, emp);
+  }
+  const lineWorkers = sortByName(lineWorkersMap);
+
+  const allInLineMap = new Map<string, AttendedLineMember>(lineWorkersMap);
+  for (const emp of byRole.machine_operator) {
+    allInLineMap.set(emp.id, emp);
+  }
+  const allInLine = sortByName(allInLineMap);
+
+  return {
+    byRole,
+    operationalTasks,
+    orderedTapiocaTasks,
+    lineWorkers,
+    allInLine,
+  };
 }

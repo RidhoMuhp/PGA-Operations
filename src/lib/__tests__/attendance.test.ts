@@ -17,6 +17,7 @@ import {
   isAttendancePresent,
   isProductionStaffRole,
   parseMachineNumberFromLabel,
+  resolveProductionLineAttendance,
   setWorkMachineInNotes,
 } from "@/lib/attendance";
 import { mapAttendanceRow } from "@/lib/operationsMappers";
@@ -1668,5 +1669,161 @@ describe("POST /api/operations/attendance Check-In / Check-Out flow", () => {
     const cleared = setWorkMachineInNotes(updated, "");
     expect(cleared).toBe("Dari Absensi Awal · Pindah ke KBR");
     expect(extractWorkMachineFromNotes(cleared)).toBeNull();
+  });
+
+  it("resolves line attendance accurately by role, honors Packing -> Tumpah transfers, keeps line-free tasks isolated, and excludes operators from lineWorkers", () => {
+    const employees = [
+      { id: "EMP-001", barcode: "PGA-0001", name: "Andi Tumpah", role: "Tumpah" },
+      { id: "EMP-002", barcode: "PGA-0002", name: "Budi Pindah", role: "Packing" },
+      { id: "EMP-003", barcode: "PGA-0003", name: "Citra Packing", role: "Packing" },
+      { id: "EMP-004", barcode: "PGA-0004", name: "Dedi Operator", role: "Operator Mesin" },
+      { id: "EMP-005", barcode: "PGA-0005", name: "Eko Pallet BB", role: "Pallet Bahan Baku" },
+      { id: "EMP-006", barcode: "PGA-0006", name: "Fajar Sagu", role: "Tumpah" },
+    ];
+
+    const records = [
+      // EMP-001: Tumpah Tapioka 1 kg on M3
+      {
+        id: "r1",
+        employeeId: "EMP-001",
+        divisionId: "production" as const,
+        productionTypeId: "tapioka-1kg" as const,
+        terminalId: "TERM-TAPIOKA-1KG-01",
+        attendanceRole: "tumpah" as const,
+        attendanceStatus: "present" as const,
+        notes: "Dari Absensi Awal · Mesin: M3",
+        workDate: "2026-12-30",
+        scannedAt: "2026-12-30T00:05:00.000Z",
+        checkInAt: "2026-12-30T00:05:00.000Z",
+        method: "barcode" as const,
+      },
+      // EMP-002: Initially scanned Packing at 08:00, immediately transferred to Tumpah at 08:04 (4 min correction)
+      {
+        id: "r2-old",
+        employeeId: "EMP-002",
+        divisionId: "production" as const,
+        productionTypeId: "tapioka-1kg" as const,
+        terminalId: "TERM-TAPIOKA-1KG-01",
+        attendanceRole: "packing" as const,
+        attendanceStatus: "present" as const,
+        notes: "Dari Absensi Awal · Mesin: MJ1 · Pindah ke TP-1K",
+        workDate: "2026-12-30",
+        scannedAt: "2026-12-30T00:00:00.000Z",
+        checkInAt: "2026-12-30T00:00:00.000Z",
+        checkOutAt: "2026-12-30T00:04:00.000Z",
+        workDurationMinutes: 4,
+        method: "barcode" as const,
+      },
+      {
+        id: "r2-new",
+        employeeId: "EMP-002",
+        divisionId: "production" as const,
+        productionTypeId: "tapioka-1kg" as const,
+        terminalId: "TERM-TAPIOKA-1KG-01",
+        attendanceRole: "tumpah" as const,
+        attendanceStatus: "present" as const,
+        notes: "Pindah dari TP-1K · Mesin: M5",
+        workDate: "2026-12-30",
+        scannedAt: "2026-12-30T00:04:00.000Z",
+        checkInAt: "2026-12-30T00:04:00.000Z",
+        method: "barcode" as const,
+      },
+      // EMP-003: Packing Tapioka 500 gr on MJ2
+      {
+        id: "r3",
+        employeeId: "EMP-003",
+        divisionId: "production" as const,
+        productionTypeId: "tapioka-500gr" as const,
+        terminalId: "TERM-TAPIOKA-500G-01",
+        attendanceRole: "packing" as const,
+        attendanceStatus: "present" as const,
+        notes: "Dari Absensi Awal · Mesin: MJ2",
+        workDate: "2026-12-30",
+        scannedAt: "2026-12-30T00:02:00.000Z",
+        checkInAt: "2026-12-30T00:02:00.000Z",
+        method: "barcode" as const,
+      },
+      // EMP-004: Operator Mesin Tapioka
+      {
+        id: "r4",
+        employeeId: "EMP-004",
+        divisionId: "production" as const,
+        productionTypeId: "tapioka-1kg" as const,
+        terminalId: "TERM-TAPIOKA-1KG-01",
+        attendanceRole: "machine_operator" as const,
+        attendanceStatus: "present" as const,
+        notes: "Mesin: M1",
+        workDate: "2026-12-30",
+        scannedAt: "2026-12-30T00:01:00.000Z",
+        checkInAt: "2026-12-30T00:01:00.000Z",
+        method: "barcode" as const,
+      },
+      // EMP-005: Pallet Bahan Baku (line-free operational terminal)
+      {
+        id: "r5",
+        employeeId: "EMP-005",
+        divisionId: "operations" as const,
+        terminalId: "TERM-PALLET-MATERIAL-01",
+        attendanceStatus: "present" as const,
+        workDate: "2026-12-30",
+        scannedAt: "2026-12-30T00:03:00.000Z",
+        checkInAt: "2026-12-30T00:03:00.000Z",
+        method: "barcode" as const,
+      },
+      // EMP-006: Tumpah Sagu (must NOT leak into Tapioka)
+      {
+        id: "r6",
+        employeeId: "EMP-006",
+        divisionId: "production" as const,
+        productionTypeId: "sagu" as const,
+        terminalId: "TERM-SAGU-01",
+        attendanceRole: "tumpah" as const,
+        attendanceStatus: "present" as const,
+        workDate: "2026-12-30",
+        scannedAt: "2026-12-30T00:06:00.000Z",
+        checkInAt: "2026-12-30T00:06:00.000Z",
+        method: "barcode" as const,
+      },
+    ];
+
+    const tapioca = resolveProductionLineAttendance({
+      attendance: records,
+      employees,
+      reportDate: "2026-12-30",
+      productionTypeId: "tapioka-1kg",
+    });
+
+    // Tumpah dropdown has BOTH Andi and Budi (and NOT Fajar from Sagu!)
+    expect(tapioca.byRole.tumpah.map((e) => e.name)).toEqual([
+      "Andi Tumpah",
+      "Budi Pindah",
+    ]);
+    // Budi's 4-min superseded Packing correction does NOT ghost-appear in Packing
+    expect(tapioca.byRole.packing.map((e) => e.name)).toEqual(["Citra Packing"]);
+    // Auto-fill assigns Budi to Tumpah (M5), never stolen by Packing!
+    expect(tapioca.orderedTapiocaTasks).toEqual([
+      expect.objectContaining({ name: "Citra Packing", task: "packing", workMachine: "MJ2" }),
+      expect.objectContaining({ name: "Andi Tumpah", task: "tumpah", workMachine: "M3" }),
+      expect.objectContaining({ name: "Budi Pindah", task: "tumpah", workMachine: "M5" }),
+    ]);
+    // lineWorkers excludes Operator Mesin (EMP-004) and Pallet BB (EMP-005)
+    expect(tapioca.lineWorkers.map((e) => e.name)).toEqual([
+      "Andi Tumpah",
+      "Budi Pindah",
+      "Citra Packing",
+    ]);
+    // Operational task dropdown exposes Pallet BB only when Pallet BB task is selected
+    expect(tapioca.operationalTasks.pallet_material.map((e) => e.name)).toEqual([
+      "Eko Pallet BB",
+    ]);
+
+    const sagu = resolveProductionLineAttendance({
+      attendance: records,
+      employees,
+      reportDate: "2026-12-30",
+      productionTypeId: "sagu",
+    });
+    expect(sagu.byRole.tumpah.map((e) => e.name)).toEqual(["Fajar Sagu"]);
+    expect(sagu.lineWorkers.map((e) => e.name)).toEqual(["Fajar Sagu"]);
   });
 });
