@@ -2668,14 +2668,41 @@ function diagnoseTapiocaProduction(
     }
   }
 
-  if (
-    Array.isArray(value.plasticRollEntries) &&
-    value.plasticRollEntries.length > TAPIOCA_MAX_PLASTIC_ROLL_ENTRIES_TOTAL
-  ) {
-    pushUnique(
-      issues,
-      `Plastik roll melebihi batas maksimal ${TAPIOCA_MAX_PLASTIC_ROLL_ENTRIES_TOTAL} baris.`,
-    );
+  if (Array.isArray(value.plasticRollEntries)) {
+    if (value.plasticRollEntries.length > TAPIOCA_MAX_PLASTIC_ROLL_ENTRIES_TOTAL) {
+      pushUnique(
+        issues,
+        `Plastik roll melebihi batas maksimal ${TAPIOCA_MAX_PLASTIC_ROLL_ENTRIES_TOTAL} baris.`,
+      );
+    }
+    for (const [idx, entry] of value.plasticRollEntries.entries()) {
+      if (!isRecord(entry)) {
+        pushUnique(issues, `Plastik roll baris ${idx + 1} tidak valid.`);
+        continue;
+      }
+      if (
+        entry.rollType !== undefined &&
+        entry.rollType !== null &&
+        entry.rollType !== "" &&
+        !tapiocaPlasticRollTypes.includes(entry.rollType as TapiocaPlasticRollType)
+      ) {
+        pushUnique(
+          issues,
+          `Plastik roll baris ${idx + 1}: jenis roll "${String(entry.rollType)}" harus Single atau Multi.`,
+        );
+      }
+      if (
+        entry.variant !== undefined &&
+        entry.variant !== null &&
+        entry.variant !== "" &&
+        !tapiocaPlasticRollVariants.includes(entry.variant as TapiocaPlasticRollVariant)
+      ) {
+        pushUnique(
+          issues,
+          `Plastik roll baris ${idx + 1}: varian roll "${String(entry.variant)}" tidak dikenali.`,
+        );
+      }
+    }
   }
   const parsedRollKg = parseNonNegativeAmount(value.plasticRollKilograms, false);
   if (parsedRollKg === undefined) {
@@ -2757,14 +2784,27 @@ function diagnoseMaizenaProduction(
     "Counter mesin Maizena RK",
     requireComplete,
   );
-  if (
-    Array.isArray(value.rollEntries) &&
-    value.rollEntries.length > MAIZENA_MAX_ROLL_ENTRIES_TOTAL
-  ) {
-    pushUnique(
-      issues,
-      `Roll plastik Maizena melebihi batas maksimal ${MAIZENA_MAX_ROLL_ENTRIES_TOTAL} baris.`,
-    );
+  if (Array.isArray(value.rollEntries)) {
+    if (value.rollEntries.length > MAIZENA_MAX_ROLL_ENTRIES_TOTAL) {
+      pushUnique(
+        issues,
+        `Roll plastik Maizena melebihi batas maksimal ${MAIZENA_MAX_ROLL_ENTRIES_TOTAL} baris.`,
+      );
+    }
+    for (const [idx, entry] of value.rollEntries.entries()) {
+      if (
+        isRecord(entry) &&
+        entry.variant !== undefined &&
+        entry.variant !== null &&
+        entry.variant !== "" &&
+        !maizenaRollVariants.includes(entry.variant as MaizenaRollVariant)
+      ) {
+        pushUnique(
+          issues,
+          `Roll plastik Maizena baris ${idx + 1}: varian "${String(entry.variant)}" tidak dikenali.`,
+        );
+      }
+    }
   }
   const roll = parseNonNegativeAmount(value.maizenaRoll, true);
   if (roll === undefined) {
@@ -2823,14 +2863,27 @@ function diagnoseSaguProduction(
     "Counter mesin Sagu",
     requireComplete,
   );
-  if (
-    Array.isArray(value.rollEntries) &&
-    value.rollEntries.length > SAGU_MAX_ROLL_ENTRIES_TOTAL
-  ) {
-    pushUnique(
-      issues,
-      `Roll plastik Sagu melebihi batas maksimal ${SAGU_MAX_ROLL_ENTRIES_TOTAL} baris.`,
-    );
+  if (Array.isArray(value.rollEntries)) {
+    if (value.rollEntries.length > SAGU_MAX_ROLL_ENTRIES_TOTAL) {
+      pushUnique(
+        issues,
+        `Roll plastik Sagu melebihi batas maksimal ${SAGU_MAX_ROLL_ENTRIES_TOTAL} baris.`,
+      );
+    }
+    for (const [idx, entry] of value.rollEntries.entries()) {
+      if (
+        isRecord(entry) &&
+        entry.variant !== undefined &&
+        entry.variant !== null &&
+        entry.variant !== "" &&
+        !saguRollVariants.includes(entry.variant as SaguRollVariant)
+      ) {
+        pushUnique(
+          issues,
+          `Roll plastik Sagu baris ${idx + 1}: varian "${String(entry.variant)}" tidak dikenali.`,
+        );
+      }
+    }
   }
   const hasRoll =
     Array.isArray(value.rollCounts) && value.rollCounts.length > 0;

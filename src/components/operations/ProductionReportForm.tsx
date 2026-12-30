@@ -3057,10 +3057,11 @@ export default function ProductionReportForm({
       )}
 
       <form
+        noValidate
         onChange={() => setDirty(true)}
         onSubmit={(event) => {
           event.preventDefault();
-          save("submitted");
+          void save("submitted");
         }}
         className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs"
       >
