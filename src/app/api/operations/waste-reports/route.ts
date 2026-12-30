@@ -1,7 +1,7 @@
 import { OPERATIONAL_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
 import { getOperationsReporterNameFromRequest } from "@/lib/operationsAuth";
-import { parseWasteMaterialSubmission } from "@/lib/operationsValidation";
+import { validateWasteMaterialSubmission } from "@/lib/operationsValidation";
 import { getWasteReport } from "@/lib/wasteReports";
 import { query } from "@/lib/postgres/db";
 
@@ -20,10 +20,14 @@ export async function POST(request: Request) {
     return Response.json({ error: "Data laporan bukan JSON yang valid." }, { status: 400 });
   }
 
-  const submission = parseWasteMaterialSubmission(body);
-  if (!submission) {
-    return Response.json({ error: "Tanggal dan detail barang wajib valid." }, { status: 400 });
+  const validation = validateWasteMaterialSubmission(body);
+  if (!validation.ok) {
+    return Response.json(
+      { error: validation.message, details: validation.issues },
+      { status: 400 },
+    );
   }
+  const submission = validation.submission;
 
   const reporterName = getOperationsReporterNameFromRequest(request);
 

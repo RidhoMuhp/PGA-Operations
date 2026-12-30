@@ -20,11 +20,13 @@ const LOCAL_DRAFT_CHANGE_EVENT = "pga:form-draft-change";
 
 function emitLocalDraftChange(): void {
   if (typeof window === "undefined") return;
-  try {
-    window.dispatchEvent(new Event(LOCAL_DRAFT_CHANGE_EVENT));
-  } catch {
-    // Ignore event dispatch errors
-  }
+  queueMicrotask(() => {
+    try {
+      window.dispatchEvent(new Event(LOCAL_DRAFT_CHANGE_EVENT));
+    } catch {
+      // Ignore event dispatch errors
+    }
+  });
 }
 
 export function formatDraftClock(iso: string): string {

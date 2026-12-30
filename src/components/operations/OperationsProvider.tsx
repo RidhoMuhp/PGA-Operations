@@ -32,6 +32,7 @@ import {
   machineUsageSlots,
   type MachineStockUsage,
 } from "@/types/threadUsage";
+import { OperationsApiError } from "@/lib/operationsApiError";
 import {
   parseKanjiReworkHandover,
   parseMaizenaProduction,
@@ -333,6 +334,36 @@ function errorMessage(payload: unknown, status: number): string {
   if (isRecord(payload) && typeof payload.error === "string") return payload.error;
   if (isRecord(payload) && typeof payload.message === "string") return payload.message;
   return `Permintaan database gagal (HTTP ${status}).`;
+}
+
+function errorDetails(payload: unknown): string[] {
+  if (!isRecord(payload) || !Array.isArray(payload.details)) return [];
+  return payload.details.filter(
+    (item): item is string => typeof item === "string" && item.trim().length > 0,
+  );
+}
+
+function apiErrorFromPayload(payload: unknown, status: number): OperationsApiError {
+  return new OperationsApiError(
+    errorMessage(payload, status),
+    errorDetails(payload),
+    status,
+  );
+}
+
+function formatErrorForBanner(error: unknown, fallback: string): string {
+  if (error instanceof OperationsApiError) {
+    if (error.details.length > 0) {
+      const preview = error.details.slice(0, 3).join("; ");
+      const suffix =
+        error.details.length > 3
+          ? ` (+${error.details.length - 3} lainnya)`
+          : "";
+      return `${error.message} ${preview}${suffix}`;
+    }
+    return error.message || fallback;
+  }
+  return errorText(error, fallback);
 }
 
 async function responseJson(response: Response): Promise<unknown> {
@@ -797,7 +828,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           body: JSON.stringify(report),
         });
         const payload = await responseJson(response);
-        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!response.ok) throw apiErrorFromPayload(payload, response.status);
         if (!isRecord(payload) || !isOperationsReport(payload.report)) {
           throw new Error("Respons laporan dari database tidak valid.");
         }
@@ -811,9 +842,11 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
         setPersistenceError("");
         return savedReport;
       } catch (error) {
-        const message = errorText(error, "Laporan gagal disimpan ke database.");
-        setPersistenceError(message);
-        throw new Error(message);
+        setPersistenceError(
+          formatErrorForBanner(error, "Laporan gagal disimpan ke database."),
+        );
+        if (error instanceof OperationsApiError) throw error;
+        throw new Error(errorText(error, "Laporan gagal disimpan ke database."));
       }
     },
     [notifyReportSubmitted],
@@ -831,7 +864,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           },
         );
         const payload = await responseJson(response);
-        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!response.ok) throw apiErrorFromPayload(payload, response.status);
         if (!isRecord(payload) || !isOperationsReport(payload.report)) {
           throw new Error("Respons perubahan laporan dari database tidak valid.");
         }
@@ -848,9 +881,11 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
         setPersistenceError("");
         return updatedReport;
       } catch (error) {
-        const message = errorText(error, "Laporan gagal diperbarui.");
-        setPersistenceError(message);
-        throw new Error(message);
+        setPersistenceError(
+          formatErrorForBanner(error, "Laporan gagal diperbarui."),
+        );
+        if (error instanceof OperationsApiError) throw error;
+        throw new Error(errorText(error, "Laporan gagal diperbarui."));
       }
     },
     [notifyReportSubmitted],
@@ -923,7 +958,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           body: JSON.stringify(report),
         });
         const payload = await responseJson(response);
-        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!response.ok) throw apiErrorFromPayload(payload, response.status);
         if (!isRecord(payload) || !isOperationsReport(payload.report)) {
           throw new Error("Respons laporan barang bekas dari database tidak valid.");
         }
@@ -937,9 +972,11 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
         setPersistenceError("");
         return savedReport;
       } catch (error) {
-        const message = errorText(error, "Laporan barang bekas gagal disimpan.");
-        setPersistenceError(message);
-        throw new Error(message);
+        setPersistenceError(
+          formatErrorForBanner(error, "Laporan barang bekas gagal disimpan."),
+        );
+        if (error instanceof OperationsApiError) throw error;
+        throw new Error(errorText(error, "Laporan barang bekas gagal disimpan."));
       }
     },
     [notifyReportSubmitted],
@@ -959,7 +996,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
           body: JSON.stringify(report),
         });
         const payload = await responseJson(response);
-        if (!response.ok) throw new Error(errorMessage(payload, response.status));
+        if (!response.ok) throw apiErrorFromPayload(payload, response.status);
         if (!isRecord(payload) || !isOperationsReport(payload.report)) {
           throw new Error("Respons perubahan laporan barang bekas tidak valid.");
         }
@@ -975,9 +1012,11 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
         setPersistenceError("");
         return updatedReport;
       } catch (error) {
-        const message = errorText(error, "Laporan barang bekas gagal diperbarui.");
-        setPersistenceError(message);
-        throw new Error(message);
+        setPersistenceError(
+          formatErrorForBanner(error, "Laporan barang bekas gagal diperbarui."),
+        );
+        if (error instanceof OperationsApiError) throw error;
+        throw new Error(errorText(error, "Laporan barang bekas gagal diperbarui."));
       }
     },
     [notifyReportSubmitted],

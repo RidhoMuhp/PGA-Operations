@@ -6,6 +6,7 @@ import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
 import { getReporterNameForRole } from "@/lib/authRoles";
+import { extractApiError } from "@/lib/operationsApiError";
 import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
 import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import type { OperationsReport } from "@/types/operations";
@@ -30,6 +31,7 @@ import {
   controlBaseClass,
   controlCompactClass,
   FieldLabel,
+  FormErrorAlert,
 } from "@/components/ui";
 
 type MachineValues = {
@@ -237,7 +239,16 @@ export default function MachineUsageForm({
   const inputRefs = useRef(new Map<string, HTMLInputElement>());
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
+  const [errorDetails, setErrorDetails] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+
+  const reportFormError = (message: string, details: string[] = []) => {
+    setError(message);
+    setErrorDetails(details);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
 
   const draftState = useMemo(
     () => ({ reportDate, machines }),
@@ -389,52 +400,35 @@ export default function MachineUsageForm({
   };
 
   const submit = async (status: MachineUsageFormData["status"]) => {
+    const issues: string[] = [];
     if (!reportDate) {
-      setError("Tanggal laporan wajib diisi.");
-      return;
-    }
-
-    const invalidMachineIndex = machines.findIndex((machine) =>
-      [
-        machine.openingStock,
-        machine.added,
-        machine.remaining,
-        machine.shortage,
-        machine.surplus,
-      ].some((value) => parseNonNegativeInt(value) === undefined),
-    );
-    if (invalidMachineIndex !== -1) {
-      setError(
-        `Nilai mesin ${formatSlotLabel(machineUsageSlots[invalidMachineIndex])} harus berupa bilangan bulat nol atau lebih.`,
-      );
-      return;
-    }
-
-    const missingColorMachines = showColors
-      ? machines
-          .map((machine, index) =>
-            machineHasStock(machine) && !machine.color
-              ? formatSlotLabel(machineUsageSlots[index])
-              : "",
-          )
-          .filter(Boolean)
-      : [];
-    if (missingColorMachines.length) {
-      setError(
-        `Pilih warna benang untuk mesin ${missingColorMachines.join(", ")}.`,
-      );
-      return;
+      issues.push("Tanggal laporan wajib diisi.");
     }
 
     const machineUsage: ThreadUsageInput[] = [];
     for (const [index, machine] of machines.entries()) {
       const slot = machineUsageSlots[index];
+      const slotLabel = formatSlotLabel(slot);
+      const invalidFields: string[] = [];
+      if (parseNonNegativeInt(machine.openingStock) === undefined) invalidFields.push("Stok awal");
+      if (parseNonNegativeInt(machine.added) === undefined) invalidFields.push("Tambahan");
+      if (parseNonNegativeInt(machine.shortage) === undefined) invalidFields.push("Kurang");
+      if (parseNonNegativeInt(machine.surplus) === undefined) invalidFields.push("Lebih");
+      if (parseNonNegativeInt(machine.remaining) === undefined) invalidFields.push("Sisa");
+      if (invalidFields.length > 0) {
+        issues.push(
+          `Mesin ${slotLabel}: ${invalidFields.join(", ")} harus berupa bilangan bulat 0 atau lebih.`,
+        );
+        continue;
+      }
+
       const color = showColors
         ? threadColors.find((allowedColor) => allowedColor === machine.color)
         : undefined;
       if (showColors && machineHasStock(machine) && !color) {
-        setError(`Pilih warna benang untuk mesin ${formatSlotLabel(slot)}.`);
-        return;
+        issues.push(
+          `Mesin ${slotLabel}: warna benang wajib dipilih karena memiliki data stok.`,
+        );
       }
 
       const openingStock = parseNonNegativeInt(machine.openingStock) ?? 0;
@@ -443,6 +437,12 @@ export default function MachineUsageForm({
       const shortage = parseNonNegativeInt(machine.shortage) ?? 0;
       const surplus = parseNonNegativeInt(machine.surplus) ?? 0;
       const used = openingStock + added - shortage + surplus - remaining;
+
+      if (used < 0) {
+        issues.push(
+          `Mesin ${slotLabel}: sisa ${itemName} (${remaining}) melebihi stok tersedia (${openingStock + added - shortage + surplus}).`,
+        );
+      }
 
       machineUsage.push({
         machine: slot.machine,
@@ -457,26 +457,27 @@ export default function MachineUsageForm({
       });
     }
 
-    const invalidUsedMachine = machineUsage.find((machine) => machine.used < 0);
-    if (invalidUsedMachine) {
-      setError(
-        `Sisa ${itemName} mesin M${invalidUsedMachine.machine}${invalidUsedMachine.variant ? ` (${invalidUsedMachine.variant})` : ""} melebihi stok awal + tambahan − kurang + lebih.`,
+    if (issues.length > 0) {
+      reportFormError(
+        "Belum dapat disimpan — periksa bagian berikut terlebih dahulu:",
+        issues,
       );
       return;
     }
 
     setError("");
+    setErrorDetails([]);
     setSaving(true);
     try {
       await onSave({ reportDate, submittedBy, status, machineUsage });
       clearDraft();
       setDirty(false);
     } catch (saveError) {
-      setError(
-        saveError instanceof Error
-          ? saveError.message
-          : "Laporan gagal disimpan. Silakan coba kembali.",
+      const apiErr = extractApiError(
+        saveError,
+        "Laporan gagal disimpan. Silakan coba kembali.",
       );
+      reportFormError(apiErr.message, apiErr.details);
     } finally {
       setSaving(false);
     }
@@ -491,7 +492,7 @@ export default function MachineUsageForm({
         restored={draftRestored}
         onResetDraft={handleResetLocalDraft}
       />
-      {error && <Alert tone="danger">{error}</Alert>}
+      <FormErrorAlert message={error} details={errorDetails} />
 
       <Card>
         <CardHeader

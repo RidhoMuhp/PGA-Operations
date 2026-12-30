@@ -7,6 +7,7 @@ import {
   getLocalDateString,
   SIFTING_TERMINAL_ID,
 } from "@/data/mockOperations";
+import { extractApiError } from "@/lib/operationsApiError";
 import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
 import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import type { OperationsReport } from "@/types/operations";
@@ -19,7 +20,6 @@ import {
   type SiftingReportItem,
 } from "@/types/siftingReport";
 import {
-  Alert,
   Badge,
   Button,
   Card,
@@ -29,6 +29,7 @@ import {
   controlBaseClass,
   controlCompactClass,
   FieldLabel,
+  FormErrorAlert,
 } from "@/components/ui";
 
 export interface SiftingReportFormData {
@@ -100,7 +101,16 @@ export default function SiftingReportForm({
   );
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
+  const [errorDetails, setErrorDetails] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+
+  const reportFormError = (message: string, details: string[] = []) => {
+    setError(message);
+    setErrorDetails(details);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
   const outputInputRefs = useRef(new Map<number, HTMLInputElement>());
   const notesInputRefs = useRef(new Map<number, HTMLInputElement>());
   const staffManuallyEditedRef = useRef(false);
@@ -325,11 +335,12 @@ export default function SiftingReportForm({
       }
     }
 
-    if (!reportDate || effectiveStaff.length === 0) {
-      setError(
-        "Tanggal laporan dan minimal 1 nama staff di bagian ayakan wajib diisi.",
-      );
-      return;
+    const issues: string[] = [];
+    if (!reportDate) {
+      issues.push("Tanggal laporan wajib diisi.");
+    }
+    if (effectiveStaff.length === 0) {
+      issues.push("Staff bagian ayakan: isi minimal 1 nama petugas.");
     }
 
     const parsedItems: SiftingReportItem[] = [];
@@ -342,10 +353,10 @@ export default function SiftingReportForm({
         siftedOutput > 9_999_999_999.99 ||
         Number(siftedOutput.toFixed(2)) !== siftedOutput
       ) {
-        setError(
-          `Periksa kembali jumlah hasil ayakan pada baris ${index + 1}.`,
+        issues.push(
+          `Baris ${index + 1} (${item.category}): isi jumlah hasil ayakan berupa angka >= 0 (maks. 2 desimal).`,
         );
-        return;
+        continue;
       }
 
       parsedItems.push({
@@ -358,7 +369,16 @@ export default function SiftingReportForm({
       });
     }
 
+    if (issues.length > 0) {
+      reportFormError(
+        "Belum dapat disimpan — periksa bagian berikut terlebih dahulu:",
+        issues,
+      );
+      return;
+    }
+
     setError("");
+    setErrorDetails([]);
     setSaving(true);
     try {
       await onSave({
@@ -373,11 +393,11 @@ export default function SiftingReportForm({
       clearDraft();
       setDirty(false);
     } catch (saveError) {
-      setError(
-        saveError instanceof Error
-          ? saveError.message
-          : "Laporan ayakan gagal disimpan. Silakan coba kembali.",
+      const apiErr = extractApiError(
+        saveError,
+        "Laporan ayakan gagal disimpan. Silakan coba kembali.",
       );
+      reportFormError(apiErr.message, apiErr.details);
     } finally {
       setSaving(false);
     }
@@ -390,7 +410,7 @@ export default function SiftingReportForm({
         restored={draftRestored}
         onResetDraft={handleResetLocalDraft}
       />
-      {error && <Alert tone="danger">{error}</Alert>}
+      <FormErrorAlert message={error} details={errorDetails} />
 
       <Card>
         <CardHeader

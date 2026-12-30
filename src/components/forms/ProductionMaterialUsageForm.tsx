@@ -6,6 +6,7 @@ import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
 import { getReporterNameForRole } from "@/lib/authRoles";
+import { extractApiError } from "@/lib/operationsApiError";
 import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
 import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import type { OperationsReport } from "@/types/operations";
@@ -26,6 +27,7 @@ import {
   controlBaseClass,
   controlCompactClass,
   FieldLabel,
+  FormErrorAlert,
 } from "@/components/ui";
 import { getReportStatusLabel } from "@/components/reports/ReportStatusBadge";
 
@@ -293,7 +295,16 @@ export default function ProductionMaterialUsageForm({
   const cellRefs = useRef(new Map<string, HTMLInputElement>());
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
+  const [errorDetails, setErrorDetails] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+
+  const reportFormError = (message: string, details: string[] = []) => {
+    setError(message);
+    setErrorDetails(details);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
 
   const draftState = useMemo(
     () => ({
@@ -461,9 +472,9 @@ export default function ProductionMaterialUsageForm({
   };
 
   const submit = async (status: ProductionMaterialUsageFormData["status"]) => {
+    const issues: string[] = [];
     if (!reportDate) {
-      setError("Tanggal laporan wajib diisi.");
-      return;
+      issues.push("Tanggal laporan wajib diisi.");
     }
 
     const existingReport =
@@ -475,14 +486,12 @@ export default function ProductionMaterialUsageForm({
       existingReport &&
       existingReport.id !== initialReport.id
     ) {
-      setError("Tanggal tersebut sudah memiliki laporan pemakaian bahan baku.");
-      return;
+      issues.push("Tanggal tersebut sudah memiliki laporan pemakaian bahan baku.");
     }
     if (existingReport && !canEditDailyReport) {
-      setError(
+      issues.push(
         `Laporan tanggal ${reportDate} sudah dikirim dan tidak dapat ditimpa.`,
       );
-      return;
     }
 
     const parsedVariantEntries: ProductionMaterialVariantUsage[] = [];
@@ -500,21 +509,21 @@ export default function ProductionMaterialUsageForm({
           const openingStock = quantityFromInput(machine.openingStock);
           const remaining = quantityFromInput(machine.remaining);
           const palletValues: number[] = [];
+          let hasInvalidPallet = false;
           for (const palletQuantity of machine.palletQuantities) {
             const quantity = quantityFromInput(palletQuantity);
             if (quantity === undefined) {
-              setError(
-                `Quantity harus berupa bilangan bulat nol atau lebih untuk ${option.label} · ${material.materialType}, M${machineIndex + 1}.`,
-              );
-              return;
+              hasInvalidPallet = true;
+              palletValues.push(0);
+              continue;
             }
             palletValues.push(quantity);
           }
-          if (openingStock === undefined || remaining === undefined) {
-            setError(
-              `Quantity harus berupa bilangan bulat nol atau lebih untuk ${option.label} · ${material.materialType}, M${machineIndex + 1}.`,
+          if (hasInvalidPallet || openingStock === undefined || remaining === undefined) {
+            issues.push(
+              `${option.label} · ${material.materialType} (M${machineIndex + 1}): stok awal, palet, dan sisa harus berupa bilangan bulat 0 atau lebih.`,
             );
-            return;
+            continue;
           }
 
           const totalAdded = palletValues.reduce(
@@ -523,10 +532,10 @@ export default function ProductionMaterialUsageForm({
           );
           const availableStock = openingStock + totalAdded;
           if (!Number.isSafeInteger(availableStock) || remaining > availableStock) {
-            setError(
-              `Sisa melebihi stok tersedia (Stok awal + Total tambahan) untuk ${option.label} · ${material.materialType}, M${machineIndex + 1}.`,
+            issues.push(
+              `${option.label} · ${material.materialType} (M${machineIndex + 1}): sisa (${remaining}) melebihi stok tersedia (${availableStock}).`,
             );
-            return;
+            continue;
           }
           const used = availableStock - remaining;
 
@@ -548,6 +557,18 @@ export default function ProductionMaterialUsageForm({
         variant,
         materials: parsedMaterials,
       });
+    }
+
+    if (issues.length > 0) {
+      const capped =
+        issues.length > 10
+          ? [...issues.slice(0, 10), `...dan ${issues.length - 10} kesalahan lainnya.`]
+          : issues;
+      reportFormError(
+        "Belum dapat disimpan — periksa bagian berikut terlebih dahulu:",
+        capped,
+      );
+      return;
     }
 
     // Aggregate all filled variant entries into top-level materials (backward-compatible summary)
@@ -581,6 +602,7 @@ export default function ProductionMaterialUsageForm({
       }));
 
     setError("");
+    setErrorDetails([]);
     setSaving(true);
     try {
       await onSave(
@@ -600,11 +622,11 @@ export default function ProductionMaterialUsageForm({
       clearDraft();
       setDirty(false);
     } catch (saveError) {
-      setError(
-        saveError instanceof Error
-          ? saveError.message
-          : "Laporan gagal disimpan. Silakan coba kembali.",
+      const apiErr = extractApiError(
+        saveError,
+        "Laporan gagal disimpan. Silakan coba kembali.",
       );
+      reportFormError(apiErr.message, apiErr.details);
     } finally {
       setSaving(false);
     }
@@ -768,7 +790,7 @@ export default function ProductionMaterialUsageForm({
         restored={draftRestored}
         onResetDraft={handleResetLocalDraft}
       />
-      {error && <Alert tone="danger">{error}</Alert>}
+      <FormErrorAlert message={error} details={errorDetails} />
 
       <Card>
         <CardHeader

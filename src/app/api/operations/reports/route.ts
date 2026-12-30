@@ -4,7 +4,7 @@ import { getOperationsReporterNameFromRequest } from "@/lib/operationsAuth";
 import { mapOperationsReportRow, reportPayload } from "@/lib/operationsMappers";
 import { isPostgresErrorCode, query } from "@/lib/postgres/db";
 import type { OperationsReportRow } from "@/lib/postgres/database.types";
-import { isRecord, parseReportSubmission } from "@/lib/operationsValidation";
+import { isRecord, validateReportSubmission } from "@/lib/operationsValidation";
 
 export const runtime = "nodejs";
 
@@ -32,10 +32,14 @@ export async function POST(request: Request) {
   const normalizedBody = isRecord(body)
     ? { ...body, submittedBy: reporterName }
     : body;
-  const report = parseReportSubmission(normalizedBody);
-  if (!report) {
-    return Response.json({ error: "Data laporan tidak lengkap atau tidak valid." }, { status: 400 });
+  const validation = validateReportSubmission(normalizedBody);
+  if (!validation.ok) {
+    return Response.json(
+      { error: validation.message, details: validation.issues },
+      { status: 400 },
+    );
   }
+  const report = validation.report;
 
   const datePart = report.reportDate.replaceAll("-", "");
   const uniquePart = globalThis.crypto.randomUUID().slice(0, 8).toUpperCase();

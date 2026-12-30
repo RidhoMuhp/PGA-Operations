@@ -88,7 +88,17 @@ function parseMachineUsage(value: Json | undefined): MachineThreadUsage[] | unde
 
   return value.map((item) => {
     if (!isRecord(item)) throw new Error("Baris machineUsage laporan tidak valid.");
-    const { machine, variant, color, openingStock, added, used, remaining } = item;
+    const {
+      machine,
+      variant,
+      color,
+      openingStock,
+      added,
+      used,
+      remaining,
+      shortage,
+      surplus,
+    } = item;
     const threadColor = threadColors.find((allowedColor) => allowedColor === color);
     const validVariant = isMachineUsageVariant(variant) ? variant : undefined;
     if (
@@ -98,7 +108,11 @@ function parseMachineUsage(value: Json | undefined): MachineThreadUsage[] | unde
       typeof openingStock !== "number" ||
       typeof added !== "number" ||
       typeof used !== "number" ||
-      typeof remaining !== "number"
+      typeof remaining !== "number" ||
+      (shortage !== undefined &&
+        (typeof shortage !== "number" || !Number.isInteger(shortage) || shortage < 0)) ||
+      (surplus !== undefined &&
+        (typeof surplus !== "number" || !Number.isInteger(surplus) || surplus < 0))
     ) {
       throw new Error("Kolom machineUsage laporan tidak valid.");
     }
@@ -110,6 +124,8 @@ function parseMachineUsage(value: Json | undefined): MachineThreadUsage[] | unde
       added,
       used,
       remaining,
+      ...(typeof shortage === "number" ? { shortage } : {}),
+      ...(typeof surplus === "number" ? { surplus } : {}),
     };
   });
 }
@@ -120,8 +136,29 @@ function parseBagUsage(value: Json | undefined): MachineStockUsage[] | undefined
 
   return value.map((item) => {
     if (!isRecord(item)) throw new Error("Baris bagUsage laporan tidak valid.");
-    const { machine, variant, openingStock, added, used, remaining } = item;
+    const {
+      machine,
+      variant,
+      openingStock,
+      added,
+      used,
+      remaining,
+      shortage,
+      surplus,
+    } = item;
     const validVariant = isMachineUsageVariant(variant) ? variant : undefined;
+    const validShortage =
+      shortage === undefined
+        ? 0
+        : typeof shortage === "number" && Number.isInteger(shortage) && shortage >= 0
+          ? shortage
+          : null;
+    const validSurplus =
+      surplus === undefined
+        ? 0
+        : typeof surplus === "number" && Number.isInteger(surplus) && surplus >= 0
+          ? surplus
+          : null;
     if (
       typeof machine !== "number" ||
       (variant !== undefined && !validVariant) ||
@@ -129,6 +166,8 @@ function parseBagUsage(value: Json | undefined): MachineStockUsage[] | undefined
       typeof added !== "number" ||
       typeof used !== "number" ||
       typeof remaining !== "number" ||
+      validShortage === null ||
+      validSurplus === null ||
       !Number.isInteger(machine) ||
       machine < 1 ||
       machine > 11 ||
@@ -139,7 +178,9 @@ function parseBagUsage(value: Json | undefined): MachineStockUsage[] | undefined
       !Number.isInteger(used) ||
       used < 0 ||
       !Number.isInteger(remaining) ||
-      remaining !== openingStock + added - used
+      remaining < 0 ||
+      (used !== openingStock + added - validShortage + validSurplus - remaining &&
+        remaining !== openingStock + added - used)
     ) {
       throw new Error("Kolom bagUsage laporan tidak valid.");
     }
@@ -150,6 +191,8 @@ function parseBagUsage(value: Json | undefined): MachineStockUsage[] | undefined
       added,
       used,
       remaining,
+      ...(typeof shortage === "number" ? { shortage } : {}),
+      ...(typeof surplus === "number" ? { surplus } : {}),
     };
   });
 }
@@ -303,6 +346,8 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
       added: usage.added,
       used: usage.used,
       remaining: usage.remaining,
+      ...(usage.shortage !== undefined ? { shortage: usage.shortage } : {}),
+      ...(usage.surplus !== undefined ? { surplus: usage.surplus } : {}),
     }));
   }
   if (report.bagUsage) {
@@ -313,6 +358,8 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
       added: usage.added,
       used: usage.used,
       remaining: usage.remaining,
+      ...(usage.shortage !== undefined ? { shortage: usage.shortage } : {}),
+      ...(usage.surplus !== undefined ? { surplus: usage.surplus } : {}),
     }));
   }
   if (report.productionHandover) {
@@ -338,16 +385,29 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
   }
   if (report.maizenaProduction) {
     payload.maizenaProduction = {
+      ...(report.maizenaProduction.selectedProductTypes !== undefined
+        ? { selectedProductTypes: report.maizenaProduction.selectedProductTypes }
+        : {}),
       operatorName: report.maizenaProduction.operatorName,
       technicianName: report.maizenaProduction.technicianName,
       machineCounters: report.maizenaProduction.machineCounters.map((row) => ({
         machineNumber: row.machineNumber,
         counter: row.counter,
+        ...(row.isError ? { isError: true } : {}),
       })),
       productionStaffNames: report.maizenaProduction.productionStaffNames,
       maizenaRoll: report.maizenaProduction.maizenaRoll,
       ...(report.maizenaProduction.maizenaRollKilograms !== undefined
         ? { maizenaRollKilograms: report.maizenaProduction.maizenaRollKilograms }
+        : {}),
+      ...(report.maizenaProduction.rollEntries !== undefined
+        ? {
+            rollEntries: report.maizenaProduction.rollEntries.map((row) => ({
+              ...(row.variant ? { variant: row.variant } : {}),
+              rollCount: row.rollCount,
+              kilograms: row.kilograms,
+            })),
+          }
         : {}),
       products: report.maizenaProduction.products.map((product) => ({
         productType: product.productType,
@@ -368,11 +428,21 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
       machineCounters: report.saguProduction.machineCounters.map((row) => ({
         machineNumber: row.machineNumber,
         counter: row.counter,
+        ...(row.isError ? { isError: true } : {}),
       })),
       productionStaffNames: report.saguProduction.productionStaffNames,
       rollCounts: report.saguProduction.rollCounts,
       ...(report.saguProduction.rollWeightsKg !== undefined
         ? { rollWeightsKg: report.saguProduction.rollWeightsKg }
+        : {}),
+      ...(report.saguProduction.rollEntries !== undefined
+        ? {
+            rollEntries: report.saguProduction.rollEntries.map((row) => ({
+              ...(row.variant ? { variant: row.variant } : {}),
+              rollCount: row.rollCount,
+              kilograms: row.kilograms,
+            })),
+          }
         : {}),
       responsibleName: report.saguProduction.responsibleName,
       products: report.saguProduction.products.map((product) => ({
@@ -393,6 +463,7 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
       machineCounters: report.cinnamonProduction.machineCounters.map((row) => ({
         machineNumber: row.machineNumber,
         counter: row.counter,
+        ...(row.isError ? { isError: true } : {}),
       })),
       productionStaffNames: report.cinnamonProduction.productionStaffNames,
       rollCounts: report.cinnamonProduction.rollCounts,
@@ -419,6 +490,7 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
         productType: row.productType,
         machineNumber: row.machineNumber,
         counter: row.counter,
+        ...(row.isError ? { isError: true } : {}),
       })),
       staffAssignments: report.tapiocaProduction.staffAssignments.map((row) => ({
         name: row.name,
@@ -470,6 +542,16 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
         productType: row.productType,
         sacks: row.sacks,
       })),
+      ...(report.tapiocaProduction.kanjiReworkProducts !== undefined
+        ? {
+            kanjiReworkProducts: report.tapiocaProduction.kanjiReworkProducts.map(
+              (row) => ({
+                productType: row.productType,
+                totalResult: row.totalResult,
+              }),
+            ),
+          }
+        : {}),
       rawMaterials: report.tapiocaProduction.rawMaterials.map((row) => ({
         materialType: row.materialType,
         kilograms: row.kilograms,

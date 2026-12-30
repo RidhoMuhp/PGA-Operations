@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Download, Minus, Plus } from "lucide-react";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
+import { extractApiError } from "@/lib/operationsApiError";
 import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
 import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import type { OperationsReport } from "@/types/operations";
@@ -23,6 +24,7 @@ import {
   controlBaseClass,
   controlCompactClass,
   FieldLabel,
+  FormErrorAlert,
 } from "@/components/ui";
 
 export interface ProductionHandoverFormData {
@@ -107,8 +109,17 @@ export default function ProductionHandoverForm({
   });
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
+  const [errorDetails, setErrorDetails] = useState<string[]>([]);
   const [pullNotice, setPullNotice] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const reportFormError = (message: string, details: string[] = []) => {
+    setError(message);
+    setErrorDetails(details);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
   const quantityColumnCount = recordings.length;
 
   const draftState = useMemo(
@@ -141,13 +152,15 @@ export default function ProductionHandoverForm({
             const found = draft.products.find(
               (item) => item.productType === productType,
             );
-            return (
-              found ?? {
-                productType,
-                quantities: Array.from({ length: colCount }, () => ""),
-                notes: "",
-              }
-            );
+            return {
+              productType,
+              quantities: Array.from({ length: colCount }, (_, idx) =>
+                typeof found?.quantities?.[idx] === "string"
+                  ? found.quantities[idx]
+                  : "",
+              ),
+              notes: typeof found?.notes === "string" ? found.notes : "",
+            };
           }),
         );
       }
@@ -396,9 +409,9 @@ export default function ProductionHandoverForm({
   };
 
   const submit = async (status: ProductionHandoverFormData["status"]) => {
+    const issues: string[] = [];
     if (!reportDate) {
-      setError("Tanggal laporan wajib diisi.");
-      return;
+      issues.push("Tanggal laporan wajib diisi.");
     }
 
     const items: ProductionHandoverItem[] = [];
@@ -413,10 +426,11 @@ export default function ProductionHandoverForm({
 
         const quantity = Number(value);
         if (!Number.isInteger(quantity) || quantity < 0) {
-          setError(
-            `Quantity ${columnIndex + 1} untuk ${product.productType} harus berupa bilangan bulat nol atau lebih.`,
+          issues.push(
+            `${product.productType} (Quantity ${columnIndex + 1}): harus berupa bilangan bulat 0 atau lebih.`,
           );
-          return;
+          quantities.push(null);
+          continue;
         }
 
         if (quantity > 0) hasQuantity = true;
@@ -431,8 +445,7 @@ export default function ProductionHandoverForm({
     }
 
     if (!hasQuantity) {
-      setError("Isi minimal satu quantity lebih dari nol.");
-      return;
+      issues.push("Rincian hasil produksi: isi minimal 1 quantity lebih dari 0.");
     }
 
     const savedRecordings: ProductionHandoverRecording[] = [];
@@ -448,15 +461,17 @@ export default function ProductionHandoverForm({
         savedRecordings.push({ time: "", giver: "", receiver: "" });
         continue;
       }
-      if (
-        !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) ||
-        !recordingGiver ||
-        !recordingReceiver
-      ) {
-        setError(
-          `Pencatatan ${index + 1} dengan quantity wajib memiliki jam, pemberi (SPV), dan penerima (Admin Gudang).`,
+
+      const missingParts: string[] = [];
+      if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+        missingParts.push("jam pencatatan (format HH:MM)");
+      }
+      if (!recordingGiver) missingParts.push("pemberi (SPV)");
+      if (!recordingReceiver) missingParts.push("penerima (Admin Gudang)");
+      if (missingParts.length > 0) {
+        issues.push(
+          `Pencatatan ${index + 1}: lengkapi ${missingParts.join(", ")}.`,
         );
-        return;
       }
 
       savedRecordings.push({
@@ -466,6 +481,14 @@ export default function ProductionHandoverForm({
       });
     }
 
+    if (issues.length > 0) {
+      reportFormError(
+        "Belum dapat disimpan — periksa bagian berikut terlebih dahulu:",
+        issues,
+      );
+      return;
+    }
+
     const firstCompletedRecordingIndex = recordings.findIndex((_, index) =>
       items.some((item) => (item.quantities[index] ?? 0) > 0),
     );
@@ -473,6 +496,7 @@ export default function ProductionHandoverForm({
       savedRecordings[firstCompletedRecordingIndex];
 
     setError("");
+    setErrorDetails([]);
     setSaving(true);
     try {
       await onSave({
@@ -489,11 +513,11 @@ export default function ProductionHandoverForm({
       clearDraft();
       setDirty(false);
     } catch (saveError) {
-      setError(
-        saveError instanceof Error
-          ? saveError.message
-          : "Laporan gagal disimpan. Silakan coba kembali.",
+      const apiErr = extractApiError(
+        saveError,
+        "Laporan gagal disimpan. Silakan coba kembali.",
       );
+      reportFormError(apiErr.message, apiErr.details);
     } finally {
       setSaving(false);
     }
@@ -506,7 +530,7 @@ export default function ProductionHandoverForm({
         restored={draftRestored}
         onResetDraft={handleResetLocalDraft}
       />
-      {error && <Alert tone="danger">{error}</Alert>}
+      <FormErrorAlert message={error} details={errorDetails} />
 
       <Card>
         <CardHeader

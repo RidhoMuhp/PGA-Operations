@@ -14,14 +14,15 @@ import {
   parseMachineNumberFromLabel,
 } from "@/lib/attendance";
 import { getReporterNameForRole } from "@/lib/authRoles";
+import { extractApiError } from "@/lib/operationsApiError";
 import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
 import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import {
-  Alert,
   Button,
   controlBaseClass,
   controlCompactClass,
   FieldLabel,
+  FormErrorAlert,
   PageHeader,
 } from "@/components/ui";
 import {
@@ -754,8 +755,16 @@ export default function ProductionReportForm({
       if (draft.tapioca && type.id.startsWith("tapioka-")) {
         setTapioca((current) => {
           const restoredTypes = Array.isArray(draft.tapioca?.selectedProductTypes)
-            ? draft.tapioca.selectedProductTypes
+            ? draft.tapioca.selectedProductTypes.filter((item) =>
+                (tapiocaProductTypes as readonly string[]).includes(item),
+              )
             : current.selectedProductTypes;
+          const restoredProducts = restoredTypes.map(
+            (item) =>
+              draft.tapioca?.products?.find(
+                (row) => row.productType === item,
+              ) ?? { productType: item, sacks: "" },
+          );
           const restoredRework = Array.isArray(draft.tapioca?.kanjiReworkProducts)
             ? restoredTypes.map(
                 (item) =>
@@ -770,6 +779,8 @@ export default function ProductionReportForm({
           return {
             ...current,
             ...draft.tapioca,
+            selectedProductTypes: restoredTypes,
+            products: restoredProducts,
             kanjiReworkProducts: restoredRework,
           };
         });
@@ -1678,25 +1689,30 @@ export default function ProductionReportForm({
   };
 
   const save = async (status: "draft" | "submitted", nextHref?: string) => {
+    const precheckErrors: string[] = [];
     if (!reportDate) {
-      setError("Tanggal laporan wajib diisi.");
-      return;
+      precheckErrors.push("Tanggal laporan wajib diisi.");
     }
     if (
       type.id.startsWith("tapioka-") &&
       tapioca.selectedProductTypes.length === 0
     ) {
-      setError(
+      precheckErrors.push(
         "Pilih minimal satu varian produksi Tapioka sebelum menyimpan laporan.",
       );
-      return;
     }
     if (
       type.id === "maizena-rk" &&
       maizena.selectedProductTypes.length === 0
     ) {
-      setError(
+      precheckErrors.push(
         "Pilih minimal satu varian produksi Maizena (1 kg atau 200 gr) sebelum menyimpan laporan.",
+      );
+    }
+    if (precheckErrors.length > 0) {
+      reportValidationError(
+        "Belum dapat menyimpan — periksa bagian berikut terlebih dahulu:",
+        precheckErrors,
       );
       return;
     }
@@ -1773,26 +1789,45 @@ export default function ProductionReportForm({
         sacks: parseAmount(material.sacks, true),
       }));
 
-      if (
-        maizenaRoll === undefined ||
-        maizenaRollKilograms === undefined ||
-        machineCounters.some(
-          (row) =>
-            row.counter === undefined ||
-            (row.machineNumber !== null &&
-              (!Number.isInteger(row.machineNumber) ||
-                row.machineNumber < 1 ||
-                row.machineNumber > 13)),
-        ) ||
-        products.some(
-          (product) => product.kilograms === undefined || product.dus === undefined,
-        ) ||
-        rawMaterials.some(
-          (material) =>
-            material.kilograms === undefined || material.sacks === undefined,
-        )
-      ) {
-        setError("Pastikan counter, roll, quantity kg, dus, dan karung berisi angka yang valid.");
+      const maizenaNumericErrors: string[] = [];
+      if (maizenaRoll === undefined || maizenaRollKilograms === undefined) {
+        maizenaNumericErrors.push(
+          "Roll plastik Maizena: jumlah atau berat (kg) harus berupa angka 0 atau lebih.",
+        );
+      }
+      for (const [idx, row] of machineCounters.entries()) {
+        if (
+          row.counter === undefined ||
+          (row.machineNumber !== null &&
+            (!Number.isInteger(row.machineNumber) ||
+              row.machineNumber < 1 ||
+              row.machineNumber > 13))
+        ) {
+          const mLabel = row.machineNumber ? `M${row.machineNumber}` : `baris ${idx + 1}`;
+          maizenaNumericErrors.push(
+            `Counter mesin (${mLabel}): nomor mesin harus M1–M13 dan angka counter berupa bilangan bulat >= 0.`,
+          );
+        }
+      }
+      for (const product of products) {
+        if (product.kilograms === undefined || product.dus === undefined) {
+          maizenaNumericErrors.push(
+            `Hasil produksi ${product.productType}: quantity dus harus berupa bilangan bulat >= 0.`,
+          );
+        }
+      }
+      for (const material of rawMaterials) {
+        if (material.kilograms === undefined || material.sacks === undefined) {
+          maizenaNumericErrors.push(
+            `Bahan baku ${material.materialType}: quantity zak dan kg harus berupa angka >= 0.`,
+          );
+        }
+      }
+      if (maizenaNumericErrors.length > 0) {
+        reportValidationError(
+          "Terdapat isian angka yang tidak valid — periksa bagian berikut:",
+          maizenaNumericErrors,
+        );
         return;
       }
 
@@ -1800,7 +1835,10 @@ export default function ProductionReportForm({
         .map((row) => row.machineNumber)
         .filter((machineNumber): machineNumber is number => machineNumber !== null);
       if (new Set(selectedMachines).size !== selectedMachines.length) {
-        setError("Mesin yang sama tidak boleh dipilih lebih dari satu kali.");
+        reportValidationError(
+          "Data counter mesin tidak valid:",
+          ["Mesin yang sama tidak boleh dipilih lebih dari satu kali."],
+        );
         return;
       }
 
@@ -1818,8 +1856,8 @@ export default function ProductionReportForm({
           ...(row.isError ? { isError: true } : {}),
         })),
         productionStaffNames,
-        maizenaRoll,
-        ...(maizenaRollKilograms !== null
+        maizenaRoll: maizenaRoll ?? null,
+        ...(maizenaRollKilograms !== null && maizenaRollKilograms !== undefined
           ? { maizenaRollKilograms }
           : {}),
         ...(activeMaizenaRollEntries.length > 0
@@ -1850,14 +1888,16 @@ export default function ProductionReportForm({
         }
         if (!maizenaProduction.machineCounters.length) {
           missing.push("Counter mesin terpakai (minimal 1 mesin)");
-        } else if (
-          maizenaProduction.machineCounters.some(
-            (row) =>
-              row.machineNumber === null ||
-              (row.counter === null && !row.isError),
-          )
-        ) {
-          missing.push("Nomor mesin dan nilai counter mesin yang masih kosong");
+        } else {
+          for (const [idx, row] of maizenaProduction.machineCounters.entries()) {
+            if (row.machineNumber === null) {
+              missing.push(`Counter mesin baris ${idx + 1}: pilih nomor mesin`);
+            } else if (row.counter === null && !row.isError) {
+              missing.push(
+                `Counter mesin M${row.machineNumber}: isi nilai counter atau tandai Error`,
+              );
+            }
+          }
         }
         if (maizenaProduction.maizenaRoll === null || maizenaProduction.maizenaRoll <= 0) {
           missing.push("Roll plastik Maizena (isi minimal 1 berat roll dalam kg)");
@@ -1954,24 +1994,45 @@ export default function ProductionReportForm({
         sacks: parseAmount(material.sacks, true),
       }));
 
-      if (
-        hasInvalidSaguRollEntry ||
-        !Number.isSafeInteger(totalRollCount) ||
-        machineCounters.some(
-          (row) =>
-            row.counter === undefined ||
-            (row.machineNumber !== null &&
-              (!Number.isInteger(row.machineNumber) ||
-                row.machineNumber < 1 ||
-                row.machineNumber > 13)),
-        ) ||
-        products.some((product) => product.dus === undefined) ||
-        rawMaterials.some(
-          (material) =>
-            material.kilograms === undefined || material.sacks === undefined,
-        )
-      ) {
-        setError("Pastikan counter, roll, quantity dus, kg, dan karung berisi angka yang valid.");
+      const saguNumericErrors: string[] = [];
+      if (hasInvalidSaguRollEntry || !Number.isSafeInteger(totalRollCount)) {
+        saguNumericErrors.push(
+          "Roll plastik Sagu: berat (kg) harus berupa angka 0 atau lebih.",
+        );
+      }
+      for (const [idx, row] of machineCounters.entries()) {
+        if (
+          row.counter === undefined ||
+          (row.machineNumber !== null &&
+            (!Number.isInteger(row.machineNumber) ||
+              row.machineNumber < 1 ||
+              row.machineNumber > 13))
+        ) {
+          const mLabel = row.machineNumber ? `M${row.machineNumber}` : `baris ${idx + 1}`;
+          saguNumericErrors.push(
+            `Counter mesin (${mLabel}): nomor mesin harus M1–M13 dan angka counter berupa bilangan bulat >= 0.`,
+          );
+        }
+      }
+      for (const product of products) {
+        if (product.dus === undefined) {
+          saguNumericErrors.push(
+            `Hasil produksi ${product.productType}: quantity dus harus berupa bilangan bulat >= 0.`,
+          );
+        }
+      }
+      for (const material of rawMaterials) {
+        if (material.kilograms === undefined || material.sacks === undefined) {
+          saguNumericErrors.push(
+            `Bahan baku ${material.materialType}: quantity zak dan kg harus berupa angka >= 0.`,
+          );
+        }
+      }
+      if (saguNumericErrors.length > 0) {
+        reportValidationError(
+          "Terdapat isian angka yang tidak valid — periksa bagian berikut:",
+          saguNumericErrors,
+        );
         return;
       }
 
@@ -1979,7 +2040,10 @@ export default function ProductionReportForm({
         .map((row) => row.machineNumber)
         .filter((machineNumber): machineNumber is number => machineNumber !== null);
       if (new Set(selectedMachines).size !== selectedMachines.length) {
-        setError("Mesin yang sama tidak boleh dipilih lebih dari satu kali.");
+        reportValidationError(
+          "Data counter mesin tidak valid:",
+          ["Mesin yang sama tidak boleh dipilih lebih dari satu kali."],
+        );
         return;
       }
 
@@ -2032,14 +2096,16 @@ export default function ProductionReportForm({
         }
         if (!saguProduction.machineCounters.length) {
           missing.push("Counter mesin terpakai (minimal 1 mesin)");
-        } else if (
-          saguProduction.machineCounters.some(
-            (row) =>
-              row.machineNumber === null ||
-              (row.counter === null && !row.isError),
-          )
-        ) {
-          missing.push("Nomor mesin dan nilai counter mesin yang masih kosong");
+        } else {
+          for (const [idx, row] of saguProduction.machineCounters.entries()) {
+            if (row.machineNumber === null) {
+              missing.push(`Counter mesin baris ${idx + 1}: pilih nomor mesin`);
+            } else if (row.counter === null && !row.isError) {
+              missing.push(
+                `Counter mesin M${row.machineNumber}: isi nilai counter atau tandai Error`,
+              );
+            }
+          }
         }
         if (!saguProduction.products.some((product) => (product.dus ?? 0) > 0)) {
           missing.push("Hasil produksi (isi minimal 1 varian dalam dus)");
@@ -2106,23 +2172,48 @@ export default function ProductionReportForm({
         kilograms: parseAmount(material.kilograms, false),
       }));
 
+      const cinnamonNumericErrors: string[] = [];
       if (
         rollCounts.some((count) => count === undefined || count === null) ||
         rollWeightsKg.some((weight) => weight === undefined) ||
-        !Number.isSafeInteger(totalRollCount) ||
-        machineCounters.some(
-          (row) =>
-            row.counter === undefined ||
-            (row.machineNumber !== null &&
-              (!Number.isInteger(row.machineNumber) ||
-                row.machineNumber < 1 ||
-                row.machineNumber > 13)),
-        ) ||
-        products.some((product) => product.dus === undefined) ||
-        rawMaterials.some((material) => material.kilograms === undefined)
+        !Number.isSafeInteger(totalRollCount)
       ) {
-        setError(
-          "Pastikan counter, roll, berat roll (kg), hasil produksi (dus), dan bahan baku (kg) berisi angka yang valid.",
+        cinnamonNumericErrors.push(
+          "Pencatatan roll: jumlah roll harus bilangan bulat >= 0 dan berat (kg) berupa angka >= 0.",
+        );
+      }
+      for (const [idx, row] of machineCounters.entries()) {
+        if (
+          row.counter === undefined ||
+          (row.machineNumber !== null &&
+            (!Number.isInteger(row.machineNumber) ||
+              row.machineNumber < 1 ||
+              row.machineNumber > 13))
+        ) {
+          const mLabel = row.machineNumber ? `M${row.machineNumber}` : `baris ${idx + 1}`;
+          cinnamonNumericErrors.push(
+            `Counter mesin (${mLabel}): nomor mesin harus M1–M13 dan angka counter berupa bilangan bulat >= 0.`,
+          );
+        }
+      }
+      for (const product of products) {
+        if (product.dus === undefined) {
+          cinnamonNumericErrors.push(
+            `Hasil produksi ${product.productType}: quantity dus harus berupa bilangan bulat >= 0.`,
+          );
+        }
+      }
+      for (const material of rawMaterials) {
+        if (material.kilograms === undefined) {
+          cinnamonNumericErrors.push(
+            `Bahan baku ${material.materialType}: berat (kg) harus berupa angka >= 0.`,
+          );
+        }
+      }
+      if (cinnamonNumericErrors.length > 0) {
+        reportValidationError(
+          "Terdapat isian angka yang tidak valid — periksa bagian berikut:",
+          cinnamonNumericErrors,
         );
         return;
       }
@@ -2131,7 +2222,10 @@ export default function ProductionReportForm({
         .map((row) => row.machineNumber)
         .filter((machineNumber): machineNumber is number => machineNumber !== null);
       if (new Set(selectedMachines).size !== selectedMachines.length) {
-        setError("Mesin yang sama tidak boleh dipilih lebih dari satu kali.");
+        reportValidationError(
+          "Data counter mesin tidak valid:",
+          ["Mesin yang sama tidak boleh dipilih lebih dari satu kali."],
+        );
         return;
       }
 
@@ -2179,14 +2273,16 @@ export default function ProductionReportForm({
         }
         if (!cinnamonProduction.machineCounters.length) {
           missing.push("Counter mesin terpakai (minimal 1 mesin)");
-        } else if (
-          cinnamonProduction.machineCounters.some(
-            (row) =>
-              row.machineNumber === null ||
-              (row.counter === null && !row.isError),
-          )
-        ) {
-          missing.push("Nomor mesin dan nilai counter mesin yang masih kosong");
+        } else {
+          for (const [idx, row] of cinnamonProduction.machineCounters.entries()) {
+            if (row.machineNumber === null) {
+              missing.push(`Counter mesin baris ${idx + 1}: pilih nomor mesin`);
+            } else if (row.counter === null && !row.isError) {
+              missing.push(
+                `Counter mesin M${row.machineNumber}: isi nilai counter atau tandai Error`,
+              );
+            }
+          }
         }
         if (
           !cinnamonProduction.products.some((product) => (product.dus ?? 0) > 0)
@@ -2215,9 +2311,10 @@ export default function ProductionReportForm({
       const machineCounters = tapioca.machineCounters
         .filter(
           (row) =>
-            row.machineNumber !== "" ||
-            row.counter.trim() !== "" ||
-            row.isError === true,
+            tapioca.selectedProductTypes.includes(row.productType) &&
+            (row.machineNumber !== "" ||
+              row.counter.trim() !== "" ||
+              row.isError === true),
         )
         .map((row) => ({
           productType: row.productType,
@@ -2236,9 +2333,13 @@ export default function ProductionReportForm({
         .map((row) => ({
           name: row.name.trim(),
           task: row.task,
-          machineNumber: parseAmount(row.machineNumber, true),
-          sewingMachineNumber: parseAmount(row.sewingMachineNumber, true),
-          color: row.color.trim() || null,
+          machineNumber:
+            row.task === "tumpah" ? parseAmount(row.machineNumber, true) : null,
+          sewingMachineNumber:
+            row.task === "packing"
+              ? parseAmount(row.sewingMachineNumber, true)
+              : null,
+          color: row.task === "packing" ? row.color.trim() || null : null,
         }));
       const wasteRecords = tapioca.wasteRecords
         .filter(
@@ -2264,10 +2365,15 @@ export default function ProductionReportForm({
           false,
         ),
       };
-      const products = tapioca.products.map((row) => ({
-        productType: row.productType,
-        sacks: parseAmount(row.sacks, true),
-      }));
+      const products = tapioca.selectedProductTypes.map((productType) => {
+        const existing = tapioca.products.find(
+          (row) => row.productType === productType,
+        );
+        return {
+          productType,
+          sacks: parseAmount(existing?.sacks ?? "", true),
+        };
+      });
       const parsedMaterialsByVariant = tapiocaProductTypes
         .map((productType) => {
           const rows = tapioca.rawMaterialsByVariant[productType] ?? [];
@@ -2389,48 +2495,93 @@ export default function ProductionReportForm({
             ) / 100
           : parseAmount(tapioca.plasticRollKilograms, false);
 
+      const tapiocaNumericErrors: string[] = [];
+      for (const [idx, row] of machineCounters.entries()) {
+        if (
+          row.counter === undefined ||
+          (row.machineNumber !== null &&
+            (!Number.isSafeInteger(row.machineNumber) ||
+              row.machineNumber < 1 ||
+              row.machineNumber > 13))
+        ) {
+          const mLabel = row.machineNumber ? `M${row.machineNumber}` : `baris ${idx + 1}`;
+          tapiocaNumericErrors.push(
+            `Counter mesin ${row.productType} (${mLabel}): nomor mesin harus M1–M13 dan angka counter berupa bilangan bulat >= 0.`,
+          );
+        }
+      }
+      for (const [idx, row] of staffAssignments.entries()) {
+        if (
+          row.machineNumber === undefined ||
+          row.sewingMachineNumber === undefined ||
+          (row.machineNumber !== null &&
+            (row.machineNumber < 1 || row.machineNumber > 13)) ||
+          (row.sewingMachineNumber !== null &&
+            (row.sewingMachineNumber < 1 || row.sewingMachineNumber > 13))
+        ) {
+          tapiocaNumericErrors.push(
+            `Pembagian tugas staf (${row.name || `baris ${idx + 1}`}): nomor mesin harus 1–13.`,
+          );
+        }
+      }
+      for (const [idx, row] of wasteRecords.entries()) {
+        if (
+          row.usedLeavesKg === undefined ||
+          row.peSheets === undefined ||
+          (row.machineNumber !== null &&
+            (!Number.isInteger(row.machineNumber) ||
+              row.machineNumber < 1 ||
+              row.machineNumber > 13))
+        ) {
+          tapiocaNumericErrors.push(
+            `Catatan waste baris ${idx + 1}: nomor mesin, daun bekas (kg), dan lembar PE harus berupa angka valid >= 0.`,
+          );
+        }
+      }
+      if (Object.values(wasteTotals).some((amount) => amount === undefined)) {
+        tapiocaNumericErrors.push(
+          "Ringkasan waste (reject, waste PE, bungkus roll, kones): semua nilai harus berupa angka >= 0.",
+        );
+      }
+      for (const row of products) {
+        if (row.sacks === undefined) {
+          tapiocaNumericErrors.push(
+            `Hasil produksi ${row.productType}: jumlah zak harus berupa bilangan bulat >= 0.`,
+          );
+        }
+      }
+      for (const row of kanjiReworkProducts) {
+        if (row.totalResult === undefined) {
+          tapiocaNumericErrors.push(
+            `Kanji perbaikan ${row.productType}: total hasil harus berupa angka >= 0.`,
+          );
+        }
+      }
       if (
-        machineCounters.some(
-          (row) =>
-            row.counter === undefined ||
-            (row.machineNumber !== null &&
-              (!Number.isSafeInteger(row.machineNumber) ||
-                row.machineNumber < 1 ||
-                row.machineNumber > 13)),
-        ) ||
-        staffAssignments.some(
-          (row) =>
-            row.machineNumber === undefined ||
-            row.sewingMachineNumber === undefined ||
-            (row.machineNumber !== null &&
-              (row.machineNumber < 1 || row.machineNumber > 13)) ||
-            (row.sewingMachineNumber !== null &&
-              (row.sewingMachineNumber < 1 ||
-                row.sewingMachineNumber > 13)),
-        ) ||
-        wasteRecords.some(
-          (row) =>
-            row.usedLeavesKg === undefined ||
-            row.peSheets === undefined ||
-            (row.machineNumber !== null &&
-              (!Number.isInteger(row.machineNumber) ||
-                row.machineNumber < 1 ||
-                row.machineNumber > 13)),
-        ) ||
-        Object.values(wasteTotals).some((amount) => amount === undefined) ||
-        products.some((row) => row.sacks === undefined) ||
-        kanjiReworkProducts.some((row) => row.totalResult === undefined) ||
         rawMaterials.some(
-          (row) =>
-            row.kilograms === undefined || row.sacks === undefined,
+          (row) => row.kilograms === undefined || row.sacks === undefined,
         ) ||
-        hasInvalidVariantMaterial ||
-        conveyorCounter === undefined ||
-        counterDifference === undefined ||
-        plasticRollCount === undefined ||
-        plasticRollKilograms === undefined
+        hasInvalidVariantMaterial
       ) {
-        setError("Pastikan counter, waste, conveyor, plastik roll, hasil produksi, dan bahan baku berisi angka yang valid.");
+        tapiocaNumericErrors.push(
+          "Bahan baku terpakai Tapioka: jumlah zak dan kg harus berupa angka >= 0.",
+        );
+      }
+      if (conveyorCounter === undefined || counterDifference === undefined) {
+        tapiocaNumericErrors.push(
+          "Counter conveyor: nilai counter dan selisih harus berupa bilangan bulat valid.",
+        );
+      }
+      if (plasticRollCount === undefined || plasticRollKilograms === undefined) {
+        tapiocaNumericErrors.push(
+          "Plastik roll: berat (kg) harus berupa angka >= 0.",
+        );
+      }
+      if (tapiocaNumericErrors.length > 0) {
+        reportValidationError(
+          "Terdapat isian angka yang tidak valid — periksa bagian berikut:",
+          tapiocaNumericErrors,
+        );
         return;
       }
 
@@ -2441,7 +2592,10 @@ export default function ProductionReportForm({
         )
         .map((row) => `${row.productType}:${row.machineNumber}`);
       if (new Set(selectedCounters).size !== selectedCounters.length) {
-        setError("Mesin yang sama tidak boleh dicatat dua kali untuk varian yang sama.");
+        reportValidationError(
+          "Data counter mesin tidak valid:",
+          ["Mesin yang sama tidak boleh dicatat dua kali untuk varian yang sama."],
+        );
         return;
       }
       const selectedWasteMachines = wasteRecords
@@ -2450,7 +2604,10 @@ export default function ProductionReportForm({
       if (
         new Set(selectedWasteMachines).size !== selectedWasteMachines.length
       ) {
-        setError("Mesin waste yang sama hanya boleh dicatat satu kali.");
+        reportValidationError(
+          "Data catatan waste tidak valid:",
+          ["Mesin waste yang sama hanya boleh dicatat satu kali."],
+        );
         return;
       }
 
@@ -2471,8 +2628,8 @@ export default function ProductionReportForm({
           sewingMachineNumber: row.sewingMachineNumber ?? null,
           color: row.color,
         })),
-        conveyorCounter,
-        counterDifference,
+        conveyorCounter: conveyorCounter ?? null,
+        counterDifference: counterDifference ?? null,
         ...(activeConveyorEntries.length > 1
           ? {
               conveyorCounterEntries: activeConveyorEntries.map((row) => ({
@@ -2481,8 +2638,10 @@ export default function ProductionReportForm({
               })),
             }
           : {}),
-        ...(plasticRollCount !== null ? { plasticRollCount } : {}),
-        plasticRollKilograms,
+        ...(plasticRollCount !== null && plasticRollCount !== undefined
+          ? { plasticRollCount }
+          : {}),
+        plasticRollKilograms: plasticRollKilograms ?? null,
         ...(activePlasticRollEntries.length > 0
           ? {
               plasticRollEntries: activePlasticRollEntries.map((row) => ({
@@ -2544,14 +2703,19 @@ export default function ProductionReportForm({
         }
         if (!tapiocaProduction.machineCounters.length) {
           missing.push("Counter mesin per varian (minimal 1 baris)");
-        } else if (
-          tapiocaProduction.machineCounters.some(
-            (row) =>
-              row.machineNumber === null ||
-              (row.counter === null && !row.isError),
-          )
-        ) {
-          missing.push("Nomor mesin dan nilai counter mesin yang masih kosong");
+        } else {
+          for (const [idx, row] of tapiocaProduction.machineCounters.entries()) {
+            const variantLabel = row.productType.replace("Tepung Tapioka ", "");
+            if (row.machineNumber === null) {
+              missing.push(
+                `Counter mesin ${variantLabel} baris ${idx + 1}: pilih nomor mesin`,
+              );
+            } else if (row.counter === null && !row.isError) {
+              missing.push(
+                `Counter mesin ${variantLabel} (M${row.machineNumber}): isi angka counter atau tandai Error`,
+              );
+            }
+          }
         }
         if (!tapiocaProduction.staffAssignments.length) {
           missing.push("Pembagian tugas staf (minimal 1 petugas)");
@@ -2579,16 +2743,15 @@ export default function ProductionReportForm({
         if (tapiocaProduction.plasticRollKilograms === null) {
           missing.push("Berat plastik roll (kg)");
         }
-        if (
-          tapiocaProduction.wasteRecords.some(
-            (row) =>
-              row.machineNumber === null &&
-              [row.usedLeavesKg, row.peSheets].some(
-                (amount) => amount !== null,
-              ),
-          )
-        ) {
-          missing.push("Nomor mesin pada catatan waste yang sudah diisi angkanya");
+        for (const [idx, row] of tapiocaProduction.wasteRecords.entries()) {
+          if (
+            row.machineNumber === null &&
+            [row.usedLeavesKg, row.peSheets].some((amount) => amount !== null)
+          ) {
+            missing.push(
+              `Catatan waste baris ${idx + 1}: pilih nomor mesin untuk data waste yang sudah diisi`,
+            );
+          }
         }
         if (!tapiocaProduction.products.some((row) => (row.sacks ?? 0) > 0)) {
           missing.push("Hasil produksi (isi minimal 1 varian dalam zak)");
@@ -2652,11 +2815,11 @@ export default function ProductionReportForm({
       else if (onSaved) onSaved();
       else router.push(`/divisions/production/${type.id}/reports`);
     } catch (saveError) {
-      setError(
-        saveError instanceof Error
-          ? saveError.message
-          : "Laporan gagal disimpan. Silakan coba kembali.",
+      const apiErr = extractApiError(
+        saveError,
+        "Laporan gagal disimpan. Silakan coba kembali.",
       );
+      reportValidationError(apiErr.message, apiErr.details);
     } finally {
       setSaving(false);
     }
@@ -2884,18 +3047,7 @@ export default function ProductionReportForm({
         onResetDraft={handleResetLocalDraft}
       />
 
-      {error && (
-        <Alert tone="danger">
-          <p className="font-semibold">{error}</p>
-          {missingFields.length > 0 && (
-            <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs">
-              {missingFields.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          )}
-        </Alert>
-      )}
+      <FormErrorAlert message={error} details={missingFields} />
 
       {!initialReport && (
         <ProductionQuickSwitcherBar

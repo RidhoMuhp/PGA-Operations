@@ -6,6 +6,7 @@ import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import { getLocalDateString } from "@/data/mockOperations";
 import { getReporterNameForRole } from "@/lib/authRoles";
+import { extractApiError } from "@/lib/operationsApiError";
 import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
 import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import type { OperationsReport } from "@/types/operations";
@@ -23,6 +24,7 @@ import {
   controlBaseClass,
   controlCompactClass,
   FieldLabel,
+  FormErrorAlert,
 } from "@/components/ui";
 import { getReportStatusLabel } from "@/components/reports/ReportStatusBadge";
 
@@ -115,7 +117,16 @@ export default function ProductionWeighingForm({
   const pendingPalletFocus = useRef<PendingPalletFocus | null>(null);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
+  const [errorDetails, setErrorDetails] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+
+  const reportFormError = (message: string, details: string[] = []) => {
+    setError(message);
+    setErrorDetails(details);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
 
   const draftState = useMemo(
     () => ({ reportDate, activeProductIndex, products }),
@@ -302,9 +313,9 @@ export default function ProductionWeighingForm({
   };
 
   const submit = async (status: ProductionWeighingFormData["status"]) => {
+    const issues: string[] = [];
     if (!reportDate) {
-      setError("Tanggal laporan wajib diisi.");
-      return;
+      issues.push("Tanggal laporan wajib diisi.");
     }
 
     const existingReport =
@@ -316,18 +327,16 @@ export default function ProductionWeighingForm({
       existingReport &&
       existingReport.id !== initialReport.id
     ) {
-      setError("Tanggal tersebut sudah memiliki laporan timbangan produksi.");
-      return;
+      issues.push("Tanggal tersebut sudah memiliki laporan timbangan produksi.");
     }
     if (
       existingReport &&
       existingReport.status !== "draft" &&
       existingReport.status !== "revision_requested"
     ) {
-      setError(
+      issues.push(
         `Laporan tanggal ${reportDate} sudah dikirim dan tidak dapat ditimpa.`,
       );
-      return;
     }
 
     const parsedProducts: ProductionWeighing["products"] = [];
@@ -336,16 +345,17 @@ export default function ProductionWeighingForm({
         [];
       const palletLabels = new Set<string>();
 
-      for (const record of product.palletRecords) {
+      for (const [recordIdx, record] of product.palletRecords.entries()) {
         const palletLabel = record.palletLabel.trim();
         const hasLabel = palletLabel.length > 0;
         const hasQuantity = record.quantityZak.trim().length > 0;
         if (!hasLabel && !hasQuantity) continue;
         if (!hasLabel || !hasQuantity) {
-          setError(
-            `Lengkapi nomor palet dan timbangan untuk ${product.productType}.`,
+          const missingPart = !hasLabel ? "nomor palet" : "jumlah timbangan (zak)";
+          issues.push(
+            `${product.productType} baris ${recordIdx + 1}: lengkapi ${missingPart}.`,
           );
-          return;
+          continue;
         }
 
         const quantityZak = Number(record.quantityZak);
@@ -354,18 +364,18 @@ export default function ProductionWeighingForm({
           quantityZak < 1 ||
           quantityZak > 9_999_999
         ) {
-          setError(
-            `Timbangan ${product.productType} harus berupa bilangan bulat zak lebih dari nol.`,
+          issues.push(
+            `${product.productType} (${palletLabel}): timbangan harus berupa bilangan bulat minimal 1 zak.`,
           );
-          return;
+          continue;
         }
 
         const normalizedLabel = palletLabel.toLocaleLowerCase();
         if (palletLabels.has(normalizedLabel)) {
-          setError(
-            `Nomor palet ${palletLabel} tercatat lebih dari sekali untuk ${product.productType}.`,
+          issues.push(
+            `${product.productType}: nomor palet "${palletLabel}" tercatat lebih dari sekali.`,
           );
-          return;
+          continue;
         }
         palletLabels.add(normalizedLabel);
         palletRecords.push({ palletLabel, quantityZak });
@@ -378,11 +388,19 @@ export default function ProductionWeighingForm({
       status === "submitted" &&
       !parsedProducts.some((product) => product.palletRecords.length > 0)
     ) {
-      setError("Isi minimal satu data palet sebelum mengirim laporan.");
+      issues.push("Isi minimal satu data palet sebelum mengirim laporan.");
+    }
+
+    if (issues.length > 0) {
+      reportFormError(
+        "Belum dapat disimpan — periksa bagian berikut terlebih dahulu:",
+        issues,
+      );
       return;
     }
 
     setError("");
+    setErrorDetails([]);
     setSaving(true);
     try {
       await onSave(
@@ -397,11 +415,11 @@ export default function ProductionWeighingForm({
       clearDraft();
       setDirty(false);
     } catch (saveError) {
-      setError(
-        saveError instanceof Error
-          ? saveError.message
-          : "Laporan gagal disimpan. Silakan coba kembali.",
+      const apiErr = extractApiError(
+        saveError,
+        "Laporan gagal disimpan. Silakan coba kembali.",
       );
+      reportFormError(apiErr.message, apiErr.details);
     } finally {
       setSaving(false);
     }
@@ -414,7 +432,7 @@ export default function ProductionWeighingForm({
         restored={draftRestored}
         onResetDraft={handleResetLocalDraft}
       />
-      {error && <Alert tone="danger">{error}</Alert>}
+      <FormErrorAlert message={error} details={errorDetails} />
 
       <Card>
         <CardHeader

@@ -1,4 +1,4 @@
-export { Alert, type AlertTone } from "./Alert";
+export { Alert, FormErrorAlert, type AlertTone } from "./Alert";
 export { Badge, type BadgeTone } from "./Badge";
 export { Button, buttonClasses, type ButtonProps, type ButtonSize, type ButtonVariant } from "./Button";
 export { Card, CardContent, CardFooter, CardHeader } from "./Card";

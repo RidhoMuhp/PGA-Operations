@@ -8,7 +8,7 @@ import { getOperationsReporterNameFromRequest } from "@/lib/operationsAuth";
 import { mapOperationsReportRow, reportPayload } from "@/lib/operationsMappers";
 import { getDatabasePool, isPostgresErrorCode, query } from "@/lib/postgres/db";
 import type { OperationsReportRow } from "@/lib/postgres/database.types";
-import { isRecord, parseReportSubmission } from "@/lib/operationsValidation";
+import { isRecord, validateReportSubmission } from "@/lib/operationsValidation";
 import { getWasteReport } from "@/lib/wasteReports";
 import type { ReportStatusAction } from "@/types/operations";
 
@@ -37,10 +37,14 @@ async function updateOperationsReport(
             : fallbackReporterName,
       }
     : body;
-  const report = parseReportSubmission(normalizedBody);
-  if (!report) {
-    return Response.json({ error: "Data laporan tidak valid." }, { status: 400 });
+  const validation = validateReportSubmission(normalizedBody);
+  if (!validation.ok) {
+    return Response.json(
+      { error: validation.message, details: validation.issues },
+      { status: 400 },
+    );
   }
+  const report = validation.report;
 
   try {
     const { rows: currentRows } = await query<OperationsReportRow>(

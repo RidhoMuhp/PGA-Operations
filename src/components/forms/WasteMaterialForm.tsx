@@ -6,6 +6,7 @@ import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import DraftAutoSaveBanner from "@/components/operations/DraftAutoSaveBanner";
 import { getLocalDateString } from "@/data/mockOperations";
 import { getReporterNameForRole } from "@/lib/authRoles";
+import { extractApiError } from "@/lib/operationsApiError";
 import { useFormDraftAutoSave } from "@/lib/useFormDraftAutoSave";
 import type { OperationsReport } from "@/types/operations";
 import {
@@ -200,7 +201,12 @@ export default function WasteMaterialForm({
     }
 
     setErrors(nextErrors);
-    if (nextErrors.length) return;
+    if (nextErrors.length) {
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      return;
+    }
 
     setSaving(true);
     try {
@@ -214,11 +220,14 @@ export default function WasteMaterialForm({
       clearDraft();
       setDirty(false);
     } catch (error) {
-      setErrors([
-        error instanceof Error
-          ? error.message
-          : "Laporan gagal disimpan. Silakan coba kembali.",
-      ]);
+      const apiErr = extractApiError(
+        error,
+        "Laporan gagal disimpan. Silakan coba kembali.",
+      );
+      setErrors(apiErr.details.length > 0 ? apiErr.details : [apiErr.message]);
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     } finally {
       setSaving(false);
     }

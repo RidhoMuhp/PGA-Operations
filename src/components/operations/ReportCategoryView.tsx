@@ -325,12 +325,24 @@ export default function ReportCategoryView({
 
   const saveBagReport = async (formData: MachineUsageFormData) => {
     const bagUsage: MachineStockUsage[] = formData.machineUsage.map(
-      ({ machine, openingStock, added, used, remaining }) => ({
+      ({
         machine,
+        variant,
         openingStock,
         added,
         used,
         remaining,
+        shortage,
+        surplus,
+      }) => ({
+        machine,
+        ...(variant ? { variant } : {}),
+        openingStock,
+        added,
+        used,
+        remaining,
+        ...(shortage !== undefined ? { shortage } : {}),
+        ...(surplus !== undefined ? { surplus } : {}),
       }),
     );
     const reportData = {

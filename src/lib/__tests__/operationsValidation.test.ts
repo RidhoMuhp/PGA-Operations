@@ -12,6 +12,8 @@ import {
   parseSiftingReport,
   parseTapiocaProduction,
   parseWasteMaterialSubmission,
+  validateReportSubmission,
+  validateWasteMaterialSubmission,
 } from "@/lib/operationsValidation";
 import { handoverProductTypes } from "@/types/productionHandover";
 import { productionMaterialTypes } from "@/types/productionMaterialUsage";
@@ -1069,5 +1071,95 @@ describe("operationsValidation", () => {
       quantities: [8],
       notes: "Hasil repack",
     });
+  });
+
+  it("returns itemized Indonesian issues from validateReportSubmission and validateWasteMaterialSubmission", () => {
+    const tapiocaFail = validateReportSubmission({
+      reportName: "Laporan Produksi Harian Tepung Tapioka 1 kg",
+      department: "Produksi",
+      divisionId: "production",
+      productionTypeId: "tapioka-1kg",
+      reportTypeSlug: "tapioka-1kg",
+      reportDate: "2026-12-30",
+      submittedBy: "SPV Produksi",
+      status: "submitted",
+      tapiocaProduction: {
+        selectedProductTypes: ["Tepung Tapioka 1 kg"],
+        operatorNames: [],
+        technicianNames: [],
+        machineCounters: [
+          {
+            productType: "Tepung Tapioka 1 kg",
+            machineNumber: 2,
+            counter: null,
+          },
+        ],
+        staffAssignments: [
+          {
+            name: "Budi",
+            task: "packing",
+            machineNumber: null,
+            sewingMachineNumber: null,
+            color: null,
+          },
+        ],
+        conveyorCounter: null,
+        counterDifference: null,
+        plasticRollKilograms: null,
+        wasteRecords: [],
+        products: [{ productType: "Tepung Tapioka 1 kg", sacks: null }],
+        rawMaterials: [{ materialType: "Tapioka", kilograms: null, sacks: null }],
+      },
+    });
+    expect(tapiocaFail.ok).toBe(false);
+    if (!tapiocaFail.ok) {
+      expect(tapiocaFail.issues.some((i) => i.includes("Operator mesin"))).toBe(true);
+      expect(tapiocaFail.issues.some((i) => i.includes("M2"))).toBe(true);
+      expect(tapiocaFail.issues.some((i) => i.includes("Tugas Packing (Budi)"))).toBe(true);
+      expect(tapiocaFail.issues.some((i) => i.includes("Plastik roll"))).toBe(true);
+      expect(tapiocaFail.issues.some((i) => i.includes("Hasil produksi"))).toBe(true);
+      expect(tapiocaFail.issues.some((i) => i.includes("Bahan baku terpakai"))).toBe(true);
+    }
+
+    const handoverFail = validateReportSubmission({
+      reportName: "Serah Terima Hasil Produksi",
+      department: "Produksi",
+      divisionId: "production",
+      reportTypeSlug: "serah-terima-hasil-produksi",
+      reportDate: "2026-12-30",
+      submittedBy: "SPV Produksi",
+      status: "submitted",
+      productionHandover: {
+        giver: "SPV",
+        receiver: "Admin Gudang",
+        quantityColumnCount: 1,
+        recordings: [{ time: "", giver: "SPV", receiver: "" }],
+        items: handoverProductTypes.map((productType, idx) => ({
+          productType,
+          quantities: [idx === 0 ? 10 : null],
+          notes: "",
+        })),
+      },
+    });
+    expect(handoverFail.ok).toBe(false);
+    if (!handoverFail.ok) {
+      expect(
+        handoverFail.issues.some(
+          (i) => i.includes("Pencatatan 1") && i.includes("jam pencatatan") && i.includes("penerima"),
+        ),
+      ).toBe(true);
+    }
+
+    const wasteFail = validateWasteMaterialSubmission({
+      reportDate: "invalid",
+      department: "Produksi",
+      status: "submitted",
+      materials: [],
+    });
+    expect(wasteFail.ok).toBe(false);
+    if (!wasteFail.ok) {
+      expect(wasteFail.issues.some((i) => i.includes("Tanggal laporan"))).toBe(true);
+      expect(wasteFail.issues.some((i) => i.includes("Daftar barang bekas"))).toBe(true);
+    }
   });
 });

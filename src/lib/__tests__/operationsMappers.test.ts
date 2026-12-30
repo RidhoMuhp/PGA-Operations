@@ -146,4 +146,101 @@ describe("operationsMappers", () => {
       "Payload bagUsage laporan tidak valid.",
     );
   });
+
+  it("preserves Kurang/Lebih (shortage/surplus), machine counter isError, rollEntries, and kanjiReworkProducts across reportPayload -> mapOperationsReportRow", () => {
+    const bagUsageWithAdjustments = Array.from({ length: 11 }, (_, index) => ({
+      machine: index + 1,
+      variant: "1 kg" as const,
+      openingStock: 10,
+      added: 5,
+      shortage: index === 0 ? 2 : 0,
+      surplus: index === 1 ? 3 : 0,
+      remaining: 4,
+      used: 10 + 5 - (index === 0 ? 2 : 0) + (index === 1 ? 3 : 0) - 4,
+    }));
+
+    const bagRow: OperationsReportRow = {
+      id: "33333333-3333-4333-8333-333333333333",
+      report_number: "PRD-20261230-BAG00001",
+      report_name: "Pemakaian Karung",
+      department: "Produksi",
+      division_id: "production",
+      report_type_slug: "pemakaian-karung",
+      production_type_id: null,
+      report_date: "2026-12-30",
+      submitted_by: "SPV Produksi",
+      status: "submitted",
+      created_at: "2026-12-30T03:00:00.000Z",
+      notes: null,
+      payload: reportPayload({ bagUsage: bagUsageWithAdjustments }),
+    };
+    const mappedBag = mapOperationsReportRow(bagRow);
+    expect(mappedBag.bagUsage?.[0]).toMatchObject({
+      machine: 1,
+      variant: "1 kg",
+      shortage: 2,
+      surplus: 0,
+      used: 9,
+      remaining: 4,
+    });
+    expect(mappedBag.bagUsage?.[1]).toMatchObject({
+      machine: 2,
+      shortage: 0,
+      surplus: 3,
+      used: 14,
+      remaining: 4,
+    });
+
+    const tapiocaPayload = reportPayload({
+      tapiocaProduction: {
+        selectedProductTypes: ["Tepung Tapioka 1 kg"],
+        operatorNames: ["Budi"],
+        technicianNames: [],
+        machineCounters: [
+          {
+            productType: "Tepung Tapioka 1 kg",
+            machineNumber: 3,
+            counter: null,
+            isError: true,
+          },
+        ],
+        staffAssignments: [
+          {
+            name: "Andi",
+            task: "tumpah",
+            machineNumber: 3,
+            sewingMachineNumber: null,
+            color: null,
+          },
+        ],
+        conveyorCounter: null,
+        counterDifference: null,
+        plasticRollKilograms: 15,
+        wasteTotals: {
+          rejectSheets: null,
+          wastePeKg: null,
+          wasteCoverRollKg: null,
+          wasteCardboardRollKg: null,
+        },
+        wasteRecords: [],
+        products: [{ productType: "Tepung Tapioka 1 kg", sacks: 40 }],
+        kanjiReworkProducts: [
+          { productType: "Tepung Tapioka 1 kg", totalResult: 6 },
+        ],
+        rawMaterials: [{ materialType: "Tapioka", kilograms: 500, sacks: 10 }],
+      },
+    });
+    const tapiocaRow: OperationsReportRow = {
+      ...bagRow,
+      id: "44444444-4444-4444-8444-444444444444",
+      report_type_slug: "tapioka-1kg",
+      production_type_id: "tapioka-1kg",
+      payload: tapiocaPayload,
+    };
+    const mappedTapioca = mapOperationsReportRow(tapiocaRow);
+    expect(mappedTapioca.tapiocaProduction?.machineCounters[0]?.isError).toBe(true);
+    expect(mappedTapioca.tapiocaProduction?.kanjiReworkProducts).toEqual([
+      { productType: "Tepung Tapioka 1 kg", totalResult: 6 },
+    ]);
+  });
 });

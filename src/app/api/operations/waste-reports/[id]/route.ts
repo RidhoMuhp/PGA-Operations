@@ -1,6 +1,6 @@
 import { ALL_STAFF_ROLES, OPERATIONAL_ROLES } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
-import { parseWasteMaterialSubmission } from "@/lib/operationsValidation";
+import { validateWasteMaterialSubmission } from "@/lib/operationsValidation";
 import { getDatabasePool, isPostgresErrorCode, query } from "@/lib/postgres/db";
 import type {
   LegacyReportRow,
@@ -36,10 +36,14 @@ export async function PATCH(
     return Response.json({ error: "Data laporan bukan JSON yang valid." }, { status: 400 });
   }
 
-  const submission = parseWasteMaterialSubmission(body);
-  if (!submission) {
-    return Response.json({ error: "Tanggal, bagian, status, atau detail barang tidak valid." }, { status: 400 });
+  const validation = validateWasteMaterialSubmission(body);
+  if (!validation.ok) {
+    return Response.json(
+      { error: validation.message, details: validation.issues },
+      { status: 400 },
+    );
   }
+  const submission = validation.submission;
 
   try {
     const current = await getWasteReport(reportId);

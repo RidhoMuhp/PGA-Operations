@@ -2214,3 +2214,1058 @@ export function parseReportSubmission(
     ...(Array.isArray(materials) ? { materials } : {}),
   };
 }
+
+export interface ReportValidationFailure {
+  ok: false;
+  message: string;
+  issues: string[];
+}
+
+export interface ReportValidationSuccess {
+  ok: true;
+  report: Omit<OperationsReport, "id" | "reportNumber" | "createdAt">;
+}
+
+export type ReportValidationResult =
+  | ReportValidationSuccess
+  | ReportValidationFailure;
+
+function pushUnique(list: string[], message: string) {
+  if (!list.includes(message)) list.push(message);
+}
+
+function diagnoseMachineCounterRows(
+  rows: unknown,
+  issues: string[],
+  contextLabel = "Counter mesin",
+  requireComplete = false,
+) {
+  if (!Array.isArray(rows)) {
+    pushUnique(issues, `${contextLabel} harus berupa daftar baris mesin.`);
+    return;
+  }
+  if (rows.length > 13) {
+    pushUnique(issues, `${contextLabel} melebihi batas maksimal 13 mesin.`);
+  }
+  if (requireComplete && rows.length === 0) {
+    pushUnique(issues, `${contextLabel} wajib diisi minimal 1 mesin.`);
+    return;
+  }
+  const seen = new Set<number>();
+  for (const [idx, row] of rows.entries()) {
+    if (!isRecord(row)) {
+      pushUnique(issues, `${contextLabel} baris ${idx + 1} tidak valid.`);
+      continue;
+    }
+    const machineNumber = row.machineNumber;
+    const isError = row.isError === true;
+    if (
+      machineNumber !== null &&
+      (!Number.isSafeInteger(machineNumber) ||
+        Number(machineNumber) < 1 ||
+        Number(machineNumber) > 13)
+    ) {
+      pushUnique(
+        issues,
+        `${contextLabel} baris ${idx + 1}: nomor mesin harus M1–M13.`,
+      );
+    } else if (typeof machineNumber === "number") {
+      if (seen.has(machineNumber)) {
+        pushUnique(
+          issues,
+          `${contextLabel}: mesin M${machineNumber} tercatat lebih dari satu kali.`,
+        );
+      }
+      seen.add(machineNumber);
+    } else if (requireComplete) {
+      pushUnique(
+        issues,
+        `${contextLabel} baris ${idx + 1}: nomor mesin belum dipilih.`,
+      );
+    }
+
+    const parsedCounter = parseNonNegativeAmount(row.counter, true);
+    if (parsedCounter === undefined) {
+      const mLabel =
+        typeof machineNumber === "number" ? `M${machineNumber}` : `baris ${idx + 1}`;
+      pushUnique(
+        issues,
+        `${contextLabel} (${mLabel}): nilai counter harus berupa bilangan bulat 0 atau lebih.`,
+      );
+    } else if (requireComplete && parsedCounter === null && !isError) {
+      const mLabel =
+        typeof machineNumber === "number" ? `M${machineNumber}` : `baris ${idx + 1}`;
+      pushUnique(
+        issues,
+        `${contextLabel} (${mLabel}): isi nilai counter atau tandai Error.`,
+      );
+    }
+  }
+}
+
+function diagnoseMachineStockRows(
+  value: unknown,
+  itemLabel: "benang" | "karung",
+  requireColor: boolean,
+  issues: string[],
+) {
+  if (!Array.isArray(value) || value.length === 0) {
+    pushUnique(issues, `Data pemakaian ${itemLabel} tidak boleh kosong.`);
+    return;
+  }
+  const slotMismatch =
+    !(
+      value.length === machineUsageSlots.length &&
+      value.every(
+        (row, index) =>
+          isRecord(row) &&
+          row.machine === machineUsageSlots[index].machine &&
+          (row.variant === undefined ||
+            row.variant === machineUsageSlots[index].variant),
+      )
+    ) &&
+    !(
+      value.length === 11 &&
+      value.every((row, index) => isRecord(row) && row.machine === index + 1)
+    );
+  if (slotMismatch) {
+    pushUnique(
+      issues,
+      `Daftar slot mesin pemakaian ${itemLabel} tidak sesuai konfigurasi mesin.`,
+    );
+  }
+
+  for (const [idx, row] of value.entries()) {
+    if (!isRecord(row)) {
+      pushUnique(issues, `Baris ${idx + 1} pemakaian ${itemLabel} tidak valid.`);
+      continue;
+    }
+    const label =
+      typeof row.machine === "number"
+        ? `M${row.machine}${typeof row.variant === "string" && row.variant ? ` (${row.variant})` : ""}`
+        : `baris ${idx + 1}`;
+    const numsValid =
+      Number.isInteger(row.openingStock) &&
+      Number(row.openingStock) >= 0 &&
+      Number.isInteger(row.added) &&
+      Number(row.added) >= 0 &&
+      Number.isInteger(row.remaining) &&
+      Number(row.remaining) >= 0 &&
+      Number.isInteger(row.used) &&
+      (row.shortage === undefined ||
+        (Number.isInteger(row.shortage) && Number(row.shortage) >= 0)) &&
+      (row.surplus === undefined ||
+        (Number.isInteger(row.surplus) && Number(row.surplus) >= 0));
+    if (!numsValid) {
+      pushUnique(
+        issues,
+        `Mesin ${label}: stok awal, tambahan, kurang, lebih, dan sisa harus berupa bilangan bulat 0 atau lebih.`,
+      );
+      continue;
+    }
+    const expectedUsed =
+      Number(row.openingStock) +
+      Number(row.added) -
+      Number(row.shortage ?? 0) +
+      Number(row.surplus ?? 0) -
+      Number(row.remaining);
+    if (Number(row.used) < 0 || expectedUsed < 0) {
+      pushUnique(
+        issues,
+        `Mesin ${label}: sisa ${itemLabel} melebihi total stok tersedia (stok awal + tambahan − kurang + lebih).`,
+      );
+    } else if (Number(row.used) !== expectedUsed) {
+      pushUnique(
+        issues,
+        `Mesin ${label}: nilai terpakai (${row.used}) tidak sesuai rumus (seharusnya ${expectedUsed}).`,
+      );
+    }
+    if (requireColor) {
+      const hasStock =
+        Number(row.openingStock) > 0 ||
+        Number(row.added) > 0 ||
+        Number(row.used) > 0 ||
+        Number(row.remaining) > 0 ||
+        Number(row.shortage ?? 0) > 0 ||
+        Number(row.surplus ?? 0) > 0;
+      const validColor =
+        row.color === undefined ||
+        threadColors.some((color) => color === row.color);
+      if (!validColor) {
+        pushUnique(issues, `Mesin ${label}: warna benang tidak dikenali.`);
+      } else if (hasStock && !row.color) {
+        pushUnique(
+          issues,
+          `Mesin ${label}: warna benang wajib dipilih karena memiliki data stok.`,
+        );
+      }
+    }
+  }
+}
+
+function diagnoseProductionHandover(value: unknown, issues: string[]) {
+  if (!isRecord(value)) {
+    pushUnique(issues, "Data serah terima hasil produksi wajib diisi.");
+    return;
+  }
+  if (typeof value.giver !== "string" || !value.giver.trim()) {
+    pushUnique(issues, "Nama pemberi (SPV) pada serah terima wajib diisi.");
+  }
+  if (typeof value.receiver !== "string" || !value.receiver.trim()) {
+    pushUnique(issues, "Nama penerima (Admin Gudang) pada serah terima wajib diisi.");
+  }
+  const colCount = value.quantityColumnCount;
+  if (!Number.isInteger(colCount) || Number(colCount) < 1) {
+    pushUnique(issues, "Jumlah kolom pencatatan serah terima tidak valid.");
+    return;
+  }
+  if (!Array.isArray(value.items) || value.items.length === 0) {
+    pushUnique(issues, "Rincian hasil produksi pada serah terima kosong.");
+    return;
+  }
+
+  let hasQuantity = false;
+  const columnHasQty = new Array<boolean>(Number(colCount)).fill(false);
+  const seenTypes = new Set<string>();
+  for (const item of value.items) {
+    if (!isRecord(item)) {
+      pushUnique(issues, "Terdapat baris produk serah terima yang tidak valid.");
+      continue;
+    }
+    const rawType = item.productType;
+    const productType =
+      rawType === "Barang hasil jelek" ? "Jelek / Tertolak" : rawType;
+    if (
+      typeof productType !== "string" ||
+      !handoverProductTypes.includes(
+        productType as (typeof handoverProductTypes)[number],
+      )
+    ) {
+      pushUnique(issues, `Jenis produk serah terima tidak valid (${String(rawType)}).`);
+      continue;
+    }
+    if (seenTypes.has(productType)) {
+      pushUnique(issues, `Jenis produk "${productType}" tercatat lebih dari satu kali.`);
+    }
+    seenTypes.add(productType);
+
+    if (!Array.isArray(item.quantities) || item.quantities.length !== colCount) {
+      pushUnique(
+        issues,
+        `Baris "${productType}": jumlah kolom quantity tidak sesuai (${colCount} kolom).`,
+      );
+    } else {
+      for (const [colIdx, qty] of item.quantities.entries()) {
+        if (qty === null) continue;
+        if (typeof qty !== "number" || !Number.isSafeInteger(qty) || qty < 0) {
+          pushUnique(
+            issues,
+            `Baris "${productType}" kolom ${colIdx + 1}: quantity harus berupa bilangan bulat 0 atau lebih.`,
+          );
+        } else if (qty > 0) {
+          hasQuantity = true;
+          columnHasQty[colIdx] = true;
+        }
+      }
+    }
+    if (typeof item.notes !== "string" || item.notes.length > 2000) {
+      pushUnique(
+        issues,
+        `Baris "${productType}": keterangan tidak valid atau terlalu panjang (maks. 2000 karakter).`,
+      );
+    }
+  }
+
+  if (!hasQuantity) {
+    pushUnique(
+      issues,
+      "Rincian hasil produksi: isi minimal 1 quantity lebih dari 0.",
+    );
+  }
+
+  if (value.recordings !== undefined) {
+    if (!Array.isArray(value.recordings) || value.recordings.length !== colCount) {
+      pushUnique(
+        issues,
+        "Metadata jam/pemberi/penerima pencatatan tidak sesuai jumlah kolom quantity.",
+      );
+    } else {
+      for (const [idx, rec] of value.recordings.entries()) {
+        if (!isRecord(rec)) {
+          pushUnique(issues, `Metadata Pencatatan ${idx + 1} tidak valid.`);
+          continue;
+        }
+        const time = typeof rec.time === "string" ? rec.time.trim() : "";
+        const giver = typeof rec.giver === "string" ? rec.giver.trim() : "";
+        const receiver =
+          typeof rec.receiver === "string" ? rec.receiver.trim() : "";
+        const needsComplete =
+          columnHasQty[idx] || Boolean(time || giver || receiver);
+        if (!needsComplete) continue;
+
+        const missingParts: string[] = [];
+        if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+          missingParts.push("jam pencatatan (format HH:MM)");
+        }
+        if (!giver) missingParts.push("nama pemberi (SPV)");
+        if (!receiver) missingParts.push("nama penerima (Admin Gudang)");
+        if (missingParts.length > 0) {
+          pushUnique(
+            issues,
+            `Pencatatan ${idx + 1}: lengkapi ${missingParts.join(", ")}.`,
+          );
+        }
+      }
+    }
+  }
+}
+
+function diagnoseTapiocaProduction(
+  value: unknown,
+  requireComplete: boolean,
+  issues: string[],
+) {
+  if (!isRecord(value)) {
+    pushUnique(issues, "Data laporan produksi Tapioka tidak ditemukan.");
+    return;
+  }
+  const selected = Array.isArray(value.selectedProductTypes)
+    ? value.selectedProductTypes.filter((v): v is string =>
+        tapiocaProductTypes.includes(v as (typeof tapiocaProductTypes)[number]),
+      )
+    : value.selectedProductTypes === undefined
+      ? [...tapiocaProductTypes]
+      : [];
+  if (selected.length === 0) {
+    pushUnique(
+      issues,
+      "Varian produksi Tapioka: pilih minimal 1 varian yang diproduksi.",
+    );
+  }
+  const operators = Array.isArray(value.operatorNames)
+    ? value.operatorNames.filter((n) => typeof n === "string" && n.trim())
+    : [];
+  if (requireComplete && operators.length === 0) {
+    pushUnique(issues, "Operator mesin: isi minimal 1 nama operator.");
+  }
+
+  if (!Array.isArray(value.machineCounters)) {
+    pushUnique(issues, "Counter mesin per varian tidak valid.");
+  } else {
+    if (requireComplete && value.machineCounters.length === 0) {
+      pushUnique(issues, "Counter mesin per varian: isi minimal 1 baris mesin.");
+    }
+    const seenKeys = new Set<string>();
+    for (const [idx, row] of value.machineCounters.entries()) {
+      if (!isRecord(row)) {
+        pushUnique(issues, `Counter mesin baris ${idx + 1} tidak valid.`);
+        continue;
+      }
+      const pType = typeof row.productType === "string" ? row.productType : "";
+      const mNum = row.machineNumber;
+      const isError = row.isError === true;
+      if (!selected.includes(pType)) {
+        pushUnique(
+          issues,
+          `Counter mesin baris ${idx + 1}: varian "${pType || "-"}" tidak termasuk varian produksi yang dipilih.`,
+        );
+      }
+      if (
+        mNum !== null &&
+        (!Number.isSafeInteger(mNum) || Number(mNum) < 1 || Number(mNum) > 13)
+      ) {
+        pushUnique(
+          issues,
+          `Counter mesin baris ${idx + 1}: nomor mesin harus M1–M13.`,
+        );
+      } else if (typeof mNum === "number") {
+        const key = `${pType}:${mNum}`;
+        if (seenKeys.has(key)) {
+          pushUnique(
+            issues,
+            `Counter mesin: M${mNum} tercatat ganda pada varian ${pType}.`,
+          );
+        }
+        seenKeys.add(key);
+      } else if (requireComplete) {
+        pushUnique(
+          issues,
+          `Counter mesin baris ${idx + 1} (${pType}): nomor mesin belum dipilih.`,
+        );
+      }
+      const parsedCounter = parseNonNegativeAmount(row.counter, true);
+      if (parsedCounter === undefined) {
+        pushUnique(
+          issues,
+          `Counter mesin baris ${idx + 1}: angka counter harus bilangan bulat 0 atau lebih.`,
+        );
+      } else if (requireComplete && parsedCounter === null && !isError) {
+        const mLabel = typeof mNum === "number" ? `M${mNum}` : `baris ${idx + 1}`;
+        pushUnique(
+          issues,
+          `Counter mesin ${pType} (${mLabel}): isi nilai counter atau tandai Error.`,
+        );
+      }
+    }
+  }
+
+  if (!Array.isArray(value.staffAssignments)) {
+    pushUnique(issues, "Pembagian tugas staf tidak valid.");
+  } else {
+    if (requireComplete && value.staffAssignments.length === 0) {
+      pushUnique(issues, "Pembagian tugas staf: isi minimal 1 petugas.");
+    }
+    for (const [idx, row] of value.staffAssignments.entries()) {
+      if (!isRecord(row)) {
+        pushUnique(issues, `Pembagian tugas staf baris ${idx + 1} tidak valid.`);
+        continue;
+      }
+      const name = typeof row.name === "string" ? row.name.trim() : "";
+      const task = typeof row.task === "string" ? row.task : "";
+      const label = name || `baris ${idx + 1}`;
+      if (requireComplete && !name) {
+        pushUnique(issues, `Pembagian tugas staf baris ${idx + 1}: nama petugas wajib diisi.`);
+      }
+      if (task !== "tumpah" && row.machineNumber !== null) {
+        pushUnique(
+          issues,
+          `Pembagian tugas staf (${label}): mesin tumpah hanya boleh diisi untuk tugas Tumpah.`,
+        );
+      }
+      if (
+        task !== "packing" &&
+        (row.sewingMachineNumber !== null || row.color !== null)
+      ) {
+        pushUnique(
+          issues,
+          `Pembagian tugas staf (${label}): mesin jahit & warna benang hanya boleh diisi untuk tugas Packing.`,
+        );
+      }
+      if (requireComplete && task === "tumpah" && row.machineNumber === null) {
+        pushUnique(
+          issues,
+          `Tugas Tumpah (${label}): pilih nomor mesin tumpah.`,
+        );
+      }
+      if (
+        requireComplete &&
+        task === "packing" &&
+        (row.sewingMachineNumber === null ||
+          typeof row.color !== "string" ||
+          !row.color.trim())
+      ) {
+        const missing = [
+          row.sewingMachineNumber === null ? "mesin jahit (MJ)" : null,
+          typeof row.color !== "string" || !row.color.trim()
+            ? "warna benang"
+            : null,
+        ].filter(Boolean);
+        pushUnique(
+          issues,
+          `Tugas Packing (${label}): lengkapi ${missing.join(" & ")}.`,
+        );
+      }
+    }
+  }
+
+  if (
+    Array.isArray(value.plasticRollEntries) &&
+    value.plasticRollEntries.length > TAPIOCA_MAX_PLASTIC_ROLL_ENTRIES_TOTAL
+  ) {
+    pushUnique(
+      issues,
+      `Plastik roll melebihi batas maksimal ${TAPIOCA_MAX_PLASTIC_ROLL_ENTRIES_TOTAL} baris.`,
+    );
+  }
+  const parsedRollKg = parseNonNegativeAmount(value.plasticRollKilograms, false);
+  if (parsedRollKg === undefined) {
+    pushUnique(issues, "Berat plastik roll (kg) harus berupa angka 0 atau lebih.");
+  } else if (requireComplete && parsedRollKg === null) {
+    pushUnique(issues, "Plastik roll: isi minimal 1 berat roll (kg).");
+  }
+
+  if (Array.isArray(value.wasteRecords)) {
+    const seenWaste = new Set<number>();
+    for (const [idx, row] of value.wasteRecords.entries()) {
+      if (!isRecord(row)) continue;
+      const mNum = row.machineNumber;
+      const hasWaste =
+        (row.usedLeavesKg !== null && row.usedLeavesKg !== undefined) ||
+        (row.peSheets !== null && row.peSheets !== undefined);
+      if (typeof mNum === "number") {
+        if (seenWaste.has(mNum)) {
+          pushUnique(issues, `Catatan waste: mesin M${mNum} tercatat lebih dari satu kali.`);
+        }
+        seenWaste.add(mNum);
+      } else if (requireComplete && hasWaste) {
+        pushUnique(
+          issues,
+          `Catatan waste baris ${idx + 1}: pilih nomor mesin untuk data waste yang diisi.`,
+        );
+      }
+    }
+  }
+
+  if (!Array.isArray(value.products) || value.products.length !== selected.length) {
+    pushUnique(
+      issues,
+      "Hasil produksi Tapioka: jumlah baris hasil tidak sesuai varian yang dipilih.",
+    );
+  } else if (requireComplete) {
+    const hasOutput = value.products.some(
+      (row) => isRecord(row) && typeof row.sacks === "number" && row.sacks > 0,
+    );
+    if (!hasOutput) {
+      pushUnique(
+        issues,
+        "Hasil produksi: isi minimal 1 varian hasil produksi (zak > 0).",
+      );
+    }
+  }
+
+  if (Array.isArray(value.rawMaterials) && requireComplete) {
+    const hasMaterial = value.rawMaterials.some(
+      (row) =>
+        isRecord(row) &&
+        ((typeof row.kilograms === "number" && row.kilograms > 0) ||
+          (typeof row.sacks === "number" && row.sacks > 0)),
+    );
+    if (!hasMaterial) {
+      pushUnique(
+        issues,
+        "Bahan baku terpakai: isi minimal 1 bahan baku Tapioka (zak/kg > 0).",
+      );
+    }
+  }
+}
+
+function diagnoseMaizenaProduction(
+  value: unknown,
+  requireComplete: boolean,
+  issues: string[],
+) {
+  if (!isRecord(value)) {
+    pushUnique(issues, "Data laporan produksi Maizena RK tidak ditemukan.");
+    return;
+  }
+  if (requireComplete && (typeof value.operatorName !== "string" || !value.operatorName.trim())) {
+    pushUnique(issues, "Operator mesin Maizena RK wajib diisi.");
+  }
+  diagnoseMachineCounterRows(
+    value.machineCounters,
+    issues,
+    "Counter mesin Maizena RK",
+    requireComplete,
+  );
+  if (
+    Array.isArray(value.rollEntries) &&
+    value.rollEntries.length > MAIZENA_MAX_ROLL_ENTRIES_TOTAL
+  ) {
+    pushUnique(
+      issues,
+      `Roll plastik Maizena melebihi batas maksimal ${MAIZENA_MAX_ROLL_ENTRIES_TOTAL} baris.`,
+    );
+  }
+  const roll = parseNonNegativeAmount(value.maizenaRoll, true);
+  if (roll === undefined) {
+    pushUnique(issues, "Jumlah roll plastik Maizena tidak valid.");
+  } else if (requireComplete && (roll === null || roll <= 0)) {
+    pushUnique(issues, "Roll plastik Maizena: isi minimal 1 berat roll (kg).");
+  }
+  if (requireComplete && Array.isArray(value.products)) {
+    const hasOutput = value.products.some(
+      (p) =>
+        isRecord(p) &&
+        ((typeof p.kilograms === "number" && p.kilograms > 0) ||
+          (typeof p.dus === "number" && p.dus > 0)),
+    );
+    if (!hasOutput) {
+      pushUnique(issues, "Hasil produksi Maizena RK: isi minimal 1 produk (dus > 0).");
+    }
+  }
+  if (requireComplete && Array.isArray(value.rawMaterials)) {
+    const hasMat = value.rawMaterials.some(
+      (m) =>
+        isRecord(m) &&
+        ((typeof m.kilograms === "number" && m.kilograms > 0) ||
+          (typeof m.sacks === "number" && m.sacks > 0)),
+    );
+    if (!hasMat) {
+      pushUnique(issues, "Bahan baku terpakai Maizena RK: isi minimal 1 bahan (zak/kg > 0).");
+    }
+  }
+}
+
+function diagnoseSaguProduction(
+  value: unknown,
+  requireComplete: boolean,
+  issues: string[],
+) {
+  if (!isRecord(value)) {
+    pushUnique(issues, "Data laporan produksi Sagu tidak ditemukan.");
+    return;
+  }
+  const operators = Array.isArray(value.operatorNames)
+    ? value.operatorNames.filter((n) => typeof n === "string" && n.trim())
+    : [];
+  if (requireComplete && operators.length === 0) {
+    pushUnique(issues, "Operator mesin Sagu: isi minimal 1 nama operator.");
+  }
+  if (
+    requireComplete &&
+    (typeof value.responsibleName !== "string" || !value.responsibleName.trim())
+  ) {
+    pushUnique(issues, "Penanggung jawab produksi Sagu wajib diisi.");
+  }
+  diagnoseMachineCounterRows(
+    value.machineCounters,
+    issues,
+    "Counter mesin Sagu",
+    requireComplete,
+  );
+  if (
+    Array.isArray(value.rollEntries) &&
+    value.rollEntries.length > SAGU_MAX_ROLL_ENTRIES_TOTAL
+  ) {
+    pushUnique(
+      issues,
+      `Roll plastik Sagu melebihi batas maksimal ${SAGU_MAX_ROLL_ENTRIES_TOTAL} baris.`,
+    );
+  }
+  const hasRoll =
+    Array.isArray(value.rollCounts) && value.rollCounts.length > 0;
+  if (requireComplete && !hasRoll) {
+    pushUnique(issues, "Roll plastik Sagu: isi minimal 1 berat roll (kg).");
+  }
+  if (requireComplete && Array.isArray(value.products)) {
+    const hasOutput = value.products.some(
+      (p) => isRecord(p) && typeof p.dus === "number" && p.dus > 0,
+    );
+    if (!hasOutput) {
+      pushUnique(issues, "Hasil produksi Sagu: isi minimal 1 varian (dus > 0).");
+    }
+  }
+  if (requireComplete && Array.isArray(value.rawMaterials)) {
+    const hasMat = value.rawMaterials.some(
+      (m) =>
+        isRecord(m) &&
+        ((typeof m.kilograms === "number" && m.kilograms > 0) ||
+          (typeof m.sacks === "number" && m.sacks > 0)),
+    );
+    if (!hasMat) {
+      pushUnique(issues, "Bahan baku terpakai Sagu: isi minimal 1 bahan (zak/kg > 0).");
+    }
+  }
+}
+
+function diagnoseCinnamonProduction(
+  value: unknown,
+  requireComplete: boolean,
+  issues: string[],
+) {
+  if (!isRecord(value)) {
+    pushUnique(issues, "Data laporan produksi Kayu Manis tidak ditemukan.");
+    return;
+  }
+  const operators = Array.isArray(value.operatorNames)
+    ? value.operatorNames.filter((n) => typeof n === "string" && n.trim())
+    : [];
+  if (requireComplete && operators.length === 0) {
+    pushUnique(issues, "Operator mesin Kayu Manis: isi minimal 1 nama operator.");
+  }
+  diagnoseMachineCounterRows(
+    value.machineCounters,
+    issues,
+    "Counter mesin Kayu Manis",
+    requireComplete,
+  );
+  if (
+    requireComplete &&
+    (!Array.isArray(value.rollCounts) || value.rollCounts.length === 0)
+  ) {
+    pushUnique(issues, "Pencatatan roll Kayu Manis: isi minimal 1 baris roll.");
+  }
+  if (requireComplete && Array.isArray(value.products)) {
+    const hasOutput = value.products.some(
+      (p) => isRecord(p) && typeof p.dus === "number" && p.dus > 0,
+    );
+    if (!hasOutput) {
+      pushUnique(issues, "Hasil produksi Kayu Manis: isi minimal 1 merk (dus > 0).");
+    }
+  }
+  if (requireComplete && Array.isArray(value.rawMaterials)) {
+    const hasMat = value.rawMaterials.some(
+      (m) => isRecord(m) && typeof m.kilograms === "number" && m.kilograms > 0,
+    );
+    if (!hasMat) {
+      pushUnique(issues, "Bahan baku terpakai Kayu Manis: isi minimal 1 bahan (kg > 0).");
+    }
+  }
+}
+
+function diagnoseSiftingReport(value: unknown, issues: string[]) {
+  if (!isRecord(value)) {
+    pushUnique(issues, "Data laporan ayakan tidak ditemukan.");
+    return;
+  }
+  const staff = Array.isArray(value.staffNames)
+    ? value.staffNames.filter((s) => typeof s === "string" && s.trim())
+    : [];
+  if (staff.length === 0) {
+    pushUnique(issues, "Nama staff bagian ayakan wajib diisi minimal 1 orang.");
+  }
+  if (!Array.isArray(value.items) || value.items.length === 0) {
+    pushUnique(issues, "Daftar hasil ayakan wajib diisi minimal 1 baris.");
+    return;
+  }
+  const validUnits = new Set<string>(siftingOutputUnitOptions.map((o) => o.value));
+  for (const [idx, item] of value.items.entries()) {
+    if (!isRecord(item)) {
+      pushUnique(issues, `Hasil ayakan baris ${idx + 1} tidak valid.`);
+      continue;
+    }
+    if (typeof item.outputBrand !== "string" || !item.outputBrand.trim()) {
+      pushUnique(issues, `Hasil ayakan baris ${idx + 1}: jenis (Food / Non Food) wajib dipilih.`);
+    }
+    const out = item.siftedOutput;
+    if (
+      typeof out !== "number" ||
+      !Number.isFinite(out) ||
+      out < 0 ||
+      out > 9_999_999_999.99 ||
+      Number(out.toFixed(2)) !== out
+    ) {
+      pushUnique(
+        issues,
+        `Hasil ayakan baris ${idx + 1}: jumlah hasil harus berupa angka >= 0 (maks. 2 desimal).`,
+      );
+    }
+    if (typeof item.outputUnit !== "string" || !validUnits.has(item.outputUnit)) {
+      pushUnique(
+        issues,
+        `Hasil ayakan baris ${idx + 1}: satuan harus zak atau dus.`,
+      );
+    }
+  }
+}
+
+function diagnoseProductionWeighing(
+  value: unknown,
+  requireComplete: boolean,
+  issues: string[],
+) {
+  if (!isRecord(value) || !Array.isArray(value.products) || value.products.length === 0) {
+    pushUnique(issues, "Data timbangan hasil produksi kosong atau tidak valid.");
+    return;
+  }
+  let totalPallets = 0;
+  for (const product of value.products) {
+    if (!isRecord(product) || !Array.isArray(product.palletRecords)) {
+      pushUnique(issues, "Format data produk timbangan tidak valid.");
+      continue;
+    }
+    const productName =
+      typeof product.productType === "string" ? product.productType : "Produk";
+    const labels = new Set<string>();
+    for (const [idx, rec] of product.palletRecords.entries()) {
+      totalPallets += 1;
+      if (!isRecord(rec)) {
+        pushUnique(issues, `${productName} palet #${idx + 1} tidak valid.`);
+        continue;
+      }
+      const label =
+        typeof rec.palletLabel === "string" ? rec.palletLabel.trim() : "";
+      if (!label) {
+        pushUnique(issues, `${productName} palet #${idx + 1}: nomor/label palet wajib diisi.`);
+      } else if (label.length > 80) {
+        pushUnique(issues, `${productName} palet "${label.slice(0, 20)}...": label terlalu panjang (maks. 80 karakter).`);
+      } else {
+        const key = label.toLocaleLowerCase();
+        if (labels.has(key)) {
+          pushUnique(issues, `${productName}: nomor palet "${label}" tercatat ganda.`);
+        }
+        labels.add(key);
+      }
+      const qty = rec.quantityZak;
+      if (
+        typeof qty !== "number" ||
+        !Number.isSafeInteger(qty) ||
+        qty < 1 ||
+        qty > 9_999_999
+      ) {
+        pushUnique(
+          issues,
+          `${productName}${label ? ` (${label})` : ` palet #${idx + 1}`}: quantity zak harus bilangan bulat minimal 1.`,
+        );
+      }
+    }
+  }
+  if (requireComplete && totalPallets === 0) {
+    pushUnique(
+      issues,
+      "Timbangan hasil produksi: isi minimal 1 data palet sebelum mengirim laporan.",
+    );
+  }
+}
+
+function diagnoseProductionMaterialUsage(value: unknown, issues: string[]) {
+  if (!isRecord(value) || !Array.isArray(value.materials) || value.materials.length === 0) {
+    pushUnique(issues, "Data pemakaian bahan baku produksi tidak lengkap.");
+    return;
+  }
+  for (const material of value.materials) {
+    if (!isRecord(material) || !Array.isArray(material.machines)) {
+      pushUnique(issues, "Format daftar mesin pada pemakaian bahan baku tidak valid.");
+      continue;
+    }
+    const matLabel =
+      typeof material.materialType === "string"
+        ? material.materialType
+        : "Bahan baku";
+    if (material.machines.length !== 12 && material.machines.length !== 13) {
+      pushUnique(
+        issues,
+        `${matLabel}: jumlah mesin harus 12 atau 13 mesin.`,
+      );
+      continue;
+    }
+    for (const [mIdx, machine] of material.machines.entries()) {
+      if (!isRecord(machine)) continue;
+      const mLabel = `${matLabel} M${mIdx + 1}`;
+      const opening = parseNonNegativeAmount(machine.openingStock, true);
+      const used = parseNonNegativeAmount(machine.used, true);
+      const remaining = parseNonNegativeAmount(machine.remaining, true);
+      if (
+        opening === null ||
+        opening === undefined ||
+        used === null ||
+        used === undefined ||
+        remaining === null ||
+        remaining === undefined
+      ) {
+        pushUnique(
+          issues,
+          `${mLabel}: stok awal, terpakai, dan sisa harus berupa bilangan bulat 0 atau lebih.`,
+        );
+      }
+      if (!Array.isArray(machine.palletQuantities) || machine.palletQuantities.length !== 20) {
+        pushUnique(issues, `${mLabel}: jumlah kolom palet harus 20 kolom.`);
+      } else if (
+        machine.palletQuantities.some(
+          (q) => parseNonNegativeAmount(q, true) === null || parseNonNegativeAmount(q, true) === undefined,
+        )
+      ) {
+        pushUnique(
+          issues,
+          `${mLabel}: semua nilai palet harus berupa bilangan bulat 0 atau lebih.`,
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Validates a report submission and returns itemized Indonesian error details when invalid.
+ */
+export function validateReportSubmission(value: unknown): ReportValidationResult {
+  const report = parseReportSubmission(value);
+  if (report) return { ok: true, report };
+
+  const issues: string[] = [];
+  if (!isRecord(value)) {
+    return {
+      ok: false,
+      message: "Data laporan tidak lengkap atau tidak valid.",
+      issues: ["Format payload laporan harus berupa objek JSON yang valid."],
+    };
+  }
+
+  const {
+    reportName,
+    department,
+    divisionId,
+    reportTypeSlug,
+    productionTypeId,
+    reportDate,
+    submittedBy,
+    status,
+    machineUsage,
+    bagUsage,
+    productionHandover,
+    kanjiReworkHandover,
+    maizenaProduction,
+    saguProduction,
+    cinnamonProduction,
+    tapiocaProduction,
+    productionMaterialUsage,
+    productionWeighing,
+    siftingReport,
+  } = value;
+
+  if (typeof reportName !== "string" || !reportName.trim()) {
+    pushUnique(issues, "Nama laporan wajib diisi.");
+  }
+  if (
+    typeof department !== "string" ||
+    !departments.includes(department as Report["department"])
+  ) {
+    pushUnique(issues, "Departemen / bagian laporan tidak valid.");
+  }
+  if (
+    typeof divisionId !== "string" ||
+    !divisionIds.includes(divisionId as DivisionId)
+  ) {
+    pushUnique(issues, "Divisi laporan tidak valid.");
+  }
+  if (!isValidDate(reportDate)) {
+    pushUnique(issues, "Tanggal laporan wajib diisi dengan format tanggal yang valid (YYYY-MM-DD).");
+  }
+  if (typeof submittedBy !== "string" || !submittedBy.trim()) {
+    pushUnique(issues, "Nama pelapor wajib diisi (pastikan sesi login aktif).");
+  }
+  if (status !== "draft" && status !== "submitted") {
+    pushUnique(issues, "Status laporan harus draft atau submitted.");
+  }
+
+  const isSubmitted = status === "submitted";
+
+  if (reportTypeSlug === "pemakaian-benang") {
+    diagnoseMachineStockRows(machineUsage, "benang", true, issues);
+  }
+  if (reportTypeSlug === "pemakaian-karung") {
+    diagnoseMachineStockRows(bagUsage, "karung", false, issues);
+  }
+  if (reportTypeSlug === "serah-terima-hasil-produksi" || productionHandover !== undefined) {
+    diagnoseProductionHandover(productionHandover, issues);
+  }
+  if (reportTypeSlug === "pemakaian-bahan-baku-produksi" || productionMaterialUsage !== undefined) {
+    diagnoseProductionMaterialUsage(productionMaterialUsage, issues);
+  }
+  if (reportTypeSlug === "timbangan-hasil-produksi" || productionWeighing !== undefined) {
+    diagnoseProductionWeighing(productionWeighing, isSubmitted, issues);
+  }
+  if (reportTypeSlug === "laporan-ayakan" || siftingReport !== undefined) {
+    diagnoseSiftingReport(siftingReport, issues);
+  }
+  if (reportTypeSlug === "perbaikan-kanji" || kanjiReworkHandover !== undefined) {
+    const parsedKanji = parseKanjiReworkHandover(kanjiReworkHandover);
+    if (!parsedKanji) {
+      pushUnique(
+        issues,
+        "Data serah terima perbaikan kanji belum lengkap (pemberi, penerima, dan minimal 1 barang dengan jumlah > 0).",
+      );
+    } else if (isSubmitted && !parsedKanji.receiverConfirmed) {
+      pushUnique(issues, "Konfirmasi penerima gudang wajib dicentang sebelum mengirim laporan.");
+    }
+  }
+  if (
+    (typeof productionTypeId === "string" && productionTypeId.startsWith("tapioka-")) ||
+    tapiocaProduction !== undefined
+  ) {
+    diagnoseTapiocaProduction(tapiocaProduction, isSubmitted, issues);
+  }
+  if (productionTypeId === "maizena-rk" || maizenaProduction !== undefined) {
+    diagnoseMaizenaProduction(maizenaProduction, isSubmitted, issues);
+  }
+  if (productionTypeId === "sagu" || saguProduction !== undefined) {
+    diagnoseSaguProduction(saguProduction, isSubmitted, issues);
+  }
+  if (productionTypeId === "kayu-manis" || cinnamonProduction !== undefined) {
+    diagnoseCinnamonProduction(cinnamonProduction, isSubmitted, issues);
+  }
+
+  const cappedIssues =
+    issues.length > 12
+      ? [...issues.slice(0, 12), `...dan ${issues.length - 12} kesalahan lainnya.`]
+      : issues;
+
+  return {
+    ok: false,
+    message:
+      cappedIssues.length > 0
+        ? "Data laporan belum lengkap atau tidak valid — periksa bagian berikut:"
+        : "Data laporan tidak lengkap atau tidak valid. Periksa kembali semua kolom wajib sebelum menyimpan.",
+    issues: cappedIssues,
+  };
+}
+
+/**
+ * Validates a waste-material report submission with itemized Indonesian error details.
+ */
+export function validateWasteMaterialSubmission(
+  value: unknown,
+):
+  | { ok: true; submission: WasteMaterialSubmission }
+  | { ok: false; message: string; issues: string[] } {
+  const submission = parseWasteMaterialSubmission(value);
+  if (submission) return { ok: true, submission };
+
+  const issues: string[] = [];
+  if (!isRecord(value)) {
+    return {
+      ok: false,
+      message: "Data laporan barang bekas tidak valid.",
+      issues: ["Format payload laporan harus berupa objek JSON yang valid."],
+    };
+  }
+  const validDepartments = ["Produksi", "Gudang", "Operasional"];
+  if (!isValidDate(value.reportDate)) {
+    pushUnique(issues, "Tanggal laporan wajib diisi dengan format tanggal yang valid.");
+  }
+  if (typeof value.department !== "string" || !validDepartments.includes(value.department)) {
+    pushUnique(issues, "Bagian / divisi harus Produksi, Gudang, atau Operasional.");
+  }
+  if (value.status !== "draft" && value.status !== "submitted") {
+    pushUnique(issues, "Status laporan harus draft atau submitted.");
+  }
+  if (value.notes !== undefined && (typeof value.notes !== "string" || value.notes.length > 2000)) {
+    pushUnique(issues, "Catatan terlalu panjang (maks. 2000 karakter).");
+  }
+  if (!Array.isArray(value.materials) || value.materials.length === 0) {
+    pushUnique(issues, "Daftar barang bekas: isi minimal 1 jenis barang dengan jumlah lebih dari 0.");
+  } else {
+    const seen = new Set<string>();
+    for (const [idx, item] of value.materials.entries()) {
+      if (!isRecord(item)) {
+        pushUnique(issues, `Barang bekas baris ${idx + 1} tidak valid.`);
+        continue;
+      }
+      const name = typeof item.itemName === "string" ? item.itemName : "";
+      if (!wasteMaterialTypes.includes(name as (typeof wasteMaterialTypes)[number])) {
+        pushUnique(issues, `Baris ${idx + 1}: jenis barang "${name || "-"}" tidak dikenali.`);
+      } else if (seen.has(name)) {
+        pushUnique(issues, `Barang "${name}" tercatat lebih dari satu kali.`);
+      } else {
+        seen.add(name);
+      }
+      const qty = item.quantity;
+      if (
+        typeof qty !== "number" ||
+        !Number.isFinite(qty) ||
+        qty <= 0 ||
+        qty > 9_999_999_999.99 ||
+        Number(qty.toFixed(2)) !== qty
+      ) {
+        pushUnique(
+          issues,
+          `${name || `Baris ${idx + 1}`}: jumlah harus lebih dari 0 dengan maksimal 2 angka desimal.`,
+        );
+      }
+      if (item.quantityUnit !== "kg" && item.quantityUnit !== "bal") {
+        pushUnique(
+          issues,
+          `${name || `Baris ${idx + 1}`}: satuan harus kg atau bal.`,
+        );
+      }
+    }
+  }
+
+  return {
+    ok: false,
+    message:
+      issues.length > 0
+        ? "Data laporan barang bekas belum lengkap atau tidak valid — periksa bagian berikut:"
+        : "Tanggal, bagian, status, atau detail barang tidak valid.",
+    issues,
+  };
+}

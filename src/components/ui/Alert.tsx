@@ -56,3 +56,31 @@ export function Alert({
     </div>
   );
 }
+
+export function FormErrorAlert({
+  message,
+  details = [],
+  className = "",
+}: {
+  message: string;
+  details?: string[];
+  className?: string;
+}) {
+  if (!message && details.length === 0) return null;
+  return (
+    <Alert tone="danger" className={className}>
+      {message && (
+        <p className={details.length > 0 ? "font-semibold" : undefined}>
+          {message}
+        </p>
+      )}
+      {details.length > 0 && (
+        <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs">
+          {details.map((item, index) => (
+            <li key={`${index}-${item}`}>{item}</li>
+          ))}
+        </ul>
+      )}
+    </Alert>
+  );
+}
