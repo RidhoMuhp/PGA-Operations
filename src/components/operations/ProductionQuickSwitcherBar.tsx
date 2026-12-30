@@ -7,6 +7,7 @@ import {
   getLocalDateString,
   isTapiocaProductionTypeId,
 } from "@/data/mockOperations";
+import { useLocalFormDraftKeys } from "@/lib/useFormDraftAutoSave";
 import type { OperationsReport } from "@/types/operations";
 
 export type SwitcherItemKey =
@@ -28,6 +29,8 @@ export interface SwitcherNavItem {
   group: "production" | "daily";
   href: string;
   workspaceHref?: string;
+  /** Local auto-save storage keys associated with this form page (new report mode). */
+  draftKeys: readonly string[];
 }
 
 export const PRODUCTION_SWITCHER_ITEMS: readonly SwitcherNavItem[] = [
@@ -38,6 +41,7 @@ export const PRODUCTION_SWITCHER_ITEMS: readonly SwitcherNavItem[] = [
     group: "production",
     href: "/divisions/production/tapioka-1kg/reports/new",
     workspaceHref: "/divisions/production/tapioka-1kg",
+    draftKeys: ["production:tapioka:new"],
   },
   {
     key: "sagu",
@@ -46,6 +50,7 @@ export const PRODUCTION_SWITCHER_ITEMS: readonly SwitcherNavItem[] = [
     group: "production",
     href: "/divisions/production/sagu/reports/new",
     workspaceHref: "/divisions/production/sagu",
+    draftKeys: ["production:sagu:new"],
   },
   {
     key: "maizena-rk",
@@ -54,6 +59,7 @@ export const PRODUCTION_SWITCHER_ITEMS: readonly SwitcherNavItem[] = [
     group: "production",
     href: "/divisions/production/maizena-rk/reports/new",
     workspaceHref: "/divisions/production/maizena-rk",
+    draftKeys: ["production:maizena-rk:new"],
   },
   {
     key: "kayu-manis",
@@ -62,6 +68,7 @@ export const PRODUCTION_SWITCHER_ITEMS: readonly SwitcherNavItem[] = [
     group: "production",
     href: "/divisions/production/kayu-manis/reports/new",
     workspaceHref: "/divisions/production/kayu-manis",
+    draftKeys: ["production:kayu-manis:new"],
   },
   {
     key: "timbangan-hasil-produksi",
@@ -69,6 +76,7 @@ export const PRODUCTION_SWITCHER_ITEMS: readonly SwitcherNavItem[] = [
     shortLabel: "Timbangan",
     group: "daily",
     href: "/divisions/production/forms/timbangan-hasil-produksi",
+    draftKeys: ["weighing:new"],
   },
   {
     key: "pemakaian-bahan-baku-produksi",
@@ -76,6 +84,7 @@ export const PRODUCTION_SWITCHER_ITEMS: readonly SwitcherNavItem[] = [
     shortLabel: "Bahan Baku",
     group: "daily",
     href: "/divisions/production/forms/pemakaian-bahan-baku-produksi",
+    draftKeys: ["material-usage:new"],
   },
   {
     key: "laporan-ayakan",
@@ -83,6 +92,7 @@ export const PRODUCTION_SWITCHER_ITEMS: readonly SwitcherNavItem[] = [
     shortLabel: "Waste",
     group: "daily",
     href: "/divisions/production/forms/laporan-ayakan",
+    draftKeys: ["sifting:new", "waste-material:new"],
   },
   {
     key: "pemakaian-benang",
@@ -90,6 +100,7 @@ export const PRODUCTION_SWITCHER_ITEMS: readonly SwitcherNavItem[] = [
     shortLabel: "Benang",
     group: "daily",
     href: "/divisions/production/forms/pemakaian-benang",
+    draftKeys: ["machine-usage:benang:new"],
   },
   {
     key: "pemakaian-karung",
@@ -97,6 +108,7 @@ export const PRODUCTION_SWITCHER_ITEMS: readonly SwitcherNavItem[] = [
     shortLabel: "Karung",
     group: "daily",
     href: "/divisions/production/forms/pemakaian-karung",
+    draftKeys: ["machine-usage:karung:new"],
   },
   {
     key: "serah-terima-hasil-produksi",
@@ -104,8 +116,20 @@ export const PRODUCTION_SWITCHER_ITEMS: readonly SwitcherNavItem[] = [
     shortLabel: "Serah Terima",
     group: "daily",
     href: "/divisions/production/forms/serah-terima-hasil-produksi",
+    draftKeys: ["production-handover:new"],
   },
 ];
+
+export function getLocalDraftKeysForProductionTarget(
+  keyOrTypeOrSlug: string,
+): readonly string[] {
+  const normalized =
+    normalizeSwitcherKeyFromProductionType(keyOrTypeOrSlug) ??
+    normalizeSwitcherKeyFromSlug(keyOrTypeOrSlug);
+  if (!normalized) return [];
+  const item = PRODUCTION_SWITCHER_ITEMS.find((entry) => entry.key === normalized);
+  return item?.draftKeys ?? [];
+}
 
 export function normalizeSwitcherKeyFromProductionType(
   typeId: string,
@@ -206,16 +230,24 @@ export default function ProductionQuickSwitcherBar({
   mode?: "form" | "workspace";
 }) {
   const { data, ready } = useOperations();
+  const localDraftKeys = useLocalFormDraftKeys();
   const targetDate = reportDate || getLocalDateString();
 
   const statusByKey = new Map<SwitcherItemKey, DailyStatus>();
+  const localDraftByKey = new Map<SwitcherItemKey, boolean>();
   let completedCount = 0;
+  let localDraftCount = 0;
   for (const item of PRODUCTION_SWITCHER_ITEMS) {
     const st = ready
       ? getDailyStatusForKey(data.reports, item.key, targetDate)
       : "none";
+    const hasLocalDraft = item.draftKeys.some((draftKey) =>
+      localDraftKeys.has(draftKey),
+    );
     statusByKey.set(item.key, st);
+    localDraftByKey.set(item.key, hasLocalDraft);
     if (st === "submitted") completedCount += 1;
+    if (hasLocalDraft) localDraftCount += 1;
   }
 
   const nextTarget = ready
@@ -232,6 +264,7 @@ export default function ProductionQuickSwitcherBar({
   const renderPill = (item: SwitcherNavItem) => {
     const isActive = activeKey === item.key;
     const st = statusByKey.get(item.key) ?? "none";
+    const hasLocalDraft = localDraftByKey.get(item.key) ?? false;
     const href =
       mode === "workspace" && item.workspaceHref
         ? item.workspaceHref
@@ -241,20 +274,34 @@ export default function ProductionQuickSwitcherBar({
       <Link
         key={item.key}
         href={href}
+        title={
+          hasLocalDraft
+            ? `${item.label} · Ada draft lokal tersimpan di browser`
+            : item.label
+        }
         className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
           isActive
             ? "border-navy-900 bg-navy-900 text-white shadow-2xs"
-            : st === "submitted"
-              ? "border-emerald-200 bg-emerald-50/80 text-emerald-900 hover:border-emerald-300 hover:bg-emerald-100/70"
-              : st === "draft"
-                ? "border-amber-200 bg-amber-50/80 text-amber-900 hover:border-amber-300 hover:bg-amber-100/70"
-                : "border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:bg-brand-50/50 hover:text-brand-800"
+            : hasLocalDraft && st !== "submitted"
+              ? "border-sky-300 bg-sky-50/90 text-sky-950 hover:border-sky-400 hover:bg-sky-100/80"
+              : st === "submitted"
+                ? "border-emerald-200 bg-emerald-50/80 text-emerald-900 hover:border-emerald-300 hover:bg-emerald-100/70"
+                : st === "draft"
+                  ? "border-amber-200 bg-amber-50/80 text-amber-900 hover:border-amber-300 hover:bg-amber-100/70"
+                  : "border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:bg-brand-50/50 hover:text-brand-800"
         }`}
       >
         {st === "submitted" ? (
           <CheckCircle2
             size={13}
             className={isActive ? "text-emerald-300" : "text-emerald-600"}
+            aria-hidden="true"
+          />
+        ) : hasLocalDraft ? (
+          <span
+            className={`h-2 w-2 shrink-0 rounded-full ${
+              isActive ? "bg-sky-300" : "bg-sky-500"
+            }`}
             aria-hidden="true"
           />
         ) : st === "draft" ? (
@@ -271,6 +318,17 @@ export default function ProductionQuickSwitcherBar({
           />
         )}
         <span>{item.shortLabel}</span>
+        {hasLocalDraft && (
+          <span
+            className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
+              isActive
+                ? "bg-sky-400/25 text-sky-100"
+                : "bg-sky-100 text-sky-800"
+            }`}
+          >
+            Draft lokal
+          </span>
+        )}
       </Link>
     );
   };
@@ -286,6 +344,12 @@ export default function ProductionQuickSwitcherBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          {localDraftCount > 0 && (
+            <span className="tabular inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-800">
+              <span className="h-1.5 w-1.5 rounded-full bg-sky-500" aria-hidden="true" />
+              {localDraftCount} draft lokal
+            </span>
+          )}
           <span className="tabular rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
             {ready ? `${completedCount}/${PRODUCTION_SWITCHER_ITEMS.length} selesai (${targetDate})` : "Memuat..."}
           </span>

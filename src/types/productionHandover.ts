@@ -8,6 +8,7 @@ export const handoverProductTypes = [
   "Maizena 200 gr",
   "Maizena 1 kg",
   "Sagu Merpati",
+  "Total Kanji Perbaikan",
 ] as const;
 
 export type HandoverProductType = (typeof handoverProductTypes)[number];

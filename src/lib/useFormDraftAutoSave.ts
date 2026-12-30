@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 export interface StoredDraftEnvelope<T> {
   version: 1;
@@ -9,6 +16,16 @@ export interface StoredDraftEnvelope<T> {
 }
 
 export const DRAFT_KEY_PREFIX = "pga_form_draft_v1:";
+const LOCAL_DRAFT_CHANGE_EVENT = "pga:form-draft-change";
+
+function emitLocalDraftChange(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.dispatchEvent(new Event(LOCAL_DRAFT_CHANGE_EVENT));
+  } catch {
+    // Ignore event dispatch errors
+  }
+}
 
 export function formatDraftClock(iso: string): string {
   const date = new Date(iso);
@@ -82,6 +99,7 @@ export function writeStoredFormDraft<T>(
   };
   try {
     store.setItem(fullKey, JSON.stringify(envelope));
+    if (!storage) emitLocalDraftChange();
     return savedAt;
   } catch {
     return null;
@@ -100,9 +118,84 @@ export function removeStoredFormDraft(
     : `${DRAFT_KEY_PREFIX}${storageKey}`;
   try {
     store.removeItem(fullKey);
+    if (!storage) emitLocalDraftChange();
   } catch {
     // Ignore storage access errors
   }
+}
+
+/**
+ * Lists all valid auto-saved draft storage keys (without prefix) currently stored
+ * in localStorage (e.g. "production:maizena-rk:new", "material-usage:new").
+ */
+export function listStoredFormDraftKeys(
+  storage?: Pick<Storage, "length" | "key" | "getItem">,
+): Set<string> {
+  const result = new Set<string>();
+  const store =
+    storage ?? (typeof window !== "undefined" ? window.localStorage : undefined);
+  if (!store) return result;
+  try {
+    for (let i = 0; i < store.length; i += 1) {
+      const fullKey = store.key(i);
+      if (!fullKey || !fullKey.startsWith(DRAFT_KEY_PREFIX)) continue;
+      if (readStoredFormDraft(fullKey, undefined, store)) {
+        result.add(fullKey.slice(DRAFT_KEY_PREFIX.length));
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return result;
+}
+
+const EMPTY_DRAFT_KEYS: ReadonlySet<string> = new Set();
+let cachedDraftKeysFingerprint = "";
+let cachedDraftKeysSet: ReadonlySet<string> = EMPTY_DRAFT_KEYS;
+
+function getClientDraftKeysSnapshot(): ReadonlySet<string> {
+  if (typeof window === "undefined") return EMPTY_DRAFT_KEYS;
+  const keys = listStoredFormDraftKeys();
+  const sorted = Array.from(keys).sort();
+  const fingerprint = sorted.join("\u0000");
+  if (fingerprint !== cachedDraftKeysFingerprint) {
+    cachedDraftKeysFingerprint = fingerprint;
+    cachedDraftKeysSet = sorted.length > 0 ? new Set(sorted) : EMPTY_DRAFT_KEYS;
+  }
+  return cachedDraftKeysSet;
+}
+
+function getServerDraftKeysSnapshot(): ReadonlySet<string> {
+  return EMPTY_DRAFT_KEYS;
+}
+
+function subscribeLocalDraftKeys(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const handleVisibility = () => {
+    if (document.visibilityState === "visible") onStoreChange();
+  };
+  window.addEventListener(LOCAL_DRAFT_CHANGE_EVENT, onStoreChange);
+  window.addEventListener("storage", onStoreChange);
+  window.addEventListener("focus", onStoreChange);
+  document.addEventListener("visibilitychange", handleVisibility);
+  return () => {
+    window.removeEventListener(LOCAL_DRAFT_CHANGE_EVENT, onStoreChange);
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener("focus", onStoreChange);
+    document.removeEventListener("visibilitychange", handleVisibility);
+  };
+}
+
+/**
+ * Hydration-safe hook that reactively returns the set of active local draft
+ * storageKeys (without prefix) in this browser.
+ */
+export function useLocalFormDraftKeys(): ReadonlySet<string> {
+  return useSyncExternalStore(
+    subscribeLocalDraftKeys,
+    getClientDraftKeysSnapshot,
+    getServerDraftKeysSnapshot,
+  );
 }
 
 export interface UseFormDraftAutoSaveOptions<T> {

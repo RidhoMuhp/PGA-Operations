@@ -1675,7 +1675,8 @@ export function parseProductionHandover(value: unknown): ProductionHandover | nu
     !Number.isInteger(quantityColumnCount) ||
     Number(quantityColumnCount) < 1 ||
     !Array.isArray(items) ||
-    items.length !== handoverProductTypes.length
+    items.length < handoverProductTypes.length - 1 ||
+    items.length > handoverProductTypes.length
   ) {
     return null;
   }
@@ -1731,10 +1732,25 @@ export function parseProductionHandover(value: unknown): ProductionHandover | nu
     });
   }
 
-  if (!hasQuantity || itemsByType.size !== handoverProductTypes.length) return null;
+  // Backward compatibility: older saved reports had 7 items before "Total Kanji Perbaikan" was added.
+  const requiredLegacyCount = handoverProductTypes.length - 1;
+  const missingOnlyKanjiRework =
+    itemsByType.size === requiredLegacyCount &&
+    !itemsByType.has("Total Kanji Perbaikan");
+  if (
+    !hasQuantity ||
+    (itemsByType.size !== handoverProductTypes.length && !missingOnlyKanjiRework)
+  ) {
+    return null;
+  }
 
-  const parsedItems = handoverProductTypes.map((productType) =>
-    itemsByType.get(productType)!,
+  const parsedItems = handoverProductTypes.map(
+    (productType) =>
+      itemsByType.get(productType) ?? {
+        productType,
+        quantities: Array.from({ length: Number(quantityColumnCount) }, () => null),
+        notes: "",
+      },
   );
   let parsedRecordings: ProductionHandover["recordings"];
   if (recordings !== undefined) {

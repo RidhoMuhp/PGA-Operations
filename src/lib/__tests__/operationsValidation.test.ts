@@ -1023,4 +1023,51 @@ describe("operationsValidation", () => {
       isError: true,
     });
   });
+
+  it("supports Total Kanji Perbaikan in ProductionHandover and preserves backward compatibility with legacy 7-item reports", () => {
+    const legacySevenItems = handoverProductTypes
+      .filter((t) => t !== "Total Kanji Perbaikan")
+      .map((productType, idx) => ({
+        productType,
+        quantities: [idx === 0 ? 15 : null],
+        notes: "",
+      }));
+
+    const parsedLegacy = parseProductionHandover({
+      giver: "SPV",
+      receiver: "Admin Gudang",
+      quantityColumnCount: 1,
+      items: legacySevenItems,
+    });
+    expect(parsedLegacy).not.toBeNull();
+    expect(parsedLegacy?.items).toHaveLength(handoverProductTypes.length);
+    expect(
+      parsedLegacy?.items.find((i) => i.productType === "Total Kanji Perbaikan"),
+    ).toEqual({
+      productType: "Total Kanji Perbaikan",
+      quantities: [null],
+      notes: "",
+    });
+
+    const parsedWithRework = parseProductionHandover({
+      giver: "SPV",
+      receiver: "Admin Gudang",
+      quantityColumnCount: 1,
+      items: handoverProductTypes.map((productType) => ({
+        productType,
+        quantities: [productType === "Total Kanji Perbaikan" ? 8 : null],
+        notes: productType === "Total Kanji Perbaikan" ? "Hasil repack" : "",
+      })),
+    });
+    expect(parsedWithRework).not.toBeNull();
+    expect(
+      parsedWithRework?.items.find(
+        (i) => i.productType === "Total Kanji Perbaikan",
+      ),
+    ).toEqual({
+      productType: "Total Kanji Perbaikan",
+      quantities: [8],
+      notes: "Hasil repack",
+    });
+  });
 });

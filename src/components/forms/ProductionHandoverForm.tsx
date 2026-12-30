@@ -89,8 +89,9 @@ export default function ProductionHandoverForm({
       });
     },
   );
-  const [products, setProducts] = useState<ProductValues[]>(() =>
-    handoverProductTypes.map((productType) => {
+  const [products, setProducts] = useState<ProductValues[]>(() => {
+    const columnCount = initialReport?.productionHandover?.quantityColumnCount ?? 1;
+    return handoverProductTypes.map((productType) => {
       const saved = initialReport?.productionHandover?.items.find(
         (item) => item.productType === productType,
       );
@@ -99,11 +100,11 @@ export default function ProductionHandoverForm({
         quantities:
           saved?.quantities.map((quantity) =>
             quantity === null ? "" : String(quantity),
-          ) ?? [""],
+          ) ?? Array.from({ length: columnCount }, () => ""),
         notes: saved?.notes ?? "",
       };
-    }),
-  );
+    });
+  });
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [pullNotice, setPullNotice] = useState("");
@@ -131,7 +132,24 @@ export default function ProductionHandoverForm({
         setRecordings(draft.recordings);
       }
       if (Array.isArray(draft.products) && draft.products.length > 0) {
-        setProducts(draft.products);
+        const colCount =
+          Array.isArray(draft.recordings) && draft.recordings.length > 0
+            ? draft.recordings.length
+            : (draft.products[0]?.quantities?.length ?? 1);
+        setProducts(
+          handoverProductTypes.map((productType) => {
+            const found = draft.products.find(
+              (item) => item.productType === productType,
+            );
+            return (
+              found ?? {
+                productType,
+                quantities: Array.from({ length: colCount }, () => ""),
+                notes: "",
+              }
+            );
+          }),
+        );
       }
     },
   });
@@ -184,6 +202,21 @@ export default function ProductionHandoverForm({
           } else if (item.productType === "Tepung Tapioka 2 kg") {
             addTotal("2 kg", item.sacks);
           }
+        }
+      }
+      if (report.tapiocaProduction?.kanjiReworkProducts) {
+        let reworkTotal = 0;
+        for (const item of report.tapiocaProduction.kanjiReworkProducts) {
+          if (
+            typeof item.totalResult === "number" &&
+            Number.isFinite(item.totalResult) &&
+            item.totalResult > 0
+          ) {
+            reworkTotal += item.totalResult;
+          }
+        }
+        if (reworkTotal > 0) {
+          addTotal("Total Kanji Perbaikan", Math.round(reworkTotal));
         }
       }
       if (report.maizenaProduction?.products) {

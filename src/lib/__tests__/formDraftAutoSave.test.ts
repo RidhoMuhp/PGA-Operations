@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DRAFT_KEY_PREFIX,
   formatDraftClock,
+  listStoredFormDraftKeys,
   readStoredFormDraft,
   removeStoredFormDraft,
   writeStoredFormDraft,
@@ -9,10 +10,14 @@ import {
 
 function createMemoryStorage(): Pick<
   Storage,
-  "getItem" | "setItem" | "removeItem"
+  "length" | "key" | "getItem" | "setItem" | "removeItem"
 > {
   const map = new Map<string, string>();
   return {
+    get length() {
+      return map.size;
+    },
+    key: (index: number) => Array.from(map.keys())[index] ?? null,
     getItem: (key: string) => map.get(key) ?? null,
     setItem: (key: string, value: string) => {
       map.set(key, value);
@@ -85,6 +90,25 @@ describe("useFormDraftAutoSave storage helpers", () => {
         storage,
       ),
     ).toBeNull();
+  });
+
+  it("lists only valid local draft keys stripped of prefix and updates on removal", () => {
+    const storage = createMemoryStorage();
+    storage.setItem("unrelated_key", "hello");
+    storage.setItem(`${DRAFT_KEY_PREFIX}broken:new`, "{invalid");
+    writeStoredFormDraft("production:maizena-rk:new", { dus: "10" }, storage);
+    writeStoredFormDraft("sifting:new", { items: [] }, storage);
+
+    const listed = listStoredFormDraftKeys(storage);
+    expect(Array.from(listed).sort()).toEqual([
+      "production:maizena-rk:new",
+      "sifting:new",
+    ]);
+
+    removeStoredFormDraft("sifting:new", storage);
+    expect(Array.from(listStoredFormDraftKeys(storage))).toEqual([
+      "production:maizena-rk:new",
+    ]);
   });
 
   it("formats valid ISO timestamps and returns empty string for invalid values", () => {
