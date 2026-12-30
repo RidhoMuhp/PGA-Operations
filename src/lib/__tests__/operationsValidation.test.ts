@@ -877,17 +877,25 @@ describe("operationsValidation", () => {
     });
     expect(invalidTapiocaRework).toBeNull();
 
-    // Validate shortage (Kurang) & surplus (Lebih) with used = opening + added - remaining
-    const bagWithDiff = machineUsageSlots.map((slot, idx) => ({
-      machine: slot.machine,
-      variant: slot.variant,
-      openingStock: 10,
-      added: 5,
-      remaining: 9,
-      used: 6,
-      shortage: idx === 0 ? 2 : 0,
-      surplus: idx === 1 ? 3 : 0,
-    }));
+    // Validate shortage (Kurang = added - shortage) & surplus (Lebih = added + surplus)
+    // Formula: used = openingStock + added - shortage + surplus - remaining
+    const bagWithDiff = machineUsageSlots.map((slot, idx) => {
+      const shortage = idx === 0 ? 2 : 0;
+      const surplus = idx === 1 ? 3 : 0;
+      const openingStock = 10;
+      const added = 5;
+      const remaining = 9;
+      return {
+        machine: slot.machine,
+        variant: slot.variant,
+        openingStock,
+        added,
+        remaining,
+        used: openingStock + added - shortage + surplus - remaining,
+        shortage,
+        surplus,
+      };
+    });
     const validBag = parseReportSubmission({
       reportName: "Pemakaian Karung",
       department: "Produksi",
@@ -903,11 +911,18 @@ describe("operationsValidation", () => {
       openingStock: 10,
       added: 5,
       remaining: 9,
-      used: 6,
+      used: 4,
       shortage: 2,
       surplus: 0,
     });
-    expect(validBag?.bagUsage?.[1]?.surplus).toBe(3);
+    expect(validBag?.bagUsage?.[1]).toMatchObject({
+      openingStock: 10,
+      added: 5,
+      remaining: 9,
+      used: 9,
+      shortage: 0,
+      surplus: 3,
+    });
 
     const invalidBagShortage = parseReportSubmission({
       reportName: "Pemakaian Karung",
@@ -922,5 +937,90 @@ describe("operationsValidation", () => {
       ),
     });
     expect(invalidBagShortage).toBeNull();
+  });
+
+  it("allows counter machine isError flag (with optional null counter) on submitted production reports across all 4 lines", () => {
+    const submittedMaizena = parseReportSubmission({
+      reportName: "Laporan Produksi Harian Maizena RK 1 kg",
+      department: "Produksi",
+      divisionId: "production",
+      productionTypeId: "maizena-rk",
+      reportTypeSlug: "maizena-rk",
+      reportDate: "2026-12-30",
+      submittedBy: "SPV Produksi",
+      status: "submitted",
+      maizenaProduction: {
+        selectedProductTypes: ["Maizena Rumah Kelinci 1 kg"],
+        operatorName: "Budi",
+        technicianName: "",
+        machineCounters: [{ machineNumber: 3, counter: null, isError: true }],
+        productionStaffNames: ["Andi"],
+        maizenaRoll: 1,
+        maizenaRollKilograms: 10,
+        products: [
+          { productType: "Maizena Rumah Kelinci 1 kg", kilograms: null, dus: 20 },
+        ],
+        rawMaterials: [{ materialType: "Mekar Mas", kilograms: 50, sacks: 2 }],
+      },
+    });
+    expect(submittedMaizena).not.toBeNull();
+    expect(submittedMaizena?.maizenaProduction?.machineCounters[0]).toEqual({
+      machineNumber: 3,
+      counter: null,
+      isError: true,
+    });
+
+    const submittedTapioca = parseReportSubmission({
+      reportName: "Laporan Produksi Harian Tepung Tapioka 1 kg",
+      department: "Produksi",
+      divisionId: "production",
+      productionTypeId: "tapioka-1kg",
+      reportTypeSlug: "tapioka-1kg",
+      reportDate: "2026-12-30",
+      submittedBy: "SPV Produksi",
+      status: "submitted",
+      tapiocaProduction: {
+        selectedProductTypes: ["Tepung Tapioka 1 kg"],
+        operatorNames: ["Budi"],
+        technicianNames: [],
+        machineCounters: [
+          {
+            productType: "Tepung Tapioka 1 kg",
+            machineNumber: 4,
+            counter: null,
+            isError: true,
+          },
+        ],
+        staffAssignments: [
+          {
+            name: "Sari",
+            task: "packing",
+            machineNumber: null,
+            sewingMachineNumber: 2,
+            color: "Hijau",
+          },
+        ],
+        conveyorCounter: null,
+        counterDifference: null,
+        plasticRollCount: 1,
+        plasticRollKilograms: 12,
+        wasteTotals: {
+          rejectSheets: null,
+          wastePeKg: null,
+          wasteCoverRollKg: null,
+          wasteCardboardRollKg: null,
+        },
+        wasteRecords: [],
+        products: [{ productType: "Tepung Tapioka 1 kg", sacks: 40 }],
+        rawMaterials: [{ materialType: "Tapioka", kilograms: 500, sacks: 10 }],
+      },
+    });
+    expect(submittedTapioca).not.toBeNull();
+    expect(submittedTapioca?.tapiocaProduction?.machineCounters[0]).toEqual({
+      productType: "Tepung Tapioka 1 kg",
+      machineNumber: 4,
+      counter: null,
+      isError: true,
+    });
   });
 });

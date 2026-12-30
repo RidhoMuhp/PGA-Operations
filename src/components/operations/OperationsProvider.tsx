@@ -178,10 +178,22 @@ function isMachineStockUsage(value: unknown): value is MachineStockUsage[] {
       Number.isInteger(row.added) &&
       Number.isInteger(row.used) &&
       Number.isInteger(row.remaining) &&
+      (row.shortage === undefined ||
+        (Number.isInteger(row.shortage) && Number(row.shortage) >= 0)) &&
+      (row.surplus === undefined ||
+        (Number.isInteger(row.surplus) && Number(row.surplus) >= 0)) &&
       Number(row.openingStock) >= 0 &&
       Number(row.added) >= 0 &&
       Number(row.used) >= 0 &&
-      Number(row.remaining) === Number(row.openingStock) + Number(row.added) - Number(row.used),
+      Number(row.remaining) >= 0 &&
+      (Number(row.used) ===
+        Number(row.openingStock) +
+          Number(row.added) -
+          Number(row.shortage ?? 0) +
+          Number(row.surplus ?? 0) -
+          Number(row.remaining) ||
+        Number(row.remaining) ===
+          Number(row.openingStock) + Number(row.added) - Number(row.used)),
   );
   if (!rowsValid) return false;
   const matchesGrouped =

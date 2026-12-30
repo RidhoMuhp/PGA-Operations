@@ -29,6 +29,8 @@ export interface MaizenaRawMaterialUsage {
 export interface MaizenaMachineCounter {
   machineNumber: number | null;
   counter: number | null;
+  /** True bila mesin mengalami masalah / error. */
+  isError?: boolean;
 }
 
 export const maizenaRollVariants = ["1 kg", "200 gr"] as const;

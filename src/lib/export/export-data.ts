@@ -352,6 +352,7 @@ function buildSaguSheets(reports: OperationsReport[]): ExportSheetDefinition[] {
           reportDate: formatIdDate(report.reportDate),
           machine: counter.machineNumber ? `M${counter.machineNumber}` : "—",
           counter: counter.counter,
+          machineStatus: counter.isError ? "Error" : "Normal",
         });
       }
     }
@@ -403,6 +404,7 @@ function buildSaguSheets(reports: OperationsReport[]): ExportSheetDefinition[] {
         { key: "reportDate", header: "Tanggal", type: "date", width: 15 },
         { key: "machine", header: "Mesin", width: 12 },
         { key: "counter", header: "Nilai Counter", type: "integer", width: 16 },
+        { key: "machineStatus", header: "Status Mesin", width: 14 },
       ],
       rows: counterRows,
     },
@@ -467,6 +469,7 @@ function buildCinnamonSheets(reports: OperationsReport[]): ExportSheetDefinition
           reportDate: formatIdDate(report.reportDate),
           machine: counter.machineNumber ? `M${counter.machineNumber}` : "—",
           counter: counter.counter,
+          machineStatus: counter.isError ? "Error" : "Normal",
         });
       }
     }
@@ -516,6 +519,7 @@ function buildCinnamonSheets(reports: OperationsReport[]): ExportSheetDefinition
         { key: "reportDate", header: "Tanggal", type: "date", width: 15 },
         { key: "machine", header: "Mesin", width: 12 },
         { key: "counter", header: "Nilai Counter", type: "integer", width: 16 },
+        { key: "machineStatus", header: "Status Mesin", width: 14 },
       ],
       rows: counterRows,
     },
@@ -581,6 +585,7 @@ function buildMaizenaSheets(reports: OperationsReport[]): ExportSheetDefinition[
           reportDate: formatIdDate(report.reportDate),
           machine: counter.machineNumber ? `M${counter.machineNumber}` : "—",
           counter: counter.counter,
+          machineStatus: counter.isError ? "Error" : "Normal",
         });
       }
     }
@@ -633,6 +638,7 @@ function buildMaizenaSheets(reports: OperationsReport[]): ExportSheetDefinition[
         { key: "reportDate", header: "Tanggal", type: "date", width: 15 },
         { key: "machine", header: "Mesin", width: 12 },
         { key: "counter", header: "Nilai Counter", type: "integer", width: 16 },
+        { key: "machineStatus", header: "Status Mesin", width: 14 },
       ],
       rows: counterRows,
     },
@@ -700,6 +706,7 @@ function buildTapiokaSheets(reports: OperationsReport[]): ExportSheetDefinition[
           productType: counter.productType,
           machine: counter.machineNumber ? `M${counter.machineNumber}` : "—",
           counter: counter.counter,
+          machineStatus: counter.isError ? "Error" : "Normal",
         });
       }
       for (const assignment of tp.staffAssignments) {
@@ -769,6 +776,7 @@ function buildTapiokaSheets(reports: OperationsReport[]): ExportSheetDefinition[
         { key: "productType", header: "Varian", width: 24 },
         { key: "machine", header: "Mesin", width: 12 },
         { key: "counter", header: "Nilai Counter", type: "integer", width: 15 },
+        { key: "machineStatus", header: "Status Mesin", width: 14 },
       ],
       rows: counterRows,
     },

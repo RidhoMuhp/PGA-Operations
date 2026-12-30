@@ -111,11 +111,13 @@ function findMatchingUsageRow<T extends MachineStockUsage>(
   );
 }
 
-/** Hitung otomatis jumlah terpakai = stok awal + tambahan - sisa. */
+/** Hitung otomatis jumlah terpakai = stok awal + tambahan − kurang + lebih − sisa. */
 function machineUsed(machine: MachineValues): number {
   return (
     (Number(machine.openingStock) || 0) +
     (Number(machine.added) || 0) -
+    (Number(machine.shortage) || 0) +
+    (Number(machine.surplus) || 0) -
     (Number(machine.remaining) || 0)
   );
 }
@@ -358,9 +360,9 @@ export default function MachineUsageForm({
       const openingStock = Number(machine.openingStock) || 0;
       const added = Number(machine.added) || 0;
       const remaining = Number(machine.remaining) || 0;
-      const used = openingStock + added - remaining;
       const shortage = Number(machine.shortage) || 0;
       const surplus = Number(machine.surplus) || 0;
+      const used = openingStock + added - shortage + surplus - remaining;
       return {
         openingStock: summary.openingStock + openingStock,
         added: summary.added + added,
@@ -440,7 +442,7 @@ export default function MachineUsageForm({
       const remaining = parseNonNegativeInt(machine.remaining) ?? 0;
       const shortage = parseNonNegativeInt(machine.shortage) ?? 0;
       const surplus = parseNonNegativeInt(machine.surplus) ?? 0;
-      const used = openingStock + added - remaining;
+      const used = openingStock + added - shortage + surplus - remaining;
 
       machineUsage.push({
         machine: slot.machine,
@@ -458,7 +460,7 @@ export default function MachineUsageForm({
     const invalidUsedMachine = machineUsage.find((machine) => machine.used < 0);
     if (invalidUsedMachine) {
       setError(
-        `Sisa ${itemName} mesin M${invalidUsedMachine.machine}${invalidUsedMachine.variant ? ` (${invalidUsedMachine.variant})` : ""} melebihi stok awal dan tambahan.`,
+        `Sisa ${itemName} mesin M${invalidUsedMachine.machine}${invalidUsedMachine.variant ? ` (${invalidUsedMachine.variant})` : ""} melebihi stok awal + tambahan − kurang + lebih.`,
       );
       return;
     }
@@ -543,7 +545,7 @@ export default function MachineUsageForm({
             showColors
               ? "Warna wajib dipilih untuk mesin yang memiliki stok. "
               : ""
-          }Isi stok awal, tambahan stok, dan sisa ${itemName}. Jumlah terpakai dihitung otomatis dari stok awal + tambahan − sisa.`}
+          }Isi stok awal, tambahan stok, kurang/lebih, dan sisa ${itemName}. Jumlah terpakai dihitung otomatis dari stok awal + tambahan − kurang + lebih − sisa.`}
         />
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1160px] border-collapse text-sm">

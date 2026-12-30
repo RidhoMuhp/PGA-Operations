@@ -975,12 +975,33 @@ export default function ReportDetail({
                         {maizenaProduction.machineCounters.map((row, index) => (
                           <span
                             key={`${row.machineNumber ?? "unknown"}-${index}`}
-                            className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs"
+                            className={`rounded-md border px-2.5 py-1 text-xs ${
+                              row.isError
+                                ? "border-red-300 bg-red-50 text-red-900"
+                                : "border-slate-200 bg-white"
+                            }`}
                           >
                             {row.machineNumber === null
                               ? "Mesin belum dipilih"
                               : `M${row.machineNumber}`}
-                            : <strong>{row.counter?.toLocaleString("id-ID") ?? "—"}</strong>
+                            :{" "}
+                            {row.isError ? (
+                              <>
+                                {row.counter !== null ? (
+                                  <>
+                                    <strong>
+                                      {row.counter.toLocaleString("id-ID")}
+                                    </strong>{" "}
+                                    ·{" "}
+                                  </>
+                                ) : null}
+                                <strong className="text-red-700">Error</strong>
+                              </>
+                            ) : (
+                              <strong>
+                                {row.counter?.toLocaleString("id-ID") ?? "—"}
+                              </strong>
+                            )}
                           </span>
                         ))}
                       </div>
@@ -1134,12 +1155,33 @@ export default function ReportDetail({
                         {saguProduction.machineCounters.map((row, index) => (
                           <span
                             key={`${row.machineNumber ?? "unknown"}-${index}`}
-                            className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs"
+                            className={`rounded-md border px-2 py-0.5 text-xs ${
+                              row.isError
+                                ? "border-red-300 bg-red-50 text-red-900"
+                                : "border-slate-200 bg-white"
+                            }`}
                           >
                             {row.machineNumber === null
                               ? "Belum dipilih"
                               : `M${row.machineNumber}`}
-                            : <strong>{row.counter?.toLocaleString("id-ID") ?? "—"}</strong>
+                            :{" "}
+                            {row.isError ? (
+                              <>
+                                {row.counter !== null ? (
+                                  <>
+                                    <strong>
+                                      {row.counter.toLocaleString("id-ID")}
+                                    </strong>{" "}
+                                    ·{" "}
+                                  </>
+                                ) : null}
+                                <strong className="text-red-700">Error</strong>
+                              </>
+                            ) : (
+                              <strong>
+                                {row.counter?.toLocaleString("id-ID") ?? "—"}
+                              </strong>
+                            )}
                           </span>
                         ))}
                       </div>
@@ -1353,12 +1395,33 @@ export default function ReportDetail({
                         {cinnamonProduction.machineCounters.map((row, index) => (
                           <span
                             key={`${row.machineNumber ?? "unknown"}-${index}`}
-                            className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs"
+                            className={`rounded-md border px-2 py-0.5 text-xs ${
+                              row.isError
+                                ? "border-red-300 bg-red-50 text-red-900"
+                                : "border-slate-200 bg-white"
+                            }`}
                           >
                             {row.machineNumber === null
                               ? "Belum dipilih"
                               : `M${row.machineNumber}`}
-                            : <strong>{row.counter?.toLocaleString("id-ID") ?? "—"}</strong>
+                            :{" "}
+                            {row.isError ? (
+                              <>
+                                {row.counter !== null ? (
+                                  <>
+                                    <strong>
+                                      {row.counter.toLocaleString("id-ID")}
+                                    </strong>{" "}
+                                    ·{" "}
+                                  </>
+                                ) : null}
+                                <strong className="text-red-700">Error</strong>
+                              </>
+                            ) : (
+                              <strong>
+                                {row.counter?.toLocaleString("id-ID") ?? "—"}
+                              </strong>
+                            )}
                           </span>
                         ))}
                       </div>
@@ -1595,13 +1658,29 @@ export default function ReportDetail({
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {tapiocaProduction.machineCounters.map((row, index) => (
-                        <tr key={`${row.productType}-${row.machineNumber}-${index}`}>
+                        <tr
+                          key={`${row.productType}-${row.machineNumber}-${index}`}
+                          className={row.isError ? "bg-red-50/60" : undefined}
+                        >
                           <td className="px-3.5 py-2">{row.productType}</td>
                           <td className="px-3.5 py-2">
                             {row.machineNumber === null ? "—" : `M${row.machineNumber}`}
                           </td>
                           <td className="tabular px-3.5 py-2 text-right">
-                            {row.counter?.toLocaleString("id-ID") ?? "—"}
+                            {row.isError ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                {row.counter !== null && (
+                                  <span>
+                                    {row.counter.toLocaleString("id-ID")}
+                                  </span>
+                                )}
+                                <span className="rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-700">
+                                  Error
+                                </span>
+                              </span>
+                            ) : (
+                              row.counter?.toLocaleString("id-ID") ?? "—"
+                            )}
                           </td>
                         </tr>
                       ))}

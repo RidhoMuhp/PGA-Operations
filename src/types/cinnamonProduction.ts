@@ -16,6 +16,8 @@ export type CinnamonRawMaterialType = (typeof cinnamonRawMaterialTypes)[number];
 export interface CinnamonMachineCounter {
   machineNumber: number | null;
   counter: number | null;
+  /** True bila mesin mengalami masalah / error. */
+  isError?: boolean;
 }
 
 export interface CinnamonProduction {

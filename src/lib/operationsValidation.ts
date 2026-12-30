@@ -103,6 +103,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 type ProductionMachineCounter = {
   machineNumber: number | null;
   counter: number | null;
+  isError?: boolean;
 };
 
 function isMachineStockUsage(value: unknown): value is MachineStockUsage[] {
@@ -127,7 +128,12 @@ function isMachineStockUsage(value: unknown): value is MachineStockUsage[] {
         Number(row.added) >= 0 &&
         Number(row.used) >= 0 &&
         Number(row.remaining) >= 0 &&
-        Number(row.used) === Number(row.openingStock) + Number(row.added) - Number(row.remaining),
+        Number(row.used) ===
+          Number(row.openingStock) +
+            Number(row.added) -
+            Number(row.shortage ?? 0) +
+            Number(row.surplus ?? 0) -
+            Number(row.remaining),
     )
   );
 }
@@ -515,7 +521,7 @@ function parseProductionMachineCounters(
   const parsed: ProductionMachineCounter[] = [];
   for (const row of value) {
     if (!isRecord(row)) return null;
-    const { machineNumber, counter } = row;
+    const { machineNumber, counter, isError } = row;
     if (
       machineNumber !== null &&
       (!Number.isSafeInteger(machineNumber) ||
@@ -524,11 +530,15 @@ function parseProductionMachineCounters(
     ) {
       return null;
     }
+    if (isError !== undefined && typeof isError !== "boolean") {
+      return null;
+    }
     const parsedCounter = parseNonNegativeAmount(counter, true);
     if (parsedCounter === undefined) return null;
     parsed.push({
       machineNumber: machineNumber === null ? null : Number(machineNumber),
       counter: parsedCounter,
+      ...(isError ? { isError: true } : {}),
     });
   }
 
@@ -1228,6 +1238,7 @@ export function parseTapiocaProduction(
     );
     const machineNumber = row.machineNumber;
     const counter = parseNonNegativeAmount(row.counter, true);
+    const isError = row.isError;
     if (
       !productType ||
       !parsedSelectedProductTypes.includes(productType) ||
@@ -1235,6 +1246,7 @@ export function parseTapiocaProduction(
         (!Number.isSafeInteger(machineNumber) ||
           Number(machineNumber) < 1 ||
           Number(machineNumber) > 13)) ||
+      (isError !== undefined && typeof isError !== "boolean") ||
       counter === undefined
     ) {
       return null;
@@ -1244,6 +1256,7 @@ export function parseTapiocaProduction(
       machineNumber:
         machineNumber === null ? null : Number(machineNumber),
       counter,
+      ...(isError ? { isError: true } : {}),
     });
   }
   const counterKeys = parsedMachineCounters
@@ -1548,7 +1561,9 @@ function isCompleteMaizenaProduction(
       value.operatorName &&
       value.machineCounters.length > 0 &&
       value.machineCounters.every(
-        (row) => row.machineNumber !== null && row.counter !== null,
+        (row) =>
+          row.machineNumber !== null &&
+          (row.counter !== null || row.isError === true),
       ) &&
       value.maizenaRoll !== null &&
       value.products.some(
@@ -1570,7 +1585,9 @@ function isCompleteSaguProduction(
       value.operatorNames.length > 0 &&
       value.machineCounters.length > 0 &&
       value.machineCounters.every(
-        (row) => row.machineNumber !== null && row.counter !== null,
+        (row) =>
+          row.machineNumber !== null &&
+          (row.counter !== null || row.isError === true),
       ) &&
       value.rollCounts.length > 0 &&
       value.responsibleName &&
@@ -1590,7 +1607,9 @@ function isCompleteCinnamonProduction(
       value.operatorNames.length > 0 &&
       value.machineCounters.length > 0 &&
       value.machineCounters.every(
-        (row) => row.machineNumber !== null && row.counter !== null,
+        (row) =>
+          row.machineNumber !== null &&
+          (row.counter !== null || row.isError === true),
       ) &&
       value.rollCounts.length > 0 &&
       value.products.some((product) => (product.dus ?? 0) > 0) &&
@@ -1606,7 +1625,9 @@ function isCompleteTapiocaProduction(
       value.operatorNames.length > 0 &&
       value.machineCounters.length > 0 &&
       value.machineCounters.every(
-        (row) => row.machineNumber !== null && row.counter !== null,
+        (row) =>
+          row.machineNumber !== null &&
+          (row.counter !== null || row.isError === true),
       ) &&
       value.staffAssignments.length > 0 &&
       value.staffAssignments.every(

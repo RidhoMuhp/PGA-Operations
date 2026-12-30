@@ -62,6 +62,8 @@ export interface TapiocaMachineCounter {
   productType: TapiocaProductType;
   machineNumber: number | null;
   counter: number | null;
+  /** True bila mesin mengalami masalah / error. */
+  isError?: boolean;
 }
 
 export interface TapiocaStaffAssignment {
@@ -145,6 +147,7 @@ export interface TapiocaProductionFormValues {
     productType: TapiocaProductType;
     machineNumber: string;
     counter: string;
+    isError?: boolean;
   }[];
   staffAssignments: {
     name: string;
@@ -222,6 +225,7 @@ export function createTapiocaProductionFormValues(
           productType: row.productType,
           machineNumber: toInput(row.machineNumber),
           counter: toInput(row.counter),
+          ...(row.isError ? { isError: true } : {}),
         }))
       : [],
     staffAssignments: saved?.staffAssignments.length

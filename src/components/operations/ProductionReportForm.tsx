@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Plus, ShieldCheck, Trash2, Users } from "lucide-react";
+import { AlertTriangle, ArrowRight, Plus, ShieldCheck, Trash2, Users } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import ProductionQuickSwitcherBar, {
@@ -82,6 +82,7 @@ type MaizenaFormValues = {
   machineCounters: {
     machineNumber: string;
     counter: string;
+    isError?: boolean;
   }[];
   productionStaffNames: string[];
   maizenaRoll: string;
@@ -105,6 +106,7 @@ type SaguFormValues = {
   machineCounters: {
     machineNumber: string;
     counter: string;
+    isError?: boolean;
   }[];
   productionStaffNames: string[];
   rollCounts: string[];
@@ -128,6 +130,7 @@ type CinnamonFormValues = {
   machineCounters: {
     machineNumber: string;
     counter: string;
+    isError?: boolean;
   }[];
   productionStaffNames: string[];
   rollCounts: string[];
@@ -226,6 +229,7 @@ export default function ProductionReportForm({
       machineNumber:
         row.machineNumber === null ? "" : String(row.machineNumber),
       counter: row.counter === null ? "" : String(row.counter),
+      ...(row.isError ? { isError: true } : {}),
     }));
     const savedSelectedProductTypes: (typeof maizenaProductTypes)[number][] =
       saved?.selectedProductTypes?.length
@@ -348,6 +352,7 @@ export default function ProductionReportForm({
             machineNumber:
               row.machineNumber === null ? "" : String(row.machineNumber),
             counter: row.counter === null ? "" : String(row.counter),
+            ...(row.isError ? { isError: true } : {}),
           }))
         : [{ machineNumber: "", counter: "" }],
       productionStaffNames: saved?.productionStaffNames.length
@@ -435,6 +440,7 @@ export default function ProductionReportForm({
             machineNumber:
               row.machineNumber === null ? "" : String(row.machineNumber),
             counter: row.counter === null ? "" : String(row.counter),
+            ...(row.isError ? { isError: true } : {}),
           }))
         : [{ machineNumber: "", counter: "" }],
       productionStaffNames: saved?.productionStaffNames.length
@@ -1290,6 +1296,16 @@ export default function ProductionReportForm({
     }));
   };
 
+  const toggleMaizenaCounterError = (index: number) => {
+    setDirty(true);
+    setMaizena((current) => ({
+      ...current,
+      machineCounters: current.machineCounters.map((row, rowIndex) =>
+        rowIndex === index ? { ...row, isError: !row.isError } : row,
+      ),
+    }));
+  };
+
   const addMaizenaCounter = () => {
     setDirty(true);
     setMaizena((current) =>
@@ -1404,10 +1420,21 @@ export default function ProductionReportForm({
     field: "machineNumber" | "counter",
     value: string,
   ) => {
+    setDirty(true);
     setSagu((current) => ({
       ...current,
       machineCounters: current.machineCounters.map((row, rowIndex) =>
         rowIndex === index ? { ...row, [field]: value } : row,
+      ),
+    }));
+  };
+
+  const toggleSaguCounterError = (index: number) => {
+    setDirty(true);
+    setSagu((current) => ({
+      ...current,
+      machineCounters: current.machineCounters.map((row, rowIndex) =>
+        rowIndex === index ? { ...row, isError: !row.isError } : row,
       ),
     }));
   };
@@ -1542,10 +1569,21 @@ export default function ProductionReportForm({
     field: "machineNumber" | "counter",
     value: string,
   ) => {
+    setDirty(true);
     setCinnamon((current) => ({
       ...current,
       machineCounters: current.machineCounters.map((row, rowIndex) =>
         rowIndex === index ? { ...row, [field]: value } : row,
+      ),
+    }));
+  };
+
+  const toggleCinnamonCounterError = (index: number) => {
+    setDirty(true);
+    setCinnamon((current) => ({
+      ...current,
+      machineCounters: current.machineCounters.map((row, rowIndex) =>
+        rowIndex === index ? { ...row, isError: !row.isError } : row,
       ),
     }));
   };
@@ -1708,10 +1746,16 @@ export default function ProductionReportForm({
             ) / 100
           : parseAmount(maizena.maizenaRollKilograms, false);
       const machineCounters = maizena.machineCounters
-        .filter((row) => row.machineNumber !== "" || row.counter.trim() !== "")
+        .filter(
+          (row) =>
+            row.machineNumber !== "" ||
+            row.counter.trim() !== "" ||
+            row.isError === true,
+        )
         .map((row) => ({
           machineNumber: row.machineNumber ? Number(row.machineNumber) : null,
           counter: parseAmount(row.counter, true),
+          isError: Boolean(row.isError),
         }));
       const products = maizena.products.map((product) => {
         const isSelected = maizena.selectedProductTypes.includes(
@@ -1771,6 +1815,7 @@ export default function ProductionReportForm({
         machineCounters: machineCounters.map((row) => ({
           machineNumber: row.machineNumber,
           counter: row.counter ?? null,
+          ...(row.isError ? { isError: true } : {}),
         })),
         productionStaffNames,
         maizenaRoll,
@@ -1807,7 +1852,9 @@ export default function ProductionReportForm({
           missing.push("Counter mesin terpakai (minimal 1 mesin)");
         } else if (
           maizenaProduction.machineCounters.some(
-            (row) => row.machineNumber === null || row.counter === null,
+            (row) =>
+              row.machineNumber === null ||
+              (row.counter === null && !row.isError),
           )
         ) {
           missing.push("Nomor mesin dan nilai counter mesin yang masih kosong");
@@ -1886,10 +1933,16 @@ export default function ProductionReportForm({
             ) / 100
           : null;
       const machineCounters = sagu.machineCounters
-        .filter((row) => row.machineNumber !== "" || row.counter.trim() !== "")
+        .filter(
+          (row) =>
+            row.machineNumber !== "" ||
+            row.counter.trim() !== "" ||
+            row.isError === true,
+        )
         .map((row) => ({
           machineNumber: row.machineNumber ? Number(row.machineNumber) : null,
           counter: parseAmount(row.counter, true),
+          isError: Boolean(row.isError),
         }));
       const products = sagu.products.map((product) => ({
         productType: product.productType,
@@ -1936,6 +1989,7 @@ export default function ProductionReportForm({
         machineCounters: machineCounters.map((row) => ({
           machineNumber: row.machineNumber,
           counter: row.counter ?? null,
+          ...(row.isError ? { isError: true } : {}),
         })),
         productionStaffNames: sagu.productionStaffNames
           .map((name) => name.trim())
@@ -1980,7 +2034,9 @@ export default function ProductionReportForm({
           missing.push("Counter mesin terpakai (minimal 1 mesin)");
         } else if (
           saguProduction.machineCounters.some(
-            (row) => row.machineNumber === null || row.counter === null,
+            (row) =>
+              row.machineNumber === null ||
+              (row.counter === null && !row.isError),
           )
         ) {
           missing.push("Nomor mesin dan nilai counter mesin yang masih kosong");
@@ -2030,10 +2086,16 @@ export default function ProductionReportForm({
         0,
       );
       const machineCounters = cinnamon.machineCounters
-        .filter((row) => row.machineNumber !== "" || row.counter.trim() !== "")
+        .filter(
+          (row) =>
+            row.machineNumber !== "" ||
+            row.counter.trim() !== "" ||
+            row.isError === true,
+        )
         .map((row) => ({
           machineNumber: row.machineNumber ? Number(row.machineNumber) : null,
           counter: parseAmount(row.counter, true),
+          isError: Boolean(row.isError),
         }));
       const products = cinnamon.products.map((product) => ({
         productType: product.productType,
@@ -2089,6 +2151,7 @@ export default function ProductionReportForm({
         machineCounters: machineCounters.map((row) => ({
           machineNumber: row.machineNumber,
           counter: row.counter ?? null,
+          ...(row.isError ? { isError: true } : {}),
         })),
         productionStaffNames: cinnamon.productionStaffNames
           .map((name) => name.trim())
@@ -2118,7 +2181,9 @@ export default function ProductionReportForm({
           missing.push("Counter mesin terpakai (minimal 1 mesin)");
         } else if (
           cinnamonProduction.machineCounters.some(
-            (row) => row.machineNumber === null || row.counter === null,
+            (row) =>
+              row.machineNumber === null ||
+              (row.counter === null && !row.isError),
           )
         ) {
           missing.push("Nomor mesin dan nilai counter mesin yang masih kosong");
@@ -2148,11 +2213,17 @@ export default function ProductionReportForm({
     let tapiocaProduction: TapiocaProduction | undefined;
     if (type.id.startsWith("tapioka-")) {
       const machineCounters = tapioca.machineCounters
-        .filter((row) => row.machineNumber !== "" || row.counter.trim() !== "")
+        .filter(
+          (row) =>
+            row.machineNumber !== "" ||
+            row.counter.trim() !== "" ||
+            row.isError === true,
+        )
         .map((row) => ({
           productType: row.productType,
           machineNumber: row.machineNumber ? Number(row.machineNumber) : null,
           counter: parseAmount(row.counter, true),
+          isError: Boolean(row.isError),
         }));
       const staffAssignments = tapioca.staffAssignments
         .filter(
@@ -2391,6 +2462,7 @@ export default function ProductionReportForm({
           productType: row.productType,
           machineNumber: row.machineNumber,
           counter: row.counter ?? null,
+          ...(row.isError ? { isError: true } : {}),
         })),
         staffAssignments: staffAssignments.map((row) => ({
           name: row.name,
@@ -2474,7 +2546,9 @@ export default function ProductionReportForm({
           missing.push("Counter mesin per varian (minimal 1 baris)");
         } else if (
           tapiocaProduction.machineCounters.some(
-            (row) => row.machineNumber === null || row.counter === null,
+            (row) =>
+              row.machineNumber === null ||
+              (row.counter === null && !row.isError),
           )
         ) {
           missing.push("Nomor mesin dan nilai counter mesin yang masih kosong");
@@ -3100,7 +3174,7 @@ export default function ProductionReportForm({
                     {sagu.machineCounters.map((row, index) => (
                       <div
                         key={index}
-                        className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]"
+                        className="grid gap-3 sm:grid-cols-[1fr_1fr_auto_auto]"
                       >
                         <FieldLabel label="Mesin">
                           <select
@@ -3135,12 +3209,13 @@ export default function ProductionReportForm({
                             })}
                           </select>
                         </FieldLabel>
-                        <FieldLabel label="Counter">
+                        <FieldLabel label={row.isError ? "Counter (Mesin Error)" : "Counter"}>
                           <input
                             type="number"
                             min="0"
                             step="1"
                             value={row.counter}
+                            placeholder={row.isError ? "Error (opsional)" : ""}
                             onChange={(event) =>
                               updateSaguCounter(
                                 index,
@@ -3148,9 +3223,27 @@ export default function ProductionReportForm({
                                 event.target.value,
                               )
                             }
-                            className={`${controlCompactClass} tabular min-h-9`}
+                            className={`${controlCompactClass} tabular min-h-9 ${
+                              row.isError
+                                ? "border-red-300 bg-red-50/40 text-red-900 placeholder:text-red-500"
+                                : ""
+                            }`}
                           />
                         </FieldLabel>
+                        <button
+                          type="button"
+                          onClick={() => toggleSaguCounterError(index)}
+                          aria-pressed={Boolean(row.isError)}
+                          className={`inline-flex min-h-9 items-center justify-center gap-1.5 self-end rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                            row.isError
+                              ? "border-red-600 bg-red-600 text-white shadow-2xs hover:bg-red-700"
+                              : "border-slate-200 bg-white text-slate-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+                          }`}
+                          title="Tandai mesin mengalami masalah / error"
+                        >
+                          <AlertTriangle size={13} aria-hidden="true" />
+                          <span>Error</span>
+                        </button>
                         <Button
                           variant="danger-outline"
                           size="xs"
@@ -3445,7 +3538,7 @@ export default function ProductionReportForm({
                     {cinnamon.machineCounters.map((row, index) => (
                       <div
                         key={index}
-                        className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]"
+                        className="grid gap-3 sm:grid-cols-[1fr_1fr_auto_auto]"
                       >
                         <FieldLabel label="Mesin">
                           <select
@@ -3481,12 +3574,13 @@ export default function ProductionReportForm({
                             })}
                           </select>
                         </FieldLabel>
-                        <FieldLabel label="Counter">
+                        <FieldLabel label={row.isError ? "Counter (Mesin Error)" : "Counter"}>
                           <input
                             type="number"
                             min="0"
                             step="1"
                             value={row.counter}
+                            placeholder={row.isError ? "Error (opsional)" : ""}
                             onChange={(event) =>
                               updateCinnamonCounter(
                                 index,
@@ -3494,9 +3588,27 @@ export default function ProductionReportForm({
                                 event.target.value,
                               )
                             }
-                            className={`${controlCompactClass} tabular min-h-9`}
+                            className={`${controlCompactClass} tabular min-h-9 ${
+                              row.isError
+                                ? "border-red-300 bg-red-50/40 text-red-900 placeholder:text-red-500"
+                                : ""
+                            }`}
                           />
                         </FieldLabel>
+                        <button
+                          type="button"
+                          onClick={() => toggleCinnamonCounterError(index)}
+                          aria-pressed={Boolean(row.isError)}
+                          className={`inline-flex min-h-9 items-center justify-center gap-1.5 self-end rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                            row.isError
+                              ? "border-red-600 bg-red-600 text-white shadow-2xs hover:bg-red-700"
+                              : "border-slate-200 bg-white text-slate-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+                          }`}
+                          title="Tandai mesin mengalami masalah / error"
+                        >
+                          <AlertTriangle size={13} aria-hidden="true" />
+                          <span>Error</span>
+                        </button>
                         <Button
                           variant="danger-outline"
                           size="xs"
@@ -3757,7 +3869,7 @@ export default function ProductionReportForm({
                     {maizena.machineCounters.map((row, index) => (
                       <div
                         key={index}
-                        className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]"
+                        className="grid gap-3 sm:grid-cols-[1fr_1fr_auto_auto]"
                       >
                         <FieldLabel label="Mesin">
                           <select
@@ -3793,12 +3905,13 @@ export default function ProductionReportForm({
                             })}
                           </select>
                         </FieldLabel>
-                        <FieldLabel label="Counter">
+                        <FieldLabel label={row.isError ? "Counter (Mesin Error)" : "Counter"}>
                           <input
                             type="number"
                             min="0"
                             step="1"
                             value={row.counter}
+                            placeholder={row.isError ? "Error (opsional)" : ""}
                             onChange={(event) =>
                               updateMaizenaCounter(
                                 index,
@@ -3806,9 +3919,27 @@ export default function ProductionReportForm({
                                 event.target.value,
                               )
                             }
-                            className={`${controlCompactClass} tabular min-h-9`}
+                            className={`${controlCompactClass} tabular min-h-9 ${
+                              row.isError
+                                ? "border-red-300 bg-red-50/40 text-red-900 placeholder:text-red-500"
+                                : ""
+                            }`}
                           />
                         </FieldLabel>
+                        <button
+                          type="button"
+                          onClick={() => toggleMaizenaCounterError(index)}
+                          aria-pressed={Boolean(row.isError)}
+                          className={`inline-flex min-h-9 items-center justify-center gap-1.5 self-end rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                            row.isError
+                              ? "border-red-600 bg-red-600 text-white shadow-2xs hover:bg-red-700"
+                              : "border-slate-200 bg-white text-slate-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+                          }`}
+                          title="Tandai mesin mengalami masalah / error"
+                        >
+                          <AlertTriangle size={13} aria-hidden="true" />
+                          <span>Error</span>
+                        </button>
                         <Button
                           variant="danger-outline"
                           size="xs"

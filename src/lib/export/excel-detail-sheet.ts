@@ -1226,10 +1226,20 @@ export function renderDetailLaporanSheet(
 
       const countersText = mz.machineCounters?.length
         ? mz.machineCounters
-            .map(
-              (row) =>
-                `${row.machineNumber === null ? "Mesin belum dipilih" : `M${row.machineNumber}`}: ${row.counter !== null ? row.counter.toLocaleString("id-ID") : "—"}`,
-            )
+            .map((row) => {
+              const machineLabel =
+                row.machineNumber === null
+                  ? "Mesin belum dipilih"
+                  : `M${row.machineNumber}`;
+              const valLabel = row.isError
+                ? row.counter !== null
+                  ? `${row.counter.toLocaleString("id-ID")} (Error)`
+                  : "Error"
+                : row.counter !== null
+                  ? row.counter.toLocaleString("id-ID")
+                  : "—";
+              return `${machineLabel}: ${valLabel}`;
+            })
             .join("  ·  ")
         : mz.machineCounter !== null && mz.machineCounter !== undefined
           ? mz.machineCounter.toLocaleString("id-ID")
@@ -1340,10 +1350,20 @@ export function renderDetailLaporanSheet(
 
       const countersText = sg.machineCounters.length
         ? sg.machineCounters
-            .map(
-              (row) =>
-                `${row.machineNumber === null ? "Belum dipilih" : `M${row.machineNumber}`}: ${row.counter !== null ? row.counter.toLocaleString("id-ID") : "—"}`,
-            )
+            .map((row) => {
+              const machineLabel =
+                row.machineNumber === null
+                  ? "Belum dipilih"
+                  : `M${row.machineNumber}`;
+              const valLabel = row.isError
+                ? row.counter !== null
+                  ? `${row.counter.toLocaleString("id-ID")} (Error)`
+                  : "Error"
+                : row.counter !== null
+                  ? row.counter.toLocaleString("id-ID")
+                  : "—";
+              return `${machineLabel}: ${valLabel}`;
+            })
             .join("  ·  ")
         : "—";
 
@@ -1425,10 +1445,20 @@ export function renderDetailLaporanSheet(
 
       const countersText = cm.machineCounters.length
         ? cm.machineCounters
-            .map(
-              (row) =>
-                `${row.machineNumber === null ? "Belum dipilih" : `M${row.machineNumber}`}: ${row.counter !== null ? row.counter.toLocaleString("id-ID") : "—"}`,
-            )
+            .map((row) => {
+              const machineLabel =
+                row.machineNumber === null
+                  ? "Belum dipilih"
+                  : `M${row.machineNumber}`;
+              const valLabel = row.isError
+                ? row.counter !== null
+                  ? `${row.counter.toLocaleString("id-ID")} (Error)`
+                  : "Error"
+                : row.counter !== null
+                  ? row.counter.toLocaleString("id-ID")
+                  : "—";
+              return `${machineLabel}: ${valLabel}`;
+            })
             .join("  ·  ")
         : "—";
 
@@ -1577,17 +1607,19 @@ export function renderDetailLaporanSheet(
           { header: "Varian", align: "left" },
           { header: "Mesin", align: "left" },
           { header: "Counter", align: "right", numFmt: "#,##0" },
+          { header: "Status", align: "left" },
         ],
         [
           ...tp.machineCounters.map((row) => ({
             cells: [
               row.productType,
               row.machineNumber === null ? "—" : `M${row.machineNumber}`,
-              row.counter,
+              row.counter ?? (row.isError ? "Error" : null),
+              row.isError ? "Error" : "Normal",
             ],
           })),
           ...(tp.machineCounters.length > 0
-            ? [{ cells: ["TOTAL", "", totalCounter], isTotal: true }]
+            ? [{ cells: ["TOTAL", "", totalCounter, ""], isTotal: true }]
             : []),
         ],
       );

@@ -26,6 +26,8 @@ export interface SaguRollEntry {
 export interface SaguMachineCounter {
   machineNumber: number | null;
   counter: number | null;
+  /** True bila mesin mengalami masalah / error. */
+  isError?: boolean;
 }
 
 export interface SaguProduction {

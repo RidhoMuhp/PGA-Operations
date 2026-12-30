@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronUp, Plus, Trash2, Users } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Plus, Trash2, Users } from "lucide-react";
 import { parseMachineNumberFromLabel } from "@/lib/attendance";
 import {
   TAPIOCA_MAX_PLASTIC_ROLL_ENTRIES_TOTAL,
@@ -715,7 +715,7 @@ export default function TapiocaProductionFields({
             {value.machineCounters.map((row, index) => (
               <div
                 key={index}
-                className="grid gap-3 sm:grid-cols-[1.4fr_1fr_1fr_auto]"
+                className="grid gap-3 sm:grid-cols-[1.4fr_0.9fr_1fr_auto_auto]"
               >
                 <FieldLabel label="Varian">
                   <select
@@ -765,18 +765,47 @@ export default function TapiocaProductionFields({
                     })}
                   </select>
                 </FieldLabel>
-                <FieldLabel label="Counter">
+                <FieldLabel label={row.isError ? "Counter (Mesin Error)" : "Counter"}>
                   <input
                     type="number"
                     min="0"
                     step="1"
                     value={row.counter}
+                    placeholder={row.isError ? "Error (opsional)" : ""}
                     onChange={(event) =>
                       updateCounter(index, "counter", event.target.value)
                     }
-                    className={`${controlCompactClass} tabular min-h-9`}
+                    className={`${controlCompactClass} tabular min-h-9 ${
+                      row.isError
+                        ? "border-red-300 bg-red-50/40 text-red-900 placeholder:text-red-500"
+                        : ""
+                    }`}
                   />
                 </FieldLabel>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      ...value,
+                      machineCounters: value.machineCounters.map(
+                        (item, rowIndex) =>
+                          rowIndex === index
+                            ? { ...item, isError: !item.isError }
+                            : item,
+                      ),
+                    })
+                  }
+                  aria-pressed={Boolean(row.isError)}
+                  className={`inline-flex min-h-9 items-center justify-center gap-1.5 self-end rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                    row.isError
+                      ? "border-red-600 bg-red-600 text-white shadow-2xs hover:bg-red-700"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+                  }`}
+                  title="Tandai mesin mengalami masalah / error"
+                >
+                  <AlertTriangle size={13} aria-hidden="true" />
+                  <span>Error</span>
+                </button>
                 <Button
                   variant="danger-outline"
                   size="xs"
