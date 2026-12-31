@@ -64,34 +64,39 @@ export default function ProductionHandoverForm({
   const [reportDate, setReportDate] = useState(
     () => initialReport?.reportDate ?? getLocalDateString(),
   );
-  const [recordings, setRecordings] = useState<ProductionHandoverRecording[]>(
-    () => {
-      const handover = initialReport?.productionHandover;
-      const columnCount = handover?.quantityColumnCount ?? 1;
-      return Array.from({ length: columnCount }, (_, index) => {
-        const savedRecording = handover?.recordings?.[index];
-        if (savedRecording) return { ...savedRecording };
-
-        const hasSavedQuantity =
-          handover?.items.some((item) => (item.quantities[index] ?? 0) > 0) ??
-          false;
+  const createInitialRecordings = (): ProductionHandoverRecording[] => {
+    const handover = initialReport?.productionHandover;
+    const columnCount = handover?.quantityColumnCount ?? 1;
+    return Array.from({ length: columnCount }, (_, index) => {
+      const savedRecording = handover?.recordings?.[index];
+      if (savedRecording) {
         return {
-          time: handover ? "" : getCurrentLocalTimeHHMM(),
-          giver: handover
-            ? hasSavedQuantity
-              ? (handover.giver ?? DEFAULT_HANDOVER_GIVER)
-              : ""
-            : DEFAULT_HANDOVER_GIVER,
-          receiver: handover
-            ? hasSavedQuantity
-              ? (handover.receiver ?? DEFAULT_HANDOVER_RECEIVER)
-              : ""
-            : DEFAULT_HANDOVER_RECEIVER,
+          time: savedRecording.time,
+          giver: savedRecording.giver || DEFAULT_HANDOVER_GIVER,
+          receiver: savedRecording.receiver || DEFAULT_HANDOVER_RECEIVER,
         };
-      });
-    },
-  );
-  const [products, setProducts] = useState<ProductValues[]>(() => {
+      }
+
+      const hasSavedQuantity =
+        handover?.items.some((item) => (item.quantities[index] ?? 0) > 0) ??
+        false;
+      return {
+        time: handover ? "" : getCurrentLocalTimeHHMM(),
+        giver: handover
+          ? hasSavedQuantity
+            ? (handover.giver || DEFAULT_HANDOVER_GIVER)
+            : DEFAULT_HANDOVER_GIVER
+          : DEFAULT_HANDOVER_GIVER,
+        receiver: handover
+          ? hasSavedQuantity
+            ? (handover.receiver || DEFAULT_HANDOVER_RECEIVER)
+            : DEFAULT_HANDOVER_RECEIVER
+          : DEFAULT_HANDOVER_RECEIVER,
+      };
+    });
+  };
+
+  const createInitialProducts = (): ProductValues[] => {
     const columnCount = initialReport?.productionHandover?.quantityColumnCount ?? 1;
     return handoverProductTypes.map((productType) => {
       const saved = initialReport?.productionHandover?.items.find(
@@ -106,7 +111,14 @@ export default function ProductionHandoverForm({
         notes: saved?.notes ?? "",
       };
     });
-  });
+  };
+
+  const [recordings, setRecordings] = useState<ProductionHandoverRecording[]>(
+    createInitialRecordings,
+  );
+  const [products, setProducts] = useState<ProductValues[]>(
+    createInitialProducts,
+  );
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [errorDetails, setErrorDetails] = useState<string[]>([]);
@@ -140,7 +152,19 @@ export default function ProductionHandoverForm({
         setReportDate(draft.reportDate);
       }
       if (Array.isArray(draft.recordings) && draft.recordings.length > 0) {
-        setRecordings(draft.recordings);
+        setRecordings(
+          draft.recordings.map((rec) => ({
+            time: typeof rec?.time === "string" ? rec.time : "",
+            giver:
+              typeof rec?.giver === "string" && rec.giver.trim()
+                ? rec.giver
+                : DEFAULT_HANDOVER_GIVER,
+            receiver:
+              typeof rec?.receiver === "string" && rec.receiver.trim()
+                ? rec.receiver
+                : DEFAULT_HANDOVER_RECEIVER,
+          })),
+        );
       }
       if (Array.isArray(draft.products) && draft.products.length > 0) {
         const colCount =
@@ -171,21 +195,11 @@ export default function ProductionHandoverForm({
     clearDraft({ resetBaseline: true });
     setDirty(false);
     setReportDate(initialReport?.reportDate ?? getLocalDateString());
-    setRecordings([
-      {
-        time: getCurrentLocalTimeHHMM(),
-        giver: DEFAULT_HANDOVER_GIVER,
-        receiver: DEFAULT_HANDOVER_RECEIVER,
-      },
-    ]);
-    setProducts(
-      handoverProductTypes.map((productType) => ({
-        productType,
-        quantities: [""],
-        notes: "",
-      })),
-    );
+    setRecordings(createInitialRecordings());
+    setProducts(createInitialProducts());
+    setPullNotice("");
     setError("");
+    setErrorDetails([]);
   };
 
   const productionTotalsForDate = useMemo(() => {
@@ -249,6 +263,16 @@ export default function ProductionHandoverForm({
     }
 
     // 2. Fallback per variant: Timbangan Hasil Produksi when production report for that variant isn't submitted yet
+    const hasFromProduction: Partial<
+      Record<ProductionHandoverItem["productType"], boolean>
+    > = {
+      "1 kg": Boolean(totals["1 kg"]),
+      "500 gr": Boolean(totals["500 gr"]),
+      "2 kg": Boolean(totals["2 kg"]),
+      "Maizena 200 gr": Boolean(totals["Maizena 200 gr"]),
+      "Maizena 1 kg": Boolean(totals["Maizena 1 kg"]),
+      "Sagu Merpati": Boolean(totals["Sagu Merpati"]),
+    };
     for (const report of sameDayReports) {
       if (!report.productionWeighing?.products) continue;
       for (const item of report.productionWeighing.products) {
@@ -257,31 +281,34 @@ export default function ProductionHandoverForm({
           0,
         );
         if (sumZak <= 0) continue;
-        if (item.productType === "Tepung Tapioka 1 kg" && !totals["1 kg"]) {
+        if (
+          item.productType === "Tepung Tapioka 1 kg" &&
+          !hasFromProduction["1 kg"]
+        ) {
           addTotal("1 kg", sumZak);
         } else if (
           item.productType === "Tepung Tapioka 500 gr" &&
-          !totals["500 gr"]
+          !hasFromProduction["500 gr"]
         ) {
           addTotal("500 gr", sumZak);
         } else if (
           item.productType === "Tepung Tapioka 2 kg" &&
-          !totals["2 kg"]
+          !hasFromProduction["2 kg"]
         ) {
           addTotal("2 kg", sumZak);
         } else if (
           item.productType === "Maizena Rumah Kelinci 200 gr" &&
-          !totals["Maizena 200 gr"]
+          !hasFromProduction["Maizena 200 gr"]
         ) {
           addTotal("Maizena 200 gr", sumZak);
         } else if (
           item.productType === "Maizena Rumah Kelinci 1 kg" &&
-          !totals["Maizena 1 kg"]
+          !hasFromProduction["Maizena 1 kg"]
         ) {
           addTotal("Maizena 1 kg", sumZak);
         } else if (
           item.productType.startsWith("Sagu Merpati") &&
-          !totals["Sagu Merpati"]
+          !hasFromProduction["Sagu Merpati"]
         ) {
           addTotal("Sagu Merpati", sumZak);
         }

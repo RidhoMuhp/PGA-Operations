@@ -173,9 +173,18 @@ export default function SiftingReportForm({
     lastAutoFilledSignatureRef.current = "";
     setReportDate(initialReport?.reportDate ?? getLocalDateString());
     setStaffNames(initialReport?.siftingReport?.staffNames ?? []);
-    setItems(initialItems());
+    setStaffInput("");
+    setItems(
+      initialReport?.siftingReport?.items.map((item) => ({
+        category: normalizeCategory(item.outputBrand),
+        siftedOutput: String(item.siftedOutput),
+        outputUnit: item.outputUnit,
+        notes: item.notes,
+      })) ?? initialItems(),
+    );
     setNotes(initialReport?.siftingReport?.notes ?? "");
     setError("");
+    setErrorDetails([]);
   };
 
   const handleRowEnter = (

@@ -604,7 +604,15 @@ export default function TapiocaProductionFields({
 
     const updated = value.plasticRollEntries
       .map((row, idx) =>
-        idx === existingGlobalIndex ? { ...row, [field]: nextVal } : row,
+        idx === existingGlobalIndex
+          ? {
+              ...row,
+              [field]: nextVal,
+              ...(field === "kilograms" && nextVal.trim() === ""
+                ? { rollCount: "" }
+                : {}),
+            }
+          : row,
       )
       .filter((row, idx) => {
         if (idx !== existingGlobalIndex) return true;

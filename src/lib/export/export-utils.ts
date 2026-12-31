@@ -24,6 +24,7 @@ const validProductionTypes = new Set<ProductionTypeId>([
   "tapioka-2kg",
   "maizena",
   "maizena-rk",
+  "kayu-manis",
 ]);
 
 const validReportStatuses = new Set<ReportStatus>([

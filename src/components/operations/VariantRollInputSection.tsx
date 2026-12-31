@@ -113,7 +113,13 @@ export default function VariantRollInputSection({
 
     const updated = entries
       .map((row, idx) =>
-        idx === existingGlobalIndex ? { ...row, kilograms: nextKg } : row,
+        idx === existingGlobalIndex
+          ? {
+              ...row,
+              kilograms: nextKg,
+              ...(nextKg.trim() === "" ? { rollCount: "" } : {}),
+            }
+          : row,
       )
       .filter((row, idx) => {
         if (idx !== existingGlobalIndex) return true;

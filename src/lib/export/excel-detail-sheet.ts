@@ -189,11 +189,32 @@ function determineGridLayout(reports: OperationsReport[]): {
       if (cols > maxHandoverCols) maxHandoverCols = cols;
     }
   }
-  if (maxHandoverCols > 6) {
-    const widths: number[] = [24];
-    for (let i = 1; i < maxHandoverCols - 2; i++) widths.push(19);
-    widths.push(14, 24);
-    return { gridCols: maxHandoverCols, colWidths: widths };
+  const hasThreadUsage = reports.some((r) => Boolean(r.machineUsage?.length));
+  const hasBagUsage = reports.some((r) => Boolean(r.bagUsage?.length));
+  const minNeededCols = Math.max(
+    maxHandoverCols,
+    hasThreadUsage ? 8 : 0,
+    hasBagUsage ? 7 : 0,
+  );
+  if (minNeededCols > 6) {
+    if (maxHandoverCols >= minNeededCols) {
+      const widths: number[] = [24];
+      for (let i = 1; i < maxHandoverCols - 2; i++) widths.push(19);
+      widths.push(14, 24);
+      return { gridCols: maxHandoverCols, colWidths: widths };
+    }
+    if (hasThreadUsage) {
+      // 8 cols: Mesin | Warna | Stok Awal | Tambahan | Kurang | Lebih | Sisa | Terpakai
+      return {
+        gridCols: 8,
+        colWidths: [18, 13, 13, 13, 11, 11, 13, 14],
+      };
+    }
+    // 7 cols: Mesin | Stok Awal | Tambahan | Kurang | Lebih | Sisa | Terpakai
+    return {
+      gridCols: 7,
+      colWidths: [18, 14, 14, 12, 12, 14, 14],
+    };
   }
 
   return {
@@ -1291,11 +1312,17 @@ export function renderDetailLaporanSheet(
       ]);
 
       addSectionTitle("Hasil Produksi");
-      const hasLegacyProdKg = mz.products.some(
+      const visibleMzProducts =
+        mz.selectedProductTypes && mz.selectedProductTypes.length > 0
+          ? mz.products.filter((p) =>
+              mz.selectedProductTypes!.includes(p.productType),
+            )
+          : mz.products;
+      const hasLegacyProdKg = visibleMzProducts.some(
         (p) => p.kilograms !== null && p.kilograms !== undefined,
       );
-      const totalProdKg = mz.products.reduce((s, p) => s + (p.kilograms ?? 0), 0);
-      const totalProdDus = mz.products.reduce((s, p) => s + (p.dus ?? 0), 0);
+      const totalProdKg = visibleMzProducts.reduce((s, p) => s + (p.kilograms ?? 0), 0);
+      const totalProdDus = visibleMzProducts.reduce((s, p) => s + (p.dus ?? 0), 0);
       addSubTable(
         hasLegacyProdKg
           ? [
@@ -1308,7 +1335,7 @@ export function renderDetailLaporanSheet(
               { header: "Qty (dus)", align: "right", numFmt: "#,##0" },
             ],
         [
-          ...mz.products.map((p) => ({
+          ...visibleMzProducts.map((p) => ({
             cells: hasLegacyProdKg
               ? [p.productType, p.kilograms, p.dus]
               : [p.productType, p.dus],

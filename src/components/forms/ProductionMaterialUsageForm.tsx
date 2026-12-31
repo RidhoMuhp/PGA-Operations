@@ -210,10 +210,11 @@ function createVariantFormValues(
               const prevMachine = prevMat?.machines.find(
                 (m) => m.machineNumber === machineNumber,
               );
+              const carried = toBlankIfZero(prevMachine?.remaining);
               return {
-                openingStock: toBlankIfZero(prevMachine?.remaining),
+                openingStock: carried,
                 palletQuantities: palletNumbers.map(() => ""),
-                remaining: "",
+                remaining: carried,
               };
             }),
           };
@@ -230,10 +231,11 @@ function createVariantFormValues(
             const prevMachine = prevMat?.machines.find(
               (m) => m.machineNumber === machineNumber,
             );
+            const carried = toBlankIfZero(prevMachine?.remaining);
             return {
-              openingStock: toBlankIfZero(prevMachine?.remaining),
+              openingStock: carried,
               palletQuantities: palletNumbers.map(() => ""),
-              remaining: "",
+              remaining: carried,
             };
           }),
         };
@@ -262,6 +264,22 @@ function hasAnyInputInMaterials(materials: MaterialFormValues[]): boolean {
   );
 }
 
+function resolveInitialActiveVariant(
+  initialReport?: OperationsReport,
+): ProductionMaterialVariant | "" {
+  const usage = initialReport?.productionMaterialUsage;
+  if (!usage) return "";
+  if (usage.variantEntries?.length) {
+    return usage.variantEntries[0].variant;
+  }
+  for (const mat of usage.materials) {
+    for (const machine of mat.machines) {
+      if (machine.productVariant) return machine.productVariant;
+    }
+  }
+  return "1 kg";
+}
+
 export default function ProductionMaterialUsageForm({
   onSave,
   onCancel,
@@ -283,11 +301,7 @@ export default function ProductionMaterialUsageForm({
   );
   const [activeVariant, setActiveVariant] = useState<
     ProductionMaterialVariant | ""
-  >(
-    () =>
-      initialReport?.productionMaterialUsage?.variantEntries?.[0]?.variant ??
-      "",
-  );
+  >(() => resolveInitialActiveVariant(initialReport));
   const [activeMaterialIndex, setActiveMaterialIndex] = useState(0);
   const [extraPalletsByKey, setExtraPalletsByKey] = useState<
     Record<string, number>
@@ -382,12 +396,11 @@ export default function ProductionMaterialUsageForm({
     setDirty(false);
     setReportDate(initialDate);
     setVariantState(createVariantFormValues(initialDate, data.reports, initialReport));
-    setActiveVariant(
-      initialReport?.productionMaterialUsage?.variantEntries?.[0]?.variant ?? "",
-    );
+    setActiveVariant(resolveInitialActiveVariant(initialReport));
     setActiveMaterialIndex(0);
     setExtraPalletsByKey({});
     setError("");
+    setErrorDetails([]);
   };
 
   const dailyReport =
@@ -465,10 +478,15 @@ export default function ProductionMaterialUsageForm({
 
   const changeReportDate = (nextDate: string) => {
     setReportDate(nextDate);
+    setError("");
+    setErrorDetails([]);
+    if (initialReport) {
+      setDirty(true);
+      return;
+    }
     setVariantState(createVariantFormValues(nextDate, data.reports, initialReport));
     setExtraPalletsByKey({});
     setDirty(false);
-    setError("");
   };
 
   const submit = async (status: ProductionMaterialUsageFormData["status"]) => {

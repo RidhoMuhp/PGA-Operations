@@ -327,6 +327,7 @@ export default function MachineUsageForm({
       ),
     );
     setError("");
+    setErrorDetails([]);
   };
 
   const handleDateChange = (nextDate: string) => {

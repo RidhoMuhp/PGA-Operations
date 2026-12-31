@@ -67,10 +67,11 @@ async function updateOperationsReport(
 
     const { rows: updatedRows } = await query<OperationsReportRow>(
       `update public.operations_reports
-       set report_date = $1, status = $2, notes = $3, payload = $4::jsonb
-       where id = $5 and status = $6
+       set report_name = $1, report_date = $2, status = $3, notes = $4, payload = $5::jsonb
+       where id = $6 and status = $7
        returning *`,
       [
+        report.reportName,
         report.reportDate,
         report.status,
         report.notes ?? null,

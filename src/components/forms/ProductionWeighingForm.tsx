@@ -174,6 +174,7 @@ export default function ProductionWeighingForm({
     setProducts(createFormValues(initialDate, data.reports, initialReport));
     setActiveProductIndex(0);
     setError("");
+    setErrorDetails([]);
   };
 
   useEffect(() => {
@@ -220,7 +221,10 @@ export default function ProductionWeighingForm({
     );
   };
 
-  const addPallet = (productIndex: number) => {
+  const addPallet = (
+    productIndex: number,
+    focusField: PalletInputField = "quantityZak",
+  ) => {
     setDirty(true);
     setProducts((current) => {
       const target = current[productIndex];
@@ -228,7 +232,7 @@ export default function ProductionWeighingForm({
       pendingPalletFocus.current = {
         productIndex,
         palletIndex: nextIndex,
-        field: "quantityZak",
+        field: focusField,
       };
       return current.map((product, currentProductIndex) => {
         if (currentProductIndex !== productIndex) return product;
@@ -270,12 +274,7 @@ export default function ProductionWeighingForm({
 
     if (!canEditDailyReport || product.palletRecords.length >= 200) return;
 
-    pendingPalletFocus.current = {
-      productIndex,
-      palletIndex: product.palletRecords.length,
-      field,
-    };
-    addPallet(productIndex);
+    addPallet(productIndex, field);
   };
 
   const setPalletInputRef = (
@@ -307,9 +306,14 @@ export default function ProductionWeighingForm({
 
   const changeReportDate = (nextDate: string) => {
     setReportDate(nextDate);
+    setError("");
+    setErrorDetails([]);
+    if (initialReport) {
+      setDirty(true);
+      return;
+    }
     setProducts(createFormValues(nextDate, data.reports, initialReport));
     setDirty(false);
-    setError("");
   };
 
   const submit = async (status: ProductionWeighingFormData["status"]) => {

@@ -507,6 +507,73 @@ describe("GET /api/operations/export RBAC & multi-module endpoint", () => {
     expect(sheetTexts).toContain("M1");
     expect(sheetTexts).toContain("TOTAL");
     expect(sheetTexts).toContain("14");
+    // 8-column Benang detail layout uses landscape orientation without column overflow
+    expect(wb.worksheets[0].pageSetup.orientation).toBe("landscape");
+    expect(wb.worksheets[0].columns.length).toBeGreaterThanOrEqual(8);
+
+    infoSpy.mockRestore();
+  });
+
+  it("accepts kayu-manis productionType filter and exports detail rows in CSV for thread-usage", async () => {
+    const parsed = parseExportQueryParams(
+      new URLSearchParams(
+        "module=production-kayu-manis&format=xlsx&productionType=kayu-manis",
+      ),
+    );
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.params.productionType).toBe("kayu-manis");
+    }
+
+    const managerToken = createOperationsSessionToken("manager");
+    expect(managerToken).toBeTruthy();
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          id: "44444444-4444-4444-8444-444444444444",
+          report_number: "PRD-BNG-20261230-001",
+          report_name: "Pemakaian Benang",
+          report_type_slug: "pemakaian-benang",
+          division_id: "production",
+          production_type_id: null,
+          department: "Produksi",
+          submitted_by: "SPV Produksi",
+          report_date: "2026-12-30",
+          status: "submitted",
+          notes: null,
+          payload: {
+            machineUsage: [
+              {
+                machine: 1,
+                variant: "1 kg",
+                color: "Putih",
+                openingStock: 10,
+                added: 5,
+                shortage: 1,
+                surplus: 2,
+                remaining: 4,
+                used: 12,
+              },
+            ],
+          },
+          created_at: "2026-12-30T08:00:00.000Z",
+          updated_at: "2026-12-30T08:00:00.000Z",
+        },
+      ],
+    });
+
+    const csvRes = await callExport(
+      "module=thread-usage&format=csv",
+      managerToken ?? undefined,
+    );
+    expect(csvRes.status).toBe(200);
+    const csvText = await csvRes.text();
+    expect(csvText).toContain("Warna Benang");
+    expect(csvText).toContain("Kurang");
+    expect(csvText).toContain("Lebih");
+    expect(csvText).toContain("Putih");
+    expect(csvText).toContain("Mesin 1 (1 kg)");
 
     infoSpy.mockRestore();
   });

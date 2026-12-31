@@ -296,7 +296,16 @@ function buildSaguSheets(reports: OperationsReport[]): ExportSheetDefinition[] {
 
   for (const report of reports) {
     const sagu = report.saguProduction;
-    const totalRoll = sagu ? sumNullable(sagu.rollCounts) : 0;
+    const totalRoll = sagu
+      ? sagu.rollEntries?.length
+        ? sumNullable(sagu.rollEntries.map((e) => e.rollCount))
+        : sumNullable(sagu.rollCounts)
+      : 0;
+    const totalRollKg = sagu
+      ? sagu.rollEntries?.length
+        ? sumNullable(sagu.rollEntries.map((e) => e.kilograms))
+        : sumNullable(sagu.rollWeightsKg ?? [])
+      : 0;
     const totalDus = sagu ? sumNullable(sagu.products.map((p) => p.dus)) : 0;
     const totalMaterialKg = sagu
       ? sumNullable(sagu.rawMaterials.map((m) => m.kilograms))
@@ -314,6 +323,7 @@ function buildSaguSheets(reports: OperationsReport[]): ExportSheetDefinition[] {
       technicians: sagu?.technicianNames.join(", ") ?? "",
       staff: sagu?.productionStaffNames.join(", ") ?? "",
       totalRoll,
+      totalRollKg,
       totalDus,
       totalMaterialKg,
       totalMaterialSacks,
@@ -370,6 +380,7 @@ function buildSaguSheets(reports: OperationsReport[]): ExportSheetDefinition[] {
         { key: "technicians", header: "Teknisi", width: 22 },
         { key: "staff", header: "Staf Produksi", width: 28 },
         { key: "totalRoll", header: "Total Roll", type: "integer", width: 13 },
+        { key: "totalRollKg", header: "Berat Roll (Kg)", type: "decimal", width: 15 },
         { key: "totalDus", header: "Total Hasil (Dus)", type: "integer", width: 16 },
         { key: "totalMaterialKg", header: "Bahan Baku (Kg)", type: "decimal", width: 16 },
         { key: "totalMaterialSacks", header: "Bahan Baku (Karung)", type: "integer", width: 18 },
@@ -379,6 +390,7 @@ function buildSaguSheets(reports: OperationsReport[]): ExportSheetDefinition[] {
       rows: summaryRows,
       totalsRow: buildTotalsRow(summaryRows, "reportNumber", [
         "totalRoll",
+        "totalRollKg",
         "totalDus",
         "totalMaterialKg",
         "totalMaterialSacks",
@@ -533,19 +545,32 @@ function buildMaizenaSheets(reports: OperationsReport[]): ExportSheetDefinition[
 
   for (const report of reports) {
     const mz = report.maizenaProduction;
-    const totalKg = mz ? sumNullable(mz.products.map((p) => p.kilograms)) : 0;
-    const totalDus = mz ? sumNullable(mz.products.map((p) => p.dus)) : 0;
+    const activeMzProducts =
+      mz?.selectedProductTypes && mz.selectedProductTypes.length > 0
+        ? mz.products.filter((p) =>
+            mz.selectedProductTypes!.includes(p.productType),
+          )
+        : (mz?.products ?? []);
+    const totalKg = sumNullable(activeMzProducts.map((p) => p.kilograms));
+    const totalDus = sumNullable(activeMzProducts.map((p) => p.dus));
     const totalMatKg = mz ? sumNullable(mz.rawMaterials.map((m) => m.kilograms)) : 0;
     const totalMatSacks = mz ? sumNullable(mz.rawMaterials.map((m) => m.sacks)) : 0;
+    const maizenaRollKg = mz
+      ? mz.rollEntries?.length
+        ? sumNullable(mz.rollEntries.map((e) => e.kilograms))
+        : (mz.maizenaRollKilograms ?? null)
+      : null;
 
     summaryRows.push({
       reportNumber: report.reportNumber,
       reportDate: formatIdDate(report.reportDate),
       submittedBy: report.submittedBy,
+      variants: mz?.selectedProductTypes?.join(", ") ?? "",
       operatorName: mz?.operatorName ?? "",
       technicianName: mz?.technicianName ?? "",
       staff: mz?.productionStaffNames.join(", ") ?? "",
       maizenaRoll: mz?.maizenaRoll ?? null,
+      maizenaRollKg,
       totalKg,
       totalDus,
       totalMatKg,
@@ -555,7 +580,7 @@ function buildMaizenaSheets(reports: OperationsReport[]): ExportSheetDefinition[
     });
 
     if (mz) {
-      for (const product of mz.products) {
+      for (const product of activeMzProducts) {
         if (product.kilograms === null && product.dus === null) continue;
         itemRows.push({
           reportNumber: report.reportNumber,
@@ -598,10 +623,12 @@ function buildMaizenaSheets(reports: OperationsReport[]): ExportSheetDefinition[
         { key: "reportNumber", header: "No. Laporan", width: 24 },
         { key: "reportDate", header: "Tanggal", type: "date", width: 15 },
         { key: "submittedBy", header: "Pelapor", width: 20 },
+        { key: "variants", header: "Varian", width: 28 },
         { key: "operatorName", header: "Operator Mesin", width: 22 },
         { key: "technicianName", header: "Teknisi", width: 22 },
         { key: "staff", header: "Staf Produksi", width: 28 },
         { key: "maizenaRoll", header: "Jumlah Roll", type: "integer", width: 14 },
+        { key: "maizenaRollKg", header: "Berat Roll (Kg)", type: "decimal", width: 15 },
         { key: "totalKg", header: "Total Hasil (Kg)", type: "decimal", width: 16 },
         { key: "totalDus", header: "Total Hasil (Dus)", type: "integer", width: 16 },
         { key: "totalMatKg", header: "Bahan Baku (Kg)", type: "decimal", width: 16 },
@@ -612,6 +639,7 @@ function buildMaizenaSheets(reports: OperationsReport[]): ExportSheetDefinition[
       rows: summaryRows,
       totalsRow: buildTotalsRow(summaryRows, "reportNumber", [
         "maizenaRoll",
+        "maizenaRollKg",
         "totalKg",
         "totalDus",
         "totalMatKg",
@@ -654,8 +682,16 @@ function buildTapiokaSheets(reports: OperationsReport[]): ExportSheetDefinition[
   for (const report of reports) {
     const tp = report.tapiocaProduction;
     const totalSacks = tp ? sumNullable(tp.products.map((p) => p.sacks)) : 0;
+    const totalKanjiRework = tp?.kanjiReworkProducts?.length
+      ? sumNullable(tp.kanjiReworkProducts.map((p) => p.totalResult))
+      : 0;
     const totalMatKg = tp ? sumNullable(tp.rawMaterials.map((m) => m.kilograms)) : 0;
     const totalMatSacks = tp ? sumNullable(tp.rawMaterials.map((m) => m.sacks)) : 0;
+    const plasticRollCount = tp
+      ? tp.plasticRollEntries?.length
+        ? sumNullable(tp.plasticRollEntries.map((e) => e.rollCount))
+        : (tp.plasticRollCount ?? null)
+      : null;
 
     summaryRows.push({
       reportNumber: report.reportNumber,
@@ -665,13 +701,15 @@ function buildTapiokaSheets(reports: OperationsReport[]): ExportSheetDefinition[
       operators: tp?.operatorNames.join(", ") ?? "",
       technicians: tp?.technicianNames.join(", ") ?? "",
       totalSacks,
+      totalKanjiRework,
       totalMatKg,
       totalMatSacks,
-      conveyorCounter: tp?.conveyorCounter ?? null,
-      counterDifference: tp?.counterDifference ?? null,
+      plasticRollCount,
       plasticRollKilograms: tp?.plasticRollKilograms ?? null,
       rejectSheets: tp?.wasteTotals.rejectSheets ?? null,
       wastePeKg: tp?.wasteTotals.wastePeKg ?? null,
+      wasteCoverRollKg: tp?.wasteTotals.wasteCoverRollKg ?? null,
+      wasteCardboardRollKg: tp?.wasteTotals.wasteCardboardRollKg ?? null,
       status: formatReportStatusLabel(report.status),
       notes: report.notes ?? "",
     });
@@ -687,6 +725,19 @@ function buildTapiokaSheets(reports: OperationsReport[]): ExportSheetDefinition[
           sacks: product.sacks,
           kilograms: null,
         });
+      }
+      if (tp.kanjiReworkProducts?.length) {
+        for (const rework of tp.kanjiReworkProducts) {
+          if (rework.totalResult === null) continue;
+          itemRows.push({
+            reportNumber: report.reportNumber,
+            reportDate: formatIdDate(report.reportDate),
+            category: "Kanji Perbaikan",
+            itemName: rework.productType,
+            sacks: rework.totalResult,
+            kilograms: null,
+          });
+        }
       }
       for (const material of tp.rawMaterials) {
         if (material.kilograms === null && material.sacks === null) continue;
@@ -736,24 +787,30 @@ function buildTapiokaSheets(reports: OperationsReport[]): ExportSheetDefinition[
         { key: "operators", header: "Operator", width: 22 },
         { key: "technicians", header: "Teknisi", width: 22 },
         { key: "totalSacks", header: "Hasil (Karung)", type: "integer", width: 15 },
+        { key: "totalKanjiRework", header: "Kanji Perbaikan", type: "decimal", width: 16 },
         { key: "totalMatKg", header: "Bahan Baku (Kg)", type: "decimal", width: 16 },
         { key: "totalMatSacks", header: "Bahan Baku (Karung)", type: "integer", width: 18 },
-        { key: "conveyorCounter", header: "Counter Conveyor", type: "integer", width: 16 },
-        { key: "counterDifference", header: "Selisih Counter", type: "integer", width: 15 },
+        { key: "plasticRollCount", header: "Jumlah Roll", type: "integer", width: 13 },
         { key: "plasticRollKilograms", header: "Plastik Roll (Kg)", type: "decimal", width: 16 },
         { key: "rejectSheets", header: "Reject (Lembar)", type: "integer", width: 15 },
         { key: "wastePeKg", header: "Waste PE (Kg)", type: "decimal", width: 15 },
+        { key: "wasteCoverRollKg", header: "Bungkus Roll (Kg)", type: "decimal", width: 16 },
+        { key: "wasteCardboardRollKg", header: "Kones / Kardus (Kg)", type: "decimal", width: 18 },
         { key: "status", header: "Status", width: 15 },
         { key: "notes", header: "Catatan", width: 28 },
       ],
       rows: summaryRows,
       totalsRow: buildTotalsRow(summaryRows, "reportNumber", [
         "totalSacks",
+        "totalKanjiRework",
         "totalMatKg",
         "totalMatSacks",
+        "plasticRollCount",
         "plasticRollKilograms",
         "rejectSheets",
         "wastePeKg",
+        "wasteCoverRollKg",
+        "wasteCardboardRollKg",
       ]),
     },
     {
@@ -804,29 +861,40 @@ function buildRawMaterialUsageSheets(
   for (const report of reports) {
     const usage = report.productionMaterialUsage;
     if (!usage) continue;
-    for (const mat of usage.materials) {
-      for (const machine of mat.machines) {
-        const palletTotal = sumNullable(machine.palletQuantities);
-        if (
-          machine.openingStock === 0 &&
-          palletTotal === 0 &&
-          machine.used === 0 &&
-          machine.remaining === 0
-        ) {
-          continue;
+    const entries =
+      usage.variantEntries && usage.variantEntries.length > 0
+        ? usage.variantEntries.map((entry) => ({
+            variantLabel: entry.variant,
+            materials: entry.materials,
+          }))
+        : [{ variantLabel: "Semua / Legacy", materials: usage.materials }];
+
+    for (const { variantLabel, materials } of entries) {
+      for (const mat of materials) {
+        for (const machine of mat.machines) {
+          const palletTotal = sumNullable(machine.palletQuantities);
+          if (
+            machine.openingStock === 0 &&
+            palletTotal === 0 &&
+            machine.used === 0 &&
+            machine.remaining === 0
+          ) {
+            continue;
+          }
+          detailRows.push({
+            reportNumber: report.reportNumber,
+            reportDate: formatIdDate(report.reportDate),
+            submittedBy: report.submittedBy,
+            variant: machine.productVariant ?? variantLabel,
+            materialType: mat.materialType,
+            machine: `M${machine.machineNumber}`,
+            openingStock: machine.openingStock,
+            palletTotal,
+            used: machine.used,
+            remaining: machine.remaining,
+            status: formatReportStatusLabel(report.status),
+          });
         }
-        detailRows.push({
-          reportNumber: report.reportNumber,
-          reportDate: formatIdDate(report.reportDate),
-          submittedBy: report.submittedBy,
-          materialType: mat.materialType,
-          machine: `M${machine.machineNumber}`,
-          openingStock: machine.openingStock,
-          palletTotal,
-          used: machine.used,
-          remaining: machine.remaining,
-          status: formatReportStatusLabel(report.status),
-        });
       }
     }
   }
@@ -839,6 +907,7 @@ function buildRawMaterialUsageSheets(
         { key: "reportNumber", header: "No. Laporan", width: 24 },
         { key: "reportDate", header: "Tanggal", type: "date", width: 15 },
         { key: "submittedBy", header: "Pelapor", width: 20 },
+        { key: "variant", header: "Varian", width: 16 },
         { key: "materialType", header: "Bahan Baku", width: 18 },
         { key: "machine", header: "Mesin", width: 10 },
         { key: "openingStock", header: "Stok Awal", type: "integer", width: 13 },
@@ -1700,6 +1769,15 @@ export async function buildExportWorkbookPayload(
   const singleReport =
     params.reportId && detailReports.length === 1 ? detailReports[0] : null;
 
+  const detailFirstCsvModules = new Set([
+    "raw-material-usage",
+    "production-weighing",
+    "thread-usage",
+    "sack-usage",
+  ]);
+  const csvSheetIndex =
+    detailFirstCsvModules.has(params.module) && sheets.length > 1 ? 1 : 0;
+
   return {
     title: singleReport ? singleReport.reportName : config.title,
     moduleName: singleReport ? singleReport.reportNumber : config.moduleName,
@@ -1712,7 +1790,7 @@ export async function buildExportWorkbookPayload(
     exportedAt: now,
     exportedByLabel,
     sheets,
-    csvSheetIndex: 0,
+    csvSheetIndex,
     ...(detailReports.length > 0 ? { detailReports } : {}),
     ...(singleReport
       ? {

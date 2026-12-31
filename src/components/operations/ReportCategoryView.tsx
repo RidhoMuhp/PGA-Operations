@@ -124,6 +124,12 @@ const editableReportSlugs = [
   "laporan-plastik-kardus-bekas",
 ];
 
+/** Includes legacy slugs whose existing draft/revision reports can still be edited. */
+const editableExistingReportSlugs = [
+  ...editableReportSlugs,
+  "perbaikan-kanji",
+];
+
 const PAGE_SIZE = 15;
 
 export default function ReportCategoryView({
@@ -176,14 +182,18 @@ export default function ReportCategoryView({
     (slug === "laporan-ayakan" || slug === "laporan-plastik-kardus-bekas");
 
   useEffect(() => {
-    if (!isUnifiedSiftingWastePage || slug !== "laporan-plastik-kardus-bekas") {
+    if (
+      !ready ||
+      !isUnifiedSiftingWastePage ||
+      slug !== "laporan-plastik-kardus-bekas"
+    ) {
       return;
     }
     const target = document.getElementById("section-plastik-kardus-bekas");
     if (target) {
       target.scrollIntoView({ behavior: "smooth", block: "start" });
     }
-  }, [isUnifiedSiftingWastePage, slug]);
+  }, [isUnifiedSiftingWastePage, ready, slug]);
 
   useEffect(() => {
     const routeKey = `${mode}:${slug}?${searchKey}`;
@@ -204,7 +214,7 @@ export default function ReportCategoryView({
             ["draft", "revision_requested"].includes(item.status),
         );
         queueMicrotask(() => {
-          if (report && editableReportSlugs.includes(slug)) {
+          if (report && editableExistingReportSlugs.includes(slug)) {
             setEditing(report);
             setFormOpen(true);
           } else {
@@ -248,7 +258,7 @@ export default function ReportCategoryView({
         ["draft", "revision_requested"].includes(item.status),
     );
     queueMicrotask(() => {
-      if (report && editableReportSlugs.includes(slug)) {
+      if (report && editableExistingReportSlugs.includes(slug)) {
         setEditing(report);
         setFormOpen(true);
       } else {
@@ -584,10 +594,17 @@ export default function ReportCategoryView({
       {!editing && activeSwitcherKey && (
         <ProductionQuickSwitcherBar activeKey={activeSwitcherKey} />
       )}
+      {notice && (
+        <Alert tone={noticeIsError ? "danger" : "success"}>{notice}</Alert>
+      )}
     </div>
   );
 
-  const shouldShowForm = formOpen || (isProductionFormMode && editableReportSlugs.includes(slug));
+  const shouldShowForm =
+    formOpen ||
+    (isProductionFormMode &&
+      (editableReportSlugs.includes(slug) ||
+        (Boolean(editing) && editableExistingReportSlugs.includes(slug))));
 
   const formInstanceKey = `${slug}:${editing?.id ?? "new"}`;
 
@@ -688,9 +705,17 @@ export default function ReportCategoryView({
         r.reportDate === todayDate,
     );
     const siftingDoneToday = siftingTodayReports.some(
-      (r) => r.status !== "draft",
+      (r) => r.status !== "draft" && r.status !== "revision_requested",
     );
-    const wasteDoneToday = wasteTodayReports.some((r) => r.status !== "draft");
+    const siftingNeedsRevision = siftingTodayReports.some(
+      (r) => r.status === "revision_requested",
+    );
+    const wasteDoneToday = wasteTodayReports.some(
+      (r) => r.status !== "draft" && r.status !== "revision_requested",
+    );
+    const wasteNeedsRevision = wasteTodayReports.some(
+      (r) => r.status === "revision_requested",
+    );
 
     return (
       <div className="space-y-6">
@@ -756,9 +781,11 @@ export default function ReportCategoryView({
             <span className="text-xs text-slate-500">
               {siftingDoneToday
                 ? "Sudah disubmit hari ini"
-                : siftingTodayReports.length > 0
-                  ? "Draft hari ini tersimpan"
-                  : "Belum diisi hari ini"}
+                : siftingNeedsRevision
+                  ? "Perlu revisi hari ini"
+                  : siftingTodayReports.length > 0
+                    ? "Draft hari ini tersimpan"
+                    : "Belum diisi hari ini"}
             </span>
           </div>
           {siftingSaveNotice && (
@@ -790,9 +817,11 @@ export default function ReportCategoryView({
             <span className="text-xs text-slate-500">
               {wasteDoneToday
                 ? "Sudah disubmit hari ini"
-                : wasteTodayReports.length > 0
-                  ? "Draft hari ini tersimpan"
-                  : "Belum diisi hari ini"}
+                : wasteNeedsRevision
+                  ? "Perlu revisi hari ini"
+                  : wasteTodayReports.length > 0
+                    ? "Draft hari ini tersimpan"
+                    : "Belum diisi hari ini"}
             </span>
           </div>
           {wasteSaveNotice && (

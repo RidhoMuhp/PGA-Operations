@@ -223,7 +223,7 @@ export default function ProductionReportForm({
   );
   const submittedBy = initialReport?.submittedBy ?? getReporterNameForRole(role);
   const [notes, setNotes] = useState(() => initialReport?.notes ?? "");
-  const [maizena, setMaizena] = useState<MaizenaFormValues>(() => {
+  const createInitialMaizenaState = (): MaizenaFormValues => {
     const saved = initialReport?.maizenaProduction;
     const savedMachineCounters = saved?.machineCounters?.map((row) => ({
       machineNumber:
@@ -337,8 +337,9 @@ export default function ProductionReportForm({
         };
       }),
     };
-  });
-  const [sagu, setSagu] = useState<SaguFormValues>(() => {
+  };
+
+  const createInitialSaguState = (): SaguFormValues => {
     const saved = initialReport?.saguProduction;
     return {
       operatorNames: saved?.operatorNames.length
@@ -422,11 +423,9 @@ export default function ProductionReportForm({
         };
       }),
     };
-  });
-  const [tapioca, setTapioca] = useState<TapiocaProductionFormValues>(() =>
-    createTapiocaProductionFormValues(initialReport?.tapiocaProduction),
-  );
-  const [cinnamon, setCinnamon] = useState<CinnamonFormValues>(() => {
+  };
+
+  const createInitialCinnamonState = (): CinnamonFormValues => {
     const saved = initialReport?.cinnamonProduction;
     return {
       operatorNames: saved?.operatorNames.length
@@ -481,7 +480,14 @@ export default function ProductionReportForm({
         };
       }),
     };
-  });
+  };
+
+  const [maizena, setMaizena] = useState<MaizenaFormValues>(createInitialMaizenaState);
+  const [sagu, setSagu] = useState<SaguFormValues>(createInitialSaguState);
+  const [tapioca, setTapioca] = useState<TapiocaProductionFormValues>(() =>
+    createTapiocaProductionFormValues(initialReport?.tapiocaProduction),
+  );
+  const [cinnamon, setCinnamon] = useState<CinnamonFormValues>(createInitialCinnamonState);
   const updateMaizenaProductSelection = (
     productType: (typeof maizenaProductTypes)[number],
     isSelected: boolean,
@@ -729,6 +735,8 @@ export default function ProductionReportForm({
     },
   });
 
+  const tapiocaSelectedSignature = tapioca.selectedProductTypes.join(",");
+
   useEffect(() => {
     if (initialReport || !ready || teamManuallyEditedRef.current) return;
     const operators = attendanceByRole.machine_operator.map((e) => e.name);
@@ -745,7 +753,7 @@ export default function ProductionReportForm({
       .map((e) => `${e.name}:${e.workMachine ?? ""}`)
       .join(",");
 
-    const signature = `${reportDate}|${operators.join(",")}|${combinedWorkers.join(",")}|${taskFingerprint}|${machineFingerprint}`;
+    const signature = `${reportDate}|${tapiocaSelectedSignature}|${operators.join(",")}|${combinedWorkers.join(",")}|${taskFingerprint}|${machineFingerprint}`;
     if (lastAutoFilledSignatureRef.current === signature) return;
     if (
       operators.length === 0 &&
@@ -768,21 +776,22 @@ export default function ProductionReportForm({
 
       if (type.id === "sagu") {
         setSagu((current) => {
-          const countersAreEmpty = current.machineCounters.every(
-            (row) => !row.machineNumber.trim() && !row.counter.trim(),
+          const countersUnfilled = current.machineCounters.every(
+            (row) => !row.counter.trim() && !row.isError,
           );
           return {
             ...current,
             operatorNames: operators.length > 0 ? operators : [""],
             productionStaffNames:
               combinedWorkers.length > 0 ? combinedWorkers : [""],
-            machineCounters:
-              countersAreEmpty && attendedMachineNumbers.length > 0
+            machineCounters: countersUnfilled
+              ? attendedMachineNumbers.length > 0
                 ? attendedMachineNumbers.map((machineNumber) => ({
                     machineNumber,
                     counter: "",
                   }))
-                : current.machineCounters,
+                : [{ machineNumber: "", counter: "" }]
+              : current.machineCounters,
           };
         });
         return;
@@ -790,21 +799,22 @@ export default function ProductionReportForm({
 
       if (type.id === "kayu-manis") {
         setCinnamon((current) => {
-          const countersAreEmpty = current.machineCounters.every(
-            (row) => !row.machineNumber.trim() && !row.counter.trim(),
+          const countersUnfilled = current.machineCounters.every(
+            (row) => !row.counter.trim() && !row.isError,
           );
           return {
             ...current,
             operatorNames: operators.length > 0 ? operators : [""],
             productionStaffNames:
               combinedWorkers.length > 0 ? combinedWorkers : [""],
-            machineCounters:
-              countersAreEmpty && attendedMachineNumbers.length > 0
+            machineCounters: countersUnfilled
+              ? attendedMachineNumbers.length > 0
                 ? attendedMachineNumbers.map((machineNumber) => ({
                     machineNumber,
                     counter: "",
                   }))
-                : current.machineCounters,
+                : [{ machineNumber: "", counter: "" }]
+              : current.machineCounters,
           };
         });
         return;
@@ -812,21 +822,22 @@ export default function ProductionReportForm({
 
       if (type.id === "maizena-rk") {
         setMaizena((current) => {
-          const countersAreEmpty = current.machineCounters.every(
-            (row) => !row.machineNumber.trim() && !row.counter.trim(),
+          const countersUnfilled = current.machineCounters.every(
+            (row) => !row.counter.trim() && !row.isError,
           );
           return {
             ...current,
             operatorName: operators[0] ?? "",
             productionStaffNames:
               combinedWorkers.length > 0 ? combinedWorkers : [""],
-            machineCounters:
-              countersAreEmpty && attendedMachineNumbers.length > 0
+            machineCounters: countersUnfilled
+              ? attendedMachineNumbers.length > 0
                 ? attendedMachineNumbers.map((machineNumber) => ({
                     machineNumber,
                     counter: "",
                   }))
-                : current.machineCounters,
+                : [{ machineNumber: "", counter: "" }]
+              : current.machineCounters,
           };
         });
         return;
@@ -834,11 +845,11 @@ export default function ProductionReportForm({
 
       if (type.id.startsWith("tapioka-")) {
         setTapioca((current) => {
-          const countersAreEmpty = current.machineCounters.every(
-            (row) => !row.machineNumber.trim() && !row.counter.trim(),
+          const countersUnfilled = current.machineCounters.every(
+            (row) => !row.counter.trim() && !row.isError,
           );
           const autoCounters: TapiocaProductionFormValues["machineCounters"] = [];
-          if (countersAreEmpty) {
+          if (countersUnfilled) {
             const seenCounterKeys = new Set<string>();
             for (const entry of [
               ...attendanceByRole.machine_operator,
@@ -869,8 +880,9 @@ export default function ProductionReportForm({
           return {
             ...current,
             operatorNames: operators.length > 0 ? operators : [""],
-            machineCounters:
-              autoCounters.length > 0 ? autoCounters : current.machineCounters,
+            machineCounters: countersUnfilled
+              ? autoCounters
+              : current.machineCounters,
             staffAssignments:
               orderedTapiocaTasks.length > 0
                 ? orderedTapiocaTasks.map(({ name, task, workMachine }) => {
@@ -937,6 +949,7 @@ export default function ProductionReportForm({
     orderedTapiocaTasks,
     ready,
     reportDate,
+    tapiocaSelectedSignature,
     type.id,
   ]);
 
@@ -1079,72 +1092,18 @@ export default function ProductionReportForm({
   const handleResetLocalDraft = () => {
     clearDraft({ resetBaseline: true });
     setDirty(false);
+    setError("");
+    setMissingFields([]);
     teamManuallyEditedRef.current = false;
     lastAutoFilledSignatureRef.current = "";
     setReportDate(initialReport?.reportDate ?? getLocalDateString());
     setNotes(initialReport?.notes ?? "");
     if (type.id === "maizena-rk") {
-      setMaizena({
-        selectedProductTypes:
-          initialReport?.maizenaProduction?.selectedProductTypes?.length
-            ? [...initialReport.maizenaProduction.selectedProductTypes]
-            : [],
-        operatorName: initialReport?.maizenaProduction?.operatorName ?? "",
-        technicianName: initialReport?.maizenaProduction?.technicianName ?? "",
-        machineCounters: [{ machineNumber: "", counter: "" }],
-        productionStaffNames: [""],
-        maizenaRoll: "",
-        maizenaRollKilograms: "",
-        rollEntries: [],
-        products: maizenaProductTypes.map((productType) => ({
-          productType,
-          kilograms: "",
-          dus: "",
-        })),
-        rawMaterials: maizenaRawMaterialTypes.map((materialType) => ({
-          materialType,
-          kilograms: "",
-          sacks: "",
-        })),
-      });
+      setMaizena(createInitialMaizenaState());
     } else if (type.id === "sagu") {
-      setSagu({
-        operatorNames: [""],
-        technicianNames: [""],
-        machineCounters: [{ machineNumber: "", counter: "" }],
-        productionStaffNames: [""],
-        rollCounts: [""],
-        rollWeightsKg: [""],
-        rollEntries: [],
-        responsibleName: "",
-        products: saguProductTypes.map((productType) => ({
-          productType,
-          dus: "",
-        })),
-        rawMaterials: saguRawMaterialTypes.map((materialType) => ({
-          materialType,
-          kilograms: "",
-          sacks: "",
-        })),
-      });
+      setSagu(createInitialSaguState());
     } else if (type.id === "kayu-manis") {
-      setCinnamon({
-        operatorNames: [""],
-        technicianNames: [""],
-        machineCounters: [{ machineNumber: "", counter: "" }],
-        productionStaffNames: [""],
-        rollCounts: [""],
-        rollWeightsKg: [""],
-        responsibleName: "",
-        products: cinnamonProductTypes.map((productType) => ({
-          productType,
-          dus: "",
-        })),
-        rawMaterials: cinnamonRawMaterialTypes.map((materialType) => ({
-          materialType,
-          kilograms: "",
-        })),
-      });
+      setCinnamon(createInitialCinnamonState());
     } else if (type.id.startsWith("tapioka-")) {
       setTapioca(createTapiocaProductionFormValues(initialReport?.tapiocaProduction));
     }
@@ -1398,10 +1357,32 @@ export default function ProductionReportForm({
     nextEntries: VariantRollEntryFormValue[],
   ) => {
     setDirty(true);
-    setMaizena((current) => ({
-      ...current,
-      rollEntries: nextEntries,
-    }));
+    setMaizena((current) => {
+      let totalRolls = 0;
+      let totalKg = 0;
+      let hasKg = false;
+      for (const row of nextEntries) {
+        const parsedCount = parseAmount(row.rollCount, true);
+        const parsedKg = parseAmount(row.kilograms, false);
+        if (typeof parsedCount === "number") {
+          totalRolls += parsedCount;
+        } else if (typeof parsedKg === "number") {
+          totalRolls += 1;
+        }
+        if (typeof parsedKg === "number") {
+          totalKg += parsedKg;
+          hasKg = true;
+        }
+      }
+      return {
+        ...current,
+        rollEntries: nextEntries,
+        maizenaRoll: totalRolls > 0 ? String(totalRolls) : "",
+        maizenaRollKilograms: hasKg
+          ? String(Math.round(totalKg * 100) / 100)
+          : "",
+      };
+    });
   };
 
   const addSaguCounter = () => {
@@ -2745,8 +2726,8 @@ export default function ProductionReportForm({
             : `Laporan Harian ${type.product}`,
         department: "Produksi",
         divisionId: "production",
-        productionTypeId: type.id,
-        reportTypeSlug: type.id,
+        productionTypeId: initialReport?.productionTypeId ?? type.id,
+        reportTypeSlug: initialReport?.reportTypeSlug ?? type.id,
         reportDate,
         submittedBy,
         status,

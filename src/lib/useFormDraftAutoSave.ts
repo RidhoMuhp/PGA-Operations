@@ -294,8 +294,10 @@ export function useFormDraftAutoSave<T>({
 
     const existing = readStoredFormDraft<T>(fullKey, isValidDraftRef.current);
     if (existing) {
-      pendingRestoreRef.current = true;
-      lastPersistedJsonRef.current = safeStringify(existing.data);
+      const existingJson = safeStringify(existing.data);
+      // If restored draft is already identical to initial baseline, no state diff commit will follow.
+      pendingRestoreRef.current = existingJson !== baselineJsonRef.current;
+      lastPersistedJsonRef.current = existingJson;
       onRestoreRef.current(existing.data);
       queueMicrotask(() => {
         setSavedAt(existing.savedAt);

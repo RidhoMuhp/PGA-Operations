@@ -89,7 +89,11 @@ function resolveDailyStatus(
 ): DailyReportBadgeState {
   if (!ready) return "loading";
   if (matchingTodayReports.length === 0) return "none";
-  if (matchingTodayReports.some((r) => r.status !== "draft")) {
+  if (
+    matchingTodayReports.some(
+      (r) => r.status !== "draft" && r.status !== "revision_requested",
+    )
+  ) {
     return "submitted";
   }
   return "draft";

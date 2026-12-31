@@ -165,8 +165,12 @@ function getDailyStatusForKey(
         r.reportDate === date &&
         r.reportTypeSlug === "laporan-plastik-kardus-bekas",
     );
-    const siftingDone = siftingReports.some((r) => r.status !== "draft");
-    const wasteDone = wasteReports.some((r) => r.status !== "draft");
+    const siftingDone = siftingReports.some(
+      (r) => r.status !== "draft" && r.status !== "revision_requested",
+    );
+    const wasteDone = wasteReports.some(
+      (r) => r.status !== "draft" && r.status !== "revision_requested",
+    );
     if (siftingDone && wasteDone) return "submitted";
     if (siftingReports.length > 0 || wasteReports.length > 0) return "draft";
     return "none";
@@ -187,7 +191,13 @@ function getDailyStatusForKey(
   });
 
   if (matching.length === 0) return "none";
-  if (matching.some((r) => r.status !== "draft")) return "submitted";
+  if (
+    matching.some(
+      (r) => r.status !== "draft" && r.status !== "revision_requested",
+    )
+  ) {
+    return "submitted";
+  }
   return "draft";
 }
 
