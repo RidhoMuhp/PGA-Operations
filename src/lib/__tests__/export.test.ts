@@ -366,14 +366,20 @@ describe("Centralized Export Engine (CSV & ExcelJS)", () => {
         staffAssignments: [],
         conveyorCounter: null,
         counterDifference: null,
-        plasticRollCount: 2,
-        plasticRollKilograms: 23.5,
+        plasticRollCount: 3,
+        plasticRollKilograms: 34.5,
         plasticRollEntries: [
           {
             rollType: "Single" as const,
             variant: "1 kg" as const,
             rollCount: 1,
             kilograms: 12.5,
+          },
+          {
+            rollType: "Single" as const,
+            variant: "1 kg" as const,
+            rollCount: 1,
+            kilograms: 11,
           },
           {
             rollType: "Multi" as const,
@@ -427,12 +433,16 @@ describe("Centralized Export Engine (CSV & ExcelJS)", () => {
     });
 
     expect(allValues).toContain("Pencatatan Plastik Roll");
+    expect(allValues).toContain("Ringkasan Total Roll per Varian");
+    expect(allValues).toContain("Ringkasan Counter per Varian");
+    expect(allValues).toContain("TOTAL KESELURUHAN");
     expect(allValues).toContain("Jenis Roll");
     expect(allValues).toContain("Single");
     expect(allValues).toContain("Multi");
     expect(allValues).toContain("1 kg");
     expect(allValues).toContain("500 gr");
     expect(allValues).toContain("23.5");
+    expect(allValues).toContain("34.5");
   });
 });
 

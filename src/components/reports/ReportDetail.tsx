@@ -125,7 +125,7 @@ function RollEntriesTable({
       (fallbackTotalKg !== null && fallbackTotalKg !== undefined));
 
   const groupedSummaries =
-    rows.length > 1 && (hasRollType || hasVariant)
+    rows.length > 0 && (hasRollType || hasVariant)
       ? Array.from(
           rows
             .reduce(
@@ -165,16 +165,52 @@ function RollEntriesTable({
         )
       : [];
 
+  const variantCombinedSummaries =
+    hasRollType && hasVariant && groupedSummaries.length > 1
+      ? (() => {
+          const byVariant = new Map<
+            string,
+            {
+              variant: string;
+              rollTypes: Set<string>;
+              rollCount: number;
+              kilograms: number;
+              hasWeight: boolean;
+            }
+          >();
+          for (const group of groupedSummaries) {
+            const variant = group.variant || "Tanpa varian";
+            const existing = byVariant.get(variant) ?? {
+              variant,
+              rollTypes: new Set<string>(),
+              rollCount: 0,
+              kilograms: 0,
+              hasWeight: false,
+            };
+            if (group.rollType) existing.rollTypes.add(group.rollType);
+            existing.rollCount += group.rollCount;
+            if (group.hasWeight) {
+              existing.kilograms += group.kilograms;
+              existing.hasWeight = true;
+            }
+            byVariant.set(variant, existing);
+          }
+          const list = Array.from(byVariant.values());
+          return list.some((item) => item.rollTypes.size > 1) ? list : [];
+        })()
+      : [];
+
   const labelColSpan = 1 + (hasRollType ? 1 : 0) + (hasVariant ? 1 : 0);
+  const summaryLabelColSpan = (hasRollType ? 1 : 0) + (hasVariant ? 1 : 0);
 
   return (
-    <section className="space-y-2">
+    <section className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
         {(rows.length > 0 || hasLegacySummaryOnly) && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="tabular rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-800">
-              {formatIdNumber(totalRolls, 0)} roll
+              Total: {formatIdNumber(totalRolls, 0)} roll
               {hasAnyWeight && totalKg !== null
                 ? ` · ${formatIdNumber(totalKg)} kg`
                 : ""}
@@ -183,40 +219,9 @@ function RollEntriesTable({
         )}
       </div>
 
-      {groupedSummaries.length > 0 && (
-        <div className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs">
-          <span className="self-center font-medium text-slate-500">
-            Rekap:
-          </span>
-          {groupedSummaries.map((group) => {
-            const label =
-              [group.rollType, group.variant].filter(Boolean).join(" · ") ||
-              "Umum";
-            return (
-              <span
-                key={group.key}
-                className="tabular inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-700"
-              >
-                <span className="font-semibold text-slate-900">{label}</span>
-                <span className="text-slate-400">·</span>
-                <span>{formatIdNumber(group.rollCount, 0)} roll</span>
-                {group.hasWeight && (
-                  <>
-                    <span className="text-slate-400">·</span>
-                    <span className="font-medium text-emerald-700">
-                      {formatIdNumber(group.kilograms)} kg
-                    </span>
-                  </>
-                )}
-              </span>
-            );
-          })}
-        </div>
-      )}
-
       <div
         className={`overflow-x-auto rounded-xl border border-slate-200 ${
-          rows.length > 10 ? "max-h-80 overflow-y-auto" : ""
+          rows.length > 10 ? "max-h-72 overflow-y-auto" : ""
         }`}
       >
         <table className="w-full min-w-[400px] text-sm">
@@ -322,11 +327,11 @@ function RollEntriesTable({
               </tr>
             )}
           </tbody>
-          {rows.length > 0 && (
+          {rows.length > 0 && groupedSummaries.length === 0 && (
             <tfoot className="sticky bottom-0 border-t border-slate-200 bg-emerald-50/95 font-semibold text-emerald-900">
               <tr>
                 <td colSpan={labelColSpan} className="px-3.5 py-2.5 text-left">
-                  Total ({rows.length} baris)
+                  Total Keseluruhan ({rows.length} baris)
                 </td>
                 <td className="tabular px-3.5 py-2.5 text-right">
                   {formatIdNumber(totalRolls, 0)} roll
@@ -341,6 +346,118 @@ function RollEntriesTable({
           )}
         </table>
       </div>
+
+      {groupedSummaries.length > 0 && (
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-slate-50/60">
+          <table className="w-full min-w-[400px] text-sm">
+            <thead className="border-b border-slate-200 bg-slate-100/80 text-xs text-slate-600">
+              <tr>
+                {hasRollType && (
+                  <th className="px-3.5 py-2 text-left font-semibold">
+                    Jenis Roll
+                  </th>
+                )}
+                {hasVariant && (
+                  <th className="px-3.5 py-2 text-left font-semibold">
+                    Total per Varian
+                  </th>
+                )}
+                <th className="px-3.5 py-2 text-right font-semibold">
+                  Total Roll
+                </th>
+                {hasAnyWeight && (
+                  <th className="px-3.5 py-2 text-right font-semibold">
+                    Total Berat (kg)
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 bg-white">
+              {groupedSummaries.map((group) => {
+                const isMulti = group.rollType.toLowerCase() === "multi";
+                return (
+                  <tr key={group.key} className="hover:bg-slate-50/70">
+                    {hasRollType && (
+                      <td className="px-3.5 py-2">
+                        {group.rollType ? (
+                          <span
+                            className={`inline-flex rounded-md border px-2 py-0.5 text-xs font-medium ${
+                              isMulti
+                                ? "border-amber-200 bg-amber-50 text-amber-800"
+                                : "border-brand-200 bg-brand-50 text-brand-800"
+                            }`}
+                          >
+                            {group.rollType}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                    )}
+                    {hasVariant && (
+                      <td className="px-3.5 py-2 font-medium text-slate-800">
+                        {group.variant || "—"}
+                      </td>
+                    )}
+                    <td className="tabular px-3.5 py-2 text-right font-semibold text-slate-900">
+                      {formatIdNumber(group.rollCount, 0)} roll
+                    </td>
+                    {hasAnyWeight && (
+                      <td className="tabular px-3.5 py-2 text-right font-semibold text-slate-900">
+                        {group.hasWeight
+                          ? `${formatIdNumber(group.kilograms)} kg`
+                          : "—"}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+              {variantCombinedSummaries.length > 0 &&
+                variantCombinedSummaries.map((item) => (
+                  <tr
+                    key={`combined-${item.variant}`}
+                    className="bg-slate-50/80 font-medium text-slate-800"
+                  >
+                    <td className="px-3.5 py-2 text-xs text-slate-500">
+                      Gabungan
+                    </td>
+                    <td className="px-3.5 py-2 font-semibold text-slate-900">
+                      {item.variant}
+                    </td>
+                    <td className="tabular px-3.5 py-2 text-right font-semibold text-slate-900">
+                      {formatIdNumber(item.rollCount, 0)} roll
+                    </td>
+                    {hasAnyWeight && (
+                      <td className="tabular px-3.5 py-2 text-right font-semibold text-slate-900">
+                        {item.hasWeight
+                          ? `${formatIdNumber(item.kilograms)} kg`
+                          : "—"}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+            </tbody>
+            <tfoot className="border-t border-slate-200 bg-emerald-50/95 font-semibold text-emerald-900">
+              <tr>
+                <td
+                  colSpan={summaryLabelColSpan}
+                  className="px-3.5 py-2.5 text-left"
+                >
+                  Total Keseluruhan ({rows.length} baris)
+                </td>
+                <td className="tabular px-3.5 py-2.5 text-right">
+                  {formatIdNumber(totalRolls, 0)} roll
+                </td>
+                {hasAnyWeight && (
+                  <td className="tabular px-3.5 py-2.5 text-right">
+                    {formatIdNumber(totalKg)} kg
+                  </td>
+                )}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
     </section>
   );
 }
@@ -368,8 +485,46 @@ function MachineCountersTable({
   );
   const labelColSpan = 2 + (showVariant ? 1 : 0);
 
+  const variantSummaries =
+    showVariant && rows.length > 0
+      ? Array.from(
+          rows
+            .reduce(
+              (map, row) => {
+                const variant = row.variant?.trim() || "Tanpa varian";
+                const existing = map.get(variant) ?? {
+                  variant,
+                  machineCount: 0,
+                  errorCount: 0,
+                  totalCounter: 0,
+                  hasCounter: false,
+                };
+                existing.machineCount += 1;
+                if (row.isError) existing.errorCount += 1;
+                if (row.counter !== null && row.counter !== undefined) {
+                  existing.totalCounter += row.counter;
+                  existing.hasCounter = true;
+                }
+                map.set(variant, existing);
+                return map;
+              },
+              new Map<
+                string,
+                {
+                  variant: string;
+                  machineCount: number;
+                  errorCount: number;
+                  totalCounter: number;
+                  hasCounter: boolean;
+                }
+              >(),
+            )
+            .values(),
+        )
+      : [];
+
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
         {rows.length > 0 && (
@@ -453,11 +608,11 @@ function MachineCountersTable({
               </tr>
             )}
           </tbody>
-          {rows.length > 0 && hasAnyCounter && (
+          {rows.length > 0 && hasAnyCounter && variantSummaries.length === 0 && (
             <tfoot className="border-t border-slate-200 bg-slate-50/90 font-semibold text-slate-800">
               <tr>
                 <td colSpan={labelColSpan} className="px-3.5 py-2.5 text-left">
-                  Total Counter
+                  Total Keseluruhan
                 </td>
                 <td className="tabular px-3.5 py-2.5 text-right text-slate-900">
                   {totalCounter.toLocaleString("id-ID")}
@@ -466,6 +621,214 @@ function MachineCountersTable({
               </tr>
             </tfoot>
           )}
+        </table>
+      </div>
+      {variantSummaries.length > 0 && (
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-slate-50/60">
+          <table className="w-full text-sm">
+            <thead className="border-b border-slate-200 bg-slate-100/80 text-xs text-slate-600">
+              <tr>
+                <th className="px-3.5 py-2 text-left font-semibold">
+                  Ringkasan per Varian
+                </th>
+                <th className="px-3.5 py-2 text-right font-semibold">Mesin</th>
+                <th className="px-3.5 py-2 text-right font-semibold">
+                  Total Counter
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 bg-white">
+              {variantSummaries.map((item) => (
+                <tr key={item.variant} className="hover:bg-slate-50/70">
+                  <td className="px-3.5 py-2 font-medium text-slate-800">
+                    {item.variant}
+                    {item.errorCount > 0 && (
+                      <span className="ml-1.5 rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-700">
+                        {item.errorCount} error
+                      </span>
+                    )}
+                  </td>
+                  <td className="tabular px-3.5 py-2 text-right text-slate-700">
+                    {item.machineCount} mesin
+                  </td>
+                  <td className="tabular px-3.5 py-2 text-right font-semibold text-slate-900">
+                    {item.hasCounter
+                      ? item.totalCounter.toLocaleString("id-ID")
+                      : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="border-t border-slate-200 bg-emerald-50/95 font-semibold text-emerald-900">
+              <tr>
+                <td className="px-3.5 py-2.5 text-left">Total Keseluruhan</td>
+                <td className="tabular px-3.5 py-2.5 text-right">
+                  {rows.length} mesin
+                </td>
+                <td className="tabular px-3.5 py-2.5 text-right">
+                  {hasAnyCounter ? totalCounter.toLocaleString("id-ID") : "—"}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StockUsageVariantSummaryTable({
+  machines,
+  remainingLabel,
+}: {
+  machines: MachineStockUsage[];
+  remainingLabel: string;
+}) {
+  const hasVariant = machines.some((m) => Boolean(m.variant?.trim()));
+  if (!hasVariant || machines.length === 0) return null;
+
+  const grouped = Array.from(
+    machines
+      .reduce(
+        (map, machine) => {
+          const variant = machine.variant?.trim() || "Tanpa varian";
+          const existing = map.get(variant) ?? {
+            variant,
+            machineCount: 0,
+            openingStock: 0,
+            added: 0,
+            shortage: 0,
+            surplus: 0,
+            remaining: 0,
+            used: 0,
+          };
+          existing.machineCount += 1;
+          existing.openingStock += machine.openingStock;
+          existing.added += machine.added;
+          existing.shortage += machine.shortage ?? 0;
+          existing.surplus += machine.surplus ?? 0;
+          existing.remaining += machine.remaining;
+          existing.used += machine.used;
+          map.set(variant, existing);
+          return map;
+        },
+        new Map<
+          string,
+          {
+            variant: string;
+            machineCount: number;
+            openingStock: number;
+            added: number;
+            shortage: number;
+            surplus: number;
+            remaining: number;
+            used: number;
+          }
+        >(),
+      )
+      .values(),
+  );
+
+  const grand = grouped.reduce(
+    (acc, row) => ({
+      machineCount: acc.machineCount + row.machineCount,
+      openingStock: acc.openingStock + row.openingStock,
+      added: acc.added + row.added,
+      shortage: acc.shortage + row.shortage,
+      surplus: acc.surplus + row.surplus,
+      remaining: acc.remaining + row.remaining,
+      used: acc.used + row.used,
+    }),
+    {
+      machineCount: 0,
+      openingStock: 0,
+      added: 0,
+      shortage: 0,
+      surplus: 0,
+      remaining: 0,
+      used: 0,
+    },
+  );
+
+  return (
+    <div className="space-y-1.5">
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+        Ringkasan Total per Varian
+      </h4>
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-slate-50/60">
+        <table className="w-full min-w-[560px] text-sm">
+          <thead className="border-b border-slate-200 bg-slate-100/80 text-xs text-slate-600">
+            <tr>
+              <th className="px-3.5 py-2 text-left font-semibold">Varian</th>
+              <th className="px-3.5 py-2 text-right font-semibold">Mesin</th>
+              <th className="px-3.5 py-2 text-right font-semibold">
+                Stok awal
+              </th>
+              <th className="px-3.5 py-2 text-right font-semibold">Tambahan</th>
+              <th className="px-3.5 py-2 text-right font-semibold">Kurang</th>
+              <th className="px-3.5 py-2 text-right font-semibold">Lebih</th>
+              <th className="px-3.5 py-2 text-right font-semibold">
+                {remainingLabel}
+              </th>
+              <th className="px-3.5 py-2 text-right font-semibold">Terpakai</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 bg-white">
+            {grouped.map((row) => (
+              <tr key={row.variant} className="hover:bg-slate-50/70">
+                <td className="px-3.5 py-2 font-semibold text-slate-800">
+                  {row.variant}
+                </td>
+                <td className="tabular px-3.5 py-2 text-right text-slate-600">
+                  {row.machineCount}
+                </td>
+                <td className="tabular px-3.5 py-2 text-right">
+                  {row.openingStock.toLocaleString("id-ID")}
+                </td>
+                <td className="tabular px-3.5 py-2 text-right">
+                  {row.added.toLocaleString("id-ID")}
+                </td>
+                <td className="tabular px-3.5 py-2 text-right">
+                  {row.shortage.toLocaleString("id-ID")}
+                </td>
+                <td className="tabular px-3.5 py-2 text-right">
+                  {row.surplus.toLocaleString("id-ID")}
+                </td>
+                <td className="tabular px-3.5 py-2 text-right">
+                  {row.remaining.toLocaleString("id-ID")}
+                </td>
+                <td className="tabular px-3.5 py-2 text-right font-semibold text-emerald-700">
+                  {row.used.toLocaleString("id-ID")}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot className="border-t border-slate-200 bg-emerald-50/95 font-semibold text-emerald-900">
+            <tr>
+              <td className="px-3.5 py-2.5 text-left">Total Keseluruhan</td>
+              <td className="tabular px-3.5 py-2.5 text-right">
+                {grand.machineCount}
+              </td>
+              <td className="tabular px-3.5 py-2.5 text-right">
+                {grand.openingStock.toLocaleString("id-ID")}
+              </td>
+              <td className="tabular px-3.5 py-2.5 text-right">
+                {grand.added.toLocaleString("id-ID")}
+              </td>
+              <td className="tabular px-3.5 py-2.5 text-right">
+                {grand.shortage.toLocaleString("id-ID")}
+              </td>
+              <td className="tabular px-3.5 py-2.5 text-right">
+                {grand.surplus.toLocaleString("id-ID")}
+              </td>
+              <td className="tabular px-3.5 py-2.5 text-right">
+                {grand.remaining.toLocaleString("id-ID")}
+              </td>
+              <td className="tabular px-3.5 py-2.5 text-right">
+                {grand.used.toLocaleString("id-ID")}
+              </td>
+            </tr>
+          </tfoot>
         </table>
       </div>
     </div>
@@ -852,6 +1215,46 @@ export default function ReportDetail({
                     );
                   })}
                 </tbody>
+                {productionHandover.items.length > 0 && (
+                  <tfoot className="border-t border-slate-200 bg-emerald-50/95 font-semibold text-emerald-900">
+                    <tr>
+                      <td className="px-3.5 py-2.5 text-left">
+                        Total Keseluruhan
+                      </td>
+                      {Array.from(
+                        { length: productionHandover.quantityColumnCount },
+                        (_, colIdx) => {
+                          const colTotal = productionHandover.items.reduce(
+                            (sum, item) => sum + (item.quantities[colIdx] ?? 0),
+                            0,
+                          );
+                          return (
+                            <td
+                              key={`tot-col-${colIdx}`}
+                              className="tabular px-3.5 py-2.5 text-right"
+                            >
+                              {colTotal.toLocaleString("id-ID")}
+                            </td>
+                          );
+                        },
+                      )}
+                      <td className="tabular px-3.5 py-2.5 text-right">
+                        {productionHandover.items
+                          .reduce(
+                            (grand, item) =>
+                              grand +
+                              item.quantities.reduce<number>(
+                                (s, q) => s + (q ?? 0),
+                                0,
+                              ),
+                            0,
+                          )
+                          .toLocaleString("id-ID")}
+                      </td>
+                      <td className="px-3.5 py-2.5" />
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
           </section>
@@ -1070,6 +1473,99 @@ export default function ReportDetail({
                 );
               })()}
             </div>
+            {siftingReport.items.length > 1 && (
+              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-slate-50/60">
+                {(() => {
+                  const byJenis = Array.from(
+                    siftingReport.items
+                      .reduce(
+                        (map, item) => {
+                          const jenis = item.outputBrand || "Lainnya";
+                          const existing = map.get(jenis) ?? {
+                            jenis,
+                            count: 0,
+                            zak: 0,
+                            dus: 0,
+                          };
+                          existing.count += 1;
+                          if (item.outputUnit === "dus") {
+                            existing.dus += item.siftedOutput;
+                          } else {
+                            existing.zak += item.siftedOutput;
+                          }
+                          map.set(jenis, existing);
+                          return map;
+                        },
+                        new Map<
+                          string,
+                          {
+                            jenis: string;
+                            count: number;
+                            zak: number;
+                            dus: number;
+                          }
+                        >(),
+                      )
+                      .values(),
+                  );
+                  const formatZakDus = (zak: number, dus: number) => {
+                    const parts: string[] = [];
+                    if (zak > 0 || dus === 0)
+                      parts.push(`${zak.toLocaleString("id-ID")} zak`);
+                    if (dus > 0)
+                      parts.push(`${dus.toLocaleString("id-ID")} dus`);
+                    return parts.join(" · ");
+                  };
+                  const grandZak = byJenis.reduce((s, r) => s + r.zak, 0);
+                  const grandDus = byJenis.reduce((s, r) => s + r.dus, 0);
+                  return (
+                    <table className="w-full min-w-[400px] text-sm">
+                      <thead className="border-b border-slate-200 bg-slate-100/80 text-xs text-slate-600">
+                        <tr>
+                          <th className="px-3.5 py-2 text-left font-semibold">
+                            Ringkasan per Jenis
+                          </th>
+                          <th className="px-3.5 py-2 text-right font-semibold">
+                            Baris
+                          </th>
+                          <th className="px-3.5 py-2 text-right font-semibold">
+                            Total Hasil
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {byJenis.map((row) => (
+                          <tr key={row.jenis} className="hover:bg-slate-50/70">
+                            <td className="px-3.5 py-2 font-medium text-slate-800">
+                              {row.jenis}
+                            </td>
+                            <td className="tabular px-3.5 py-2 text-right text-slate-600">
+                              {row.count}
+                            </td>
+                            <td className="tabular px-3.5 py-2 text-right font-semibold text-slate-900">
+                              {formatZakDus(row.zak, row.dus)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot className="border-t border-slate-200 bg-emerald-50/95 font-semibold text-emerald-900">
+                        <tr>
+                          <td className="px-3.5 py-2.5 text-left">
+                            Total Keseluruhan
+                          </td>
+                          <td className="tabular px-3.5 py-2.5 text-right">
+                            {siftingReport.items.length}
+                          </td>
+                          <td className="tabular px-3.5 py-2.5 text-right">
+                            {formatZakDus(grandZak, grandDus)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  );
+                })()}
+              </div>
+            )}
             {siftingReport.notes && (
               <Alert tone="info" title="Catatan ayakan">
                 {siftingReport.notes}
@@ -1152,6 +1648,10 @@ export default function ReportDetail({
                 </tbody>
               </table>
             </div>
+            <StockUsageVariantSummaryTable
+              machines={machineUsage}
+              remainingLabel="Sisa benang"
+            />
             {threadTotals && (
               <div className="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
@@ -1263,6 +1763,10 @@ export default function ReportDetail({
                 </tbody>
               </table>
             </div>
+            <StockUsageVariantSummaryTable
+              machines={bagUsage}
+              remainingLabel="Sisa karung"
+            />
             {bagTotals && (
               <div className="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
@@ -2554,6 +3058,65 @@ export default function ReportDetail({
                         ));
                       })()}
                     </tbody>
+                    {(() => {
+                      const colTotals: Record<ProductionMaterialType, number> = {
+                        SPM: 0,
+                        CAM: 0,
+                        "Mekar Mas": 0,
+                        Sagu: 0,
+                        Tereos: 0,
+                        Terong: 0,
+                        Mayora: 0,
+                        BMN: 0,
+                      };
+                      let grandTotal = 0;
+                      const entries = productionMaterialUsage.variantEntries;
+                      if (entries && entries.length > 0) {
+                        for (const entry of entries) {
+                          for (const mat of entry.materials) {
+                            const sumUsed = mat.machines.reduce(
+                              (s, m) => s + m.used,
+                              0,
+                            );
+                            colTotals[mat.materialType] += sumUsed;
+                            grandTotal += sumUsed;
+                          }
+                        }
+                      } else {
+                        for (const mat of productionMaterialUsage.materials) {
+                          const sumUsed = mat.machines.reduce(
+                            (s, m) => s + m.used,
+                            0,
+                          );
+                          colTotals[mat.materialType] += sumUsed;
+                          grandTotal += sumUsed;
+                        }
+                      }
+                      return (
+                        <tfoot className="border-t border-slate-200 bg-emerald-50/95 font-semibold text-emerald-900">
+                          <tr>
+                            <td className="px-3.5 py-2.5 text-left">
+                              Total Keseluruhan
+                            </td>
+                            {productionMaterialTypes.map((mt) => (
+                              <td
+                                key={`grand-${mt}`}
+                                className="tabular px-2.5 py-2.5 text-right"
+                              >
+                                {colTotals[mt] > 0
+                                  ? colTotals[mt].toLocaleString("id-ID")
+                                  : "—"}
+                              </td>
+                            ))}
+                            <td className="tabular px-3.5 py-2.5 text-right">
+                              {grandTotal > 0
+                                ? grandTotal.toLocaleString("id-ID")
+                                : "—"}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      );
+                    })()}
                   </table>
                 </div>
               </div>
@@ -2610,29 +3173,86 @@ export default function ReportDetail({
                     ),
                   )}
                 </tbody>
-                <tfoot className="border-t border-slate-200 bg-slate-50/90 font-semibold text-slate-800">
-                  <tr>
-                    <td colSpan={2} className="px-3.5 py-2.5">
-                      Total Timbangan
-                    </td>
-                    <td className="tabular px-3.5 py-2.5 text-right text-emerald-800">
-                      {productionWeighing.products
-                        .reduce(
-                          (total, product) =>
-                            total +
-                            product.palletRecords.reduce(
-                              (sum, record) => sum + record.quantityZak,
-                              0,
-                            ),
-                          0,
-                        )
-                        .toLocaleString("id-ID")}{" "}
-                      zak
-                    </td>
-                  </tr>
-                </tfoot>
               </table>
             </div>
+
+            {productionWeighing.products.length > 0 && (
+              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-slate-50/60">
+                <table className="w-full min-w-[440px] text-sm">
+                  <thead className="border-b border-slate-200 bg-slate-100/80 text-xs text-slate-600">
+                    <tr>
+                      <th className="px-3.5 py-2 text-left font-semibold">
+                        Ringkasan per Produk
+                      </th>
+                      <th className="px-3.5 py-2 text-right font-semibold">
+                        Jumlah Palet
+                      </th>
+                      <th className="px-3.5 py-2 text-right font-semibold">
+                        Total Timbangan (zak)
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {productionWeighing.products.map((product) => {
+                      const productTotal = product.palletRecords.reduce(
+                        (sum, record) => sum + record.quantityZak,
+                        0,
+                      );
+                      return (
+                        <tr
+                          key={`summary-${product.productType}`}
+                          className="hover:bg-slate-50/70"
+                        >
+                          <td className="px-3.5 py-2 font-medium text-slate-800">
+                            {product.productType}
+                          </td>
+                          <td className="tabular px-3.5 py-2 text-right text-slate-700">
+                            {product.palletRecords.length.toLocaleString(
+                              "id-ID",
+                            )}{" "}
+                            palet
+                          </td>
+                          <td className="tabular px-3.5 py-2 text-right font-semibold text-slate-900">
+                            {productTotal.toLocaleString("id-ID")} zak
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot className="border-t border-slate-200 bg-emerald-50/95 font-semibold text-emerald-900">
+                    <tr>
+                      <td className="px-3.5 py-2.5 text-left">
+                        Total Keseluruhan
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right">
+                        {productionWeighing.products
+                          .reduce(
+                            (sum, product) =>
+                              sum + product.palletRecords.length,
+                            0,
+                          )
+                          .toLocaleString("id-ID")}{" "}
+                        palet
+                      </td>
+                      <td className="tabular px-3.5 py-2.5 text-right">
+                        {productionWeighing.products
+                          .reduce(
+                            (total, product) =>
+                              total +
+                              product.palletRecords.reduce(
+                                (sum, record) => sum + record.quantityZak,
+                                0,
+                              ),
+                            0,
+                          )
+                          .toLocaleString("id-ID")}{" "}
+                        zak
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
           </section>
         )}
 

@@ -946,7 +946,7 @@ export function renderDetailLaporanSheet(
     }));
 
     const totalCells: Array<string | number | null> = [
-      "TOTAL",
+      "TOTAL KESELURUHAN",
       ...(hasRollType ? [""] : []),
       ...(hasVariant ? [""] : []),
       totalRolls,
@@ -954,6 +954,251 @@ export function renderDetailLaporanSheet(
     ];
 
     addSubTable(cols, [...bodyRows, { cells: totalCells, isTotal: true }]);
+
+    if (hasRollType || hasVariant) {
+      const grouped = Array.from(
+        rollRows
+          .reduce(
+            (map, row) => {
+              const rollType = row.rollType?.trim() || "";
+              const variant = row.variant?.trim() || "";
+              const key = `${rollType}||${variant}`;
+              const existing = map.get(key) ?? {
+                rollType,
+                variant,
+                rollCount: 0,
+                kilograms: 0,
+                hasWeight: false,
+              };
+              existing.rollCount += row.rollCount ?? 1;
+              if (row.kilograms !== null && row.kilograms !== undefined) {
+                existing.kilograms += row.kilograms;
+                existing.hasWeight = true;
+              }
+              map.set(key, existing);
+              return map;
+            },
+            new Map<
+              string,
+              {
+                rollType: string;
+                variant: string;
+                rollCount: number;
+                kilograms: number;
+                hasWeight: boolean;
+              }
+            >(),
+          )
+          .values(),
+      );
+
+      const combinedByVariant =
+        hasRollType && hasVariant && grouped.length > 1
+          ? (() => {
+              const byVar = new Map<
+                string,
+                {
+                  variant: string;
+                  rollTypes: Set<string>;
+                  rollCount: number;
+                  kilograms: number;
+                  hasWeight: boolean;
+                }
+              >();
+              for (const g of grouped) {
+                const v = g.variant || "Tanpa varian";
+                const existing = byVar.get(v) ?? {
+                  variant: v,
+                  rollTypes: new Set<string>(),
+                  rollCount: 0,
+                  kilograms: 0,
+                  hasWeight: false,
+                };
+                if (g.rollType) existing.rollTypes.add(g.rollType);
+                existing.rollCount += g.rollCount;
+                if (g.hasWeight) {
+                  existing.kilograms += g.kilograms;
+                  existing.hasWeight = true;
+                }
+                byVar.set(v, existing);
+              }
+              const list = Array.from(byVar.values());
+              return list.some((i) => i.rollTypes.size > 1) ? list : [];
+            })()
+          : [];
+
+      addSectionTitle("Ringkasan Total Roll per Varian");
+      const summaryCols: SubTableColumn[] = [
+        ...(hasRollType
+          ? [{ header: "Jenis Roll", align: "left" as const }]
+          : []),
+        ...(hasVariant ? [{ header: "Varian", align: "left" as const }] : []),
+        { header: "Total Roll", align: "right", numFmt: "#,##0" },
+        ...(hasAnyWeight
+          ? [
+              {
+                header: "Total Berat (kg)",
+                align: "right" as const,
+                numFmt: "#,##0.##",
+                highlightEmerald: true,
+              },
+            ]
+          : []),
+      ];
+
+      const summaryRows: SubTableRow[] = [
+        ...grouped.map((g) => ({
+          cells: [
+            ...(hasRollType ? [g.rollType || "—"] : []),
+            ...(hasVariant ? [g.variant || "—"] : []),
+            g.rollCount,
+            ...(hasAnyWeight ? [g.hasWeight ? g.kilograms : null] : []),
+          ],
+        })),
+        ...combinedByVariant.map((item) => ({
+          cells: [
+            "Gabungan",
+            item.variant,
+            item.rollCount,
+            ...(hasAnyWeight ? [item.hasWeight ? item.kilograms : null] : []),
+          ],
+        })),
+        {
+          cells: [
+            "TOTAL KESELURUHAN",
+            ...(hasRollType && hasVariant ? [""] : []),
+            totalRolls,
+            ...(hasAnyWeight ? [totalKg] : []),
+          ],
+          isTotal: true,
+        },
+      ];
+
+      addSubTable(summaryCols, summaryRows);
+    }
+  };
+
+  const addStockUsageVariantSummarySubTable = (
+    machines: Array<{
+      variant?: string | null;
+      openingStock: number;
+      added: number;
+      shortage?: number | null;
+      surplus?: number | null;
+      remaining: number;
+      used: number;
+    }>,
+    remainingHeader: string,
+  ) => {
+    if (!machines.some((m) => Boolean(m.variant?.trim()))) return;
+    const grouped = Array.from(
+      machines
+        .reduce(
+          (map, m) => {
+            const variant = m.variant?.trim() || "Tanpa varian";
+            const existing = map.get(variant) ?? {
+              variant,
+              count: 0,
+              opening: 0,
+              added: 0,
+              shortage: 0,
+              surplus: 0,
+              remaining: 0,
+              used: 0,
+            };
+            existing.count += 1;
+            existing.opening += m.openingStock;
+            existing.added += m.added;
+            existing.shortage += m.shortage ?? 0;
+            existing.surplus += m.surplus ?? 0;
+            existing.remaining += m.remaining;
+            existing.used += m.used;
+            map.set(variant, existing);
+            return map;
+          },
+          new Map<
+            string,
+            {
+              variant: string;
+              count: number;
+              opening: number;
+              added: number;
+              shortage: number;
+              surplus: number;
+              remaining: number;
+              used: number;
+            }
+          >(),
+        )
+        .values(),
+    );
+
+    const grand = grouped.reduce(
+      (acc, r) => ({
+        count: acc.count + r.count,
+        opening: acc.opening + r.opening,
+        added: acc.added + r.added,
+        shortage: acc.shortage + r.shortage,
+        surplus: acc.surplus + r.surplus,
+        remaining: acc.remaining + r.remaining,
+        used: acc.used + r.used,
+      }),
+      {
+        count: 0,
+        opening: 0,
+        added: 0,
+        shortage: 0,
+        surplus: 0,
+        remaining: 0,
+        used: 0,
+      },
+    );
+
+    addSectionTitle("Ringkasan Total per Varian");
+    addSubTable(
+      [
+        { header: "Varian", align: "left" },
+        { header: "Mesin", align: "right", numFmt: "#,##0" },
+        { header: "Stok awal", align: "right", numFmt: "#,##0" },
+        { header: "Tambahan", align: "right", numFmt: "#,##0" },
+        { header: "Kurang", align: "right", numFmt: "#,##0" },
+        { header: "Lebih", align: "right", numFmt: "#,##0" },
+        { header: remainingHeader, align: "right", numFmt: "#,##0" },
+        {
+          header: "Terpakai",
+          align: "right",
+          numFmt: "#,##0",
+          highlightEmerald: true,
+        },
+      ],
+      [
+        ...grouped.map((r) => ({
+          cells: [
+            r.variant,
+            r.count,
+            r.opening,
+            r.added,
+            r.shortage,
+            r.surplus,
+            r.remaining,
+            r.used,
+          ],
+        })),
+        {
+          cells: [
+            "TOTAL KESELURUHAN",
+            grand.count,
+            grand.opening,
+            grand.added,
+            grand.shortage,
+            grand.surplus,
+            grand.remaining,
+            grand.used,
+          ],
+          isTotal: true,
+        },
+      ],
+    );
   };
 
   const addMachineCounterSubTable = (
@@ -1314,6 +1559,7 @@ export function renderDetailLaporanSheet(
           },
         ],
       );
+      addStockUsageVariantSummarySubTable(report.machineUsage, "Sisa benang");
     }
 
     // 4. Pemakaian Karung (bagUsage)
@@ -1372,6 +1618,7 @@ export function renderDetailLaporanSheet(
           },
         ],
       );
+      addStockUsageVariantSummarySubTable(report.bagUsage, "Sisa karung");
     }
 
     // 5. Maizena RK Production
@@ -1734,10 +1981,65 @@ export function renderDetailLaporanSheet(
             ],
           })),
           ...(tp.machineCounters.length > 0
-            ? [{ cells: ["TOTAL", "", totalCounter, ""], isTotal: true }]
+            ? [{ cells: ["TOTAL KESELURUHAN", "", totalCounter, ""], isTotal: true }]
             : []),
         ],
       );
+
+      if (tp.machineCounters.length > 0) {
+        const byVariant = Array.from(
+          tp.machineCounters
+            .reduce(
+              (map, row) => {
+                const variant = row.productType || "Tanpa varian";
+                const existing = map.get(variant) ?? {
+                  variant,
+                  machines: 0,
+                  errors: 0,
+                  counter: 0,
+                };
+                existing.machines += 1;
+                if (row.isError) existing.errors += 1;
+                existing.counter += row.counter ?? 0;
+                map.set(variant, existing);
+                return map;
+              },
+              new Map<
+                string,
+                {
+                  variant: string;
+                  machines: number;
+                  errors: number;
+                  counter: number;
+                }
+              >(),
+            )
+            .values(),
+        );
+        addSectionTitle("Ringkasan Counter per Varian");
+        addSubTable(
+          [
+            { header: "Varian", align: "left" },
+            { header: "Mesin", align: "right", numFmt: "#,##0" },
+            { header: "Error", align: "right", numFmt: "#,##0" },
+            { header: "Total Counter", align: "right", numFmt: "#,##0" },
+          ],
+          [
+            ...byVariant.map((item) => ({
+              cells: [item.variant, item.machines, item.errors, item.counter],
+            })),
+            {
+              cells: [
+                "TOTAL KESELURUHAN",
+                tp.machineCounters.length,
+                tp.machineCounters.filter((r) => r.isError).length,
+                totalCounter,
+              ],
+              isTotal: true,
+            },
+          ],
+        );
+      }
 
       addSectionTitle("Staf Produksi dan Tugas");
       addSubTable(
@@ -2072,6 +2374,42 @@ export function renderDetailLaporanSheet(
         rows,
         { mergeFirstColGroups: mergeGroups },
       );
+
+      if (report.productionWeighing.products.length > 0) {
+        const totalPallets = report.productionWeighing.products.reduce(
+          (sum, product) => sum + product.palletRecords.length,
+          0,
+        );
+        addSectionTitle("Ringkasan Timbangan per Produk");
+        addSubTable(
+          [
+            { header: "Nama produk", align: "left" },
+            { header: "Jumlah Palet", align: "right", numFmt: "#,##0" },
+            {
+              header: "Total Timbangan (zak)",
+              align: "right",
+              numFmt: "#,##0",
+              highlightEmerald: true,
+            },
+          ],
+          [
+            ...report.productionWeighing.products.map((product) => ({
+              cells: [
+                product.productType,
+                product.palletRecords.length,
+                product.palletRecords.reduce(
+                  (sum, rec) => sum + rec.quantityZak,
+                  0,
+                ),
+              ],
+            })),
+            {
+              cells: ["TOTAL KESELURUHAN", totalPallets, grandTotalZak],
+              isTotal: true,
+            },
+          ],
+        );
+      }
     }
 
     // 10. Waste Materials
