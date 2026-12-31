@@ -3208,6 +3208,20 @@ export default function ReportDetail({
                             tapiocaProduction.wasteTotals.wasteCardboardRollKg,
                           unit: "kg",
                         },
+                        {
+                          label: "Total daun bekas",
+                          value: tapiocaProduction.wasteRecords.some(
+                            (row) =>
+                              row.usedLeavesKg !== null &&
+                              row.usedLeavesKg !== undefined,
+                          )
+                            ? tapiocaProduction.wasteRecords.reduce(
+                                (sum, row) => sum + (row.usedLeavesKg ?? 0),
+                                0,
+                              )
+                            : null,
+                          unit: "kg",
+                        },
                       ].map((item, index) => (
                         <tr key={item.label} className="hover:bg-slate-50/70">
                           <td className="tabular px-3 py-2 text-center text-xs text-slate-500">

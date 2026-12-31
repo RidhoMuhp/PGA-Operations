@@ -2113,6 +2113,16 @@ export function renderDetailLaporanSheet(
           value: tp.wasteTotals.wasteCardboardRollKg ?? "—",
           numFmt: "#,##0.##",
         },
+        {
+          label: "Total daun bekas (kg)",
+          value: tp.wasteRecords.some(
+            (row) =>
+              row.usedLeavesKg !== null && row.usedLeavesKg !== undefined,
+          )
+            ? tp.wasteRecords.reduce((sum, row) => sum + (row.usedLeavesKg ?? 0), 0)
+            : "—",
+          numFmt: "#,##0.##",
+        },
       ]);
 
       addSectionTitle("Hasil Produksi");
