@@ -6,6 +6,18 @@ export type ReportStatus =
   | "approved"
   | "collected";
 
+export type ReportApprovalRole = "admin" | "manager";
+
+export interface ReportApprovalRecord {
+  approvedAt: string;
+  approvedBy: string;
+}
+
+export interface ReportApprovals {
+  admin?: ReportApprovalRecord;
+  manager?: ReportApprovalRecord;
+}
+
 export interface Report {
   id: string;
   reportNumber: string;
@@ -16,4 +28,5 @@ export interface Report {
   status: ReportStatus;
   createdAt: string;
   notes?: string;
+  approvals?: ReportApprovals;
 }

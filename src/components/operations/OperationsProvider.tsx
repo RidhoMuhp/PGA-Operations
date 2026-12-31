@@ -33,6 +33,7 @@ import {
   type MachineStockUsage,
 } from "@/types/threadUsage";
 import { OperationsApiError } from "@/lib/operationsApiError";
+import { isValidReportApprovalsValue } from "@/lib/reportApprovals";
 import {
   parseKanjiReworkHandover,
   parseMaizenaProduction,
@@ -291,6 +292,7 @@ function isOperationsReport(value: unknown): value is OperationsReport {
   const siftingReportValid =
     value.siftingReport === undefined ||
     parseSiftingReport(value.siftingReport) !== null;
+  const approvalsValid = isValidReportApprovalsValue(value.approvals);
   return (
     typeof value.id === "string" &&
     typeof value.reportNumber === "string" &&
@@ -312,7 +314,8 @@ function isOperationsReport(value: unknown): value is OperationsReport {
     tapiocaProductionValid &&
     productionMaterialUsageValid &&
     productionWeighingValid &&
-    siftingReportValid
+    siftingReportValid &&
+    approvalsValid
   );
 }
 

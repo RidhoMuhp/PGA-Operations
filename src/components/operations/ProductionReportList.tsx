@@ -251,7 +251,10 @@ export default function ProductionReportList({ type }: { type: ProductionType })
                       {report.submittedBy}
                     </td>
                     <td className="px-4 py-3.5">
-                      <ReportStatusBadge status={report.status} />
+                      <ReportStatusBadge
+                        status={report.status}
+                        approvals={report.approvals}
+                      />
                     </td>
                     <td className="px-5 py-3.5 text-right">
                       <button

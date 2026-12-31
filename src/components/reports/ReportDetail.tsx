@@ -1,7 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { FileSpreadsheet, Loader2, Pencil, Trash2 } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock3,
+  FileSpreadsheet,
+  Loader2,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import { Report } from "@/types/report";
 import { ThreadUsageReport } from "@/types/threadUsage";
@@ -15,7 +22,10 @@ import { tapiocaStaffTaskOptions } from "@/types/tapiocaProduction";
 import {
   productionMaterialTypes,
   productionMaterialVariantOptions,
+  type ProductionMaterialMachineUsage,
   type ProductionMaterialType,
+  type ProductionMaterialUsage,
+  type ProductionMaterialVariant,
 } from "@/types/productionMaterialUsage";
 import {
   parseKanjiReworkHandover,
@@ -835,6 +845,538 @@ function StockUsageVariantSummaryTable({
   );
 }
 
+function isProductionMaterialMachineActive(
+  machine: ProductionMaterialMachineUsage,
+): boolean {
+  return (
+    machine.openingStock > 0 ||
+    machine.used > 0 ||
+    machine.remaining > 0 ||
+    machine.palletQuantities.some((qty) => qty > 0)
+  );
+}
+
+function ProductionMaterialUsagePreview({
+  usage,
+}: {
+  usage: ProductionMaterialUsage;
+}) {
+  const variantEntries = usage.variantEntries ?? [];
+
+  const getMachinesForMaterial = (
+    materialType: ProductionMaterialType,
+    variantFilter: "all" | ProductionMaterialVariant,
+  ): ProductionMaterialMachineUsage[] => {
+    if (variantFilter !== "all" && variantEntries.length > 0) {
+      const entry = variantEntries.find((item) => item.variant === variantFilter);
+      const mat = entry?.materials.find(
+        (item) => item.materialType === materialType,
+      );
+      return mat?.machines ?? [];
+    }
+    const mat = usage.materials.find(
+      (item) => item.materialType === materialType,
+    );
+    return mat?.machines ?? [];
+  };
+
+  const materialSummaries = usage.materials.map((material) => {
+    const activeMachines = material.machines.filter(
+      isProductionMaterialMachineActive,
+    );
+    const totalUsed = activeMachines.reduce((sum, m) => sum + m.used, 0);
+    const totalRemaining = activeMachines.reduce(
+      (sum, m) => sum + m.remaining,
+      0,
+    );
+    return {
+      materialType: material.materialType,
+      activeMachineCount: activeMachines.length,
+      totalUsed,
+      totalRemaining,
+      hasActivity: activeMachines.length > 0,
+    };
+  });
+
+  const defaultMaterial =
+    materialSummaries.find((item) => item.hasActivity)?.materialType ??
+    usage.materials[0]?.materialType ??
+    productionMaterialTypes[0];
+
+  const [selectedMaterial, setSelectedMaterial] =
+    useState<ProductionMaterialType>(defaultMaterial);
+  const [selectedVariant, setSelectedVariant] = useState<
+    "all" | ProductionMaterialVariant
+  >("all");
+
+  const activeVariantOptionsForMaterial =
+    variantEntries.length > 0
+      ? productionMaterialVariantOptions.filter((opt) => {
+          const entry = variantEntries.find((e) => e.variant === opt.value);
+          const mat = entry?.materials.find(
+            (m) => m.materialType === selectedMaterial,
+          );
+          return Boolean(
+            mat?.machines.some(isProductionMaterialMachineActive),
+          );
+        })
+      : [];
+
+  const effectiveVariant: "all" | ProductionMaterialVariant =
+    selectedVariant !== "all" &&
+    activeVariantOptionsForMaterial.some((opt) => opt.value === selectedVariant)
+      ? selectedVariant
+      : "all";
+
+  const allMachinesForSelection = getMachinesForMaterial(
+    selectedMaterial,
+    effectiveVariant,
+  );
+  const activeMachines = allMachinesForSelection.filter(
+    isProductionMaterialMachineActive,
+  );
+
+  const activePalletIndices = Array.from({ length: 20 }, (_, i) => i).filter(
+    (palletIdx) =>
+      activeMachines.some(
+        (machine) => (machine.palletQuantities[palletIdx] ?? 0) > 0,
+      ),
+  );
+
+  const sumOpening = activeMachines.reduce((sum, m) => sum + m.openingStock, 0);
+  const sumUsed = activeMachines.reduce((sum, m) => sum + m.used, 0);
+  const sumRemaining = activeMachines.reduce((sum, m) => sum + m.remaining, 0);
+  const showVariantRow =
+    effectiveVariant === "all" &&
+    activeMachines.some((machine) => Boolean(machine.productVariant));
+
+  // Build compact variant summary table data
+  const hasVariantSummary =
+    variantEntries.length > 0 ||
+    usage.materials.some((material) =>
+      material.machines.some((m) => Boolean(m.productVariant)),
+    );
+
+  const variantSummaryRows = hasVariantSummary
+    ? (() => {
+        if (variantEntries.length > 0) {
+          return productionMaterialVariantOptions.map((opt) => {
+            const entry = variantEntries.find((e) => e.variant === opt.value);
+            const byMat: Record<ProductionMaterialType, number> = {
+              SPM: 0,
+              CAM: 0,
+              "Mekar Mas": 0,
+              Sagu: 0,
+              Tereos: 0,
+              Terong: 0,
+              Mayora: 0,
+              BMN: 0,
+            };
+            let total = 0;
+            if (entry) {
+              for (const mat of entry.materials) {
+                const usedSum = mat.machines.reduce((s, m) => s + m.used, 0);
+                byMat[mat.materialType] = usedSum;
+                total += usedSum;
+              }
+            }
+            return { key: opt.value, label: opt.label, byMat, total };
+          });
+        }
+
+        return [
+          ...productionMaterialVariantOptions.map((opt) => ({
+            key: opt.value,
+            label: opt.label,
+          })),
+          { key: "__unassigned__", label: "Belum pilih varian" },
+        ]
+          .map((item) => {
+            const byMat: Record<ProductionMaterialType, number> = {
+              SPM: 0,
+              CAM: 0,
+              "Mekar Mas": 0,
+              Sagu: 0,
+              Tereos: 0,
+              Terong: 0,
+              Mayora: 0,
+              BMN: 0,
+            };
+            let total = 0;
+            for (const mat of usage.materials) {
+              for (const m of mat.machines) {
+                const key = m.productVariant || "__unassigned__";
+                if (key === item.key && m.used > 0) {
+                  byMat[mat.materialType] += m.used;
+                  total += m.used;
+                }
+              }
+            }
+            return { ...item, byMat, total };
+          })
+          .filter((row) => row.key !== "__unassigned__" || row.total > 0);
+      })()
+    : [];
+
+  const visibleVariantSummaryRows = (() => {
+    const nonEmpty = variantSummaryRows.filter((row) => row.total > 0);
+    return nonEmpty.length > 0 ? nonEmpty : variantSummaryRows;
+  })();
+
+  const variantColTotals: Record<ProductionMaterialType, number> = {
+    SPM: 0,
+    CAM: 0,
+    "Mekar Mas": 0,
+    Sagu: 0,
+    Tereos: 0,
+    Terong: 0,
+    Mayora: 0,
+    BMN: 0,
+  };
+  let variantGrandTotal = 0;
+  for (const row of variantSummaryRows) {
+    for (const mt of productionMaterialTypes) {
+      variantColTotals[mt] += row.byMat[mt];
+    }
+    variantGrandTotal += row.total;
+  }
+
+  const visibleSummaryMaterialTypes = (() => {
+    const active = productionMaterialTypes.filter(
+      (mt) => variantColTotals[mt] > 0,
+    );
+    return active.length > 0 ? active : [...productionMaterialTypes];
+  })();
+
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-slate-900">
+          Catatan Pemakaian Bahan Baku Produksi (zak)
+        </h3>
+        <span className="text-xs text-slate-500">
+          Menampilkan mesin yang beroperasi / bernilai
+        </span>
+      </div>
+
+      {/* Selector Jenis Bahan Baku */}
+      <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Pilih Jenis Bahan Baku
+          </span>
+          <span className="text-xs text-slate-500">
+            {materialSummaries.filter((m) => m.hasActivity).length} dari{" "}
+            {materialSummaries.length} bahan aktif
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {materialSummaries.map((item) => {
+            const isSelected = item.materialType === selectedMaterial;
+            return (
+              <button
+                key={item.materialType}
+                type="button"
+                onClick={() => {
+                  setSelectedMaterial(item.materialType);
+                  setSelectedVariant("all");
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  isSelected
+                    ? "border-brand-600 bg-brand-600 text-white shadow-2xs"
+                    : item.hasActivity
+                      ? "border-emerald-200 bg-emerald-50/90 text-emerald-900 hover:bg-emerald-100"
+                      : "border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-700"
+                }`}
+              >
+                <span>{item.materialType}</span>
+                {item.hasActivity && (
+                  <span
+                    className={`tabular rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                      isSelected
+                        ? "bg-white/20 text-white"
+                        : "bg-emerald-100 text-emerald-800"
+                    }`}
+                  >
+                    {item.activeMachineCount}M ·{" "}
+                    {item.totalUsed.toLocaleString("id-ID")}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {activeVariantOptionsForMaterial.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-200/80 pt-2">
+            <span className="mr-1 text-[11px] font-medium text-slate-500">
+              Varian:
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedVariant("all")}
+              className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                effectiveVariant === "all"
+                  ? "border-slate-800 bg-slate-800 text-white"
+                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              Semua Varian
+            </button>
+            {activeVariantOptionsForMaterial.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setSelectedVariant(opt.value)}
+                className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  effectiveVariant === opt.value
+                    ? "border-brand-600 bg-brand-600 text-white"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:bg-brand-50"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Tabel untuk Bahan Baku Terpilih (hanya mesin beroperasi & palet terisi) */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+            {selectedMaterial}
+            {effectiveVariant !== "all" && (
+              <span className="ml-1.5 font-normal normal-case text-brand-700">
+                · Varian{" "}
+                {productionMaterialVariantOptions.find(
+                  (o) => o.value === effectiveVariant,
+                )?.label ?? effectiveVariant}
+              </span>
+            )}
+          </h4>
+          {activeMachines.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-medium text-slate-600">
+                {activeMachines.length} mesin beroperasi
+              </span>
+              <span className="tabular rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-800">
+                Terpakai: {sumUsed.toLocaleString("id-ID")} zak · Sisa:{" "}
+                {sumRemaining.toLocaleString("id-ID")} zak
+              </span>
+            </div>
+          )}
+        </div>
+
+        {activeMachines.length > 0 ? (
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                  <th className="sticky left-0 z-10 min-w-32 bg-slate-50 px-3.5 py-2.5 text-left font-semibold">
+                    Keterangan
+                  </th>
+                  {activeMachines.map((machine) => (
+                    <th
+                      key={machine.machineNumber}
+                      className="min-w-20 px-3 py-2.5 text-right font-semibold"
+                    >
+                      M{machine.machineNumber}
+                    </th>
+                  ))}
+                  <th className="min-w-24 border-l border-slate-200 bg-slate-100/80 px-3.5 py-2.5 text-right font-semibold text-slate-800">
+                    Total
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {showVariantRow && (
+                  <tr className="bg-brand-50/30">
+                    <th className="sticky left-0 z-10 bg-brand-50/60 px-3.5 py-2 text-left font-medium text-brand-900">
+                      Varian
+                    </th>
+                    {activeMachines.map((machine) => (
+                      <td
+                        key={machine.machineNumber}
+                        className="px-3 py-2 text-right text-xs font-medium text-brand-800"
+                      >
+                        {machine.productVariant || "—"}
+                      </td>
+                    ))}
+                    <td className="border-l border-slate-200 bg-slate-50/70 px-3.5 py-2 text-right text-xs text-slate-400">
+                      —
+                    </td>
+                  </tr>
+                )}
+                <tr>
+                  <th className="sticky left-0 z-10 bg-white px-3.5 py-2 text-left font-medium text-slate-700">
+                    Stok awal
+                  </th>
+                  {activeMachines.map((machine) => (
+                    <td
+                      key={machine.machineNumber}
+                      className="tabular px-3 py-2 text-right text-slate-800"
+                    >
+                      {machine.openingStock.toLocaleString("id-ID")}
+                    </td>
+                  ))}
+                  <td className="tabular border-l border-slate-200 bg-slate-50/70 px-3.5 py-2 text-right font-semibold text-slate-900">
+                    {sumOpening.toLocaleString("id-ID")}
+                  </td>
+                </tr>
+                {activePalletIndices.map((palletIndex) => {
+                  const rowSum = activeMachines.reduce(
+                    (sum, machine) =>
+                      sum + (machine.palletQuantities[palletIndex] ?? 0),
+                    0,
+                  );
+                  return (
+                    <tr
+                      key={`pallet-${palletIndex + 1}`}
+                      className="hover:bg-slate-50/60"
+                    >
+                      <th className="sticky left-0 z-10 bg-white px-3.5 py-1.5 text-left font-normal text-slate-600">
+                        Palet {palletIndex + 1}
+                      </th>
+                      {activeMachines.map((machine) => {
+                        const qty = machine.palletQuantities[palletIndex] ?? 0;
+                        return (
+                          <td
+                            key={machine.machineNumber}
+                            className={`tabular px-3 py-1.5 text-right ${
+                              qty > 0
+                                ? "font-medium text-slate-800"
+                                : "text-slate-300"
+                            }`}
+                          >
+                            {qty > 0 ? qty.toLocaleString("id-ID") : "—"}
+                          </td>
+                        );
+                      })}
+                      <td className="tabular border-l border-slate-200 bg-slate-50/70 px-3.5 py-1.5 text-right font-medium text-slate-800">
+                        {rowSum.toLocaleString("id-ID")}
+                      </td>
+                    </tr>
+                  );
+                })}
+                <tr className="bg-slate-50/50">
+                  <th className="sticky left-0 z-10 bg-slate-50 px-3.5 py-2 text-left font-semibold text-slate-800">
+                    Terpakai
+                  </th>
+                  {activeMachines.map((machine) => (
+                    <td
+                      key={machine.machineNumber}
+                      className="tabular px-3 py-2 text-right font-semibold text-slate-900"
+                    >
+                      {machine.used.toLocaleString("id-ID")}
+                    </td>
+                  ))}
+                  <td className="tabular border-l border-slate-200 bg-slate-100/80 px-3.5 py-2 text-right font-semibold text-slate-900">
+                    {sumUsed.toLocaleString("id-ID")}
+                  </td>
+                </tr>
+                <tr className="bg-emerald-50/80">
+                  <th className="sticky left-0 z-10 bg-emerald-50 px-3.5 py-2.5 text-left font-semibold text-emerald-900">
+                    Sisa
+                  </th>
+                  {activeMachines.map((machine) => (
+                    <td
+                      key={machine.machineNumber}
+                      className="tabular px-3 py-2.5 text-right font-semibold text-emerald-800"
+                    >
+                      {machine.remaining.toLocaleString("id-ID")}
+                    </td>
+                  ))}
+                  <td className="tabular border-l border-emerald-200 bg-emerald-100/70 px-3.5 py-2.5 text-right font-bold text-emerald-900">
+                    {sumRemaining.toLocaleString("id-ID")}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-6 text-center text-xs text-slate-500">
+            Tidak ada mesin yang beroperasi atau memiliki nilai untuk bahan baku{" "}
+            <strong className="text-slate-700">{selectedMaterial}</strong>.
+          </div>
+        )}
+      </div>
+
+      {hasVariantSummary && (
+        <div className="space-y-2 pt-1">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+            Ringkasan Total Bahan Baku Terpakai per Varian (zak)
+          </h4>
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                  <th className="px-3.5 py-2.5 text-left font-semibold">
+                    Varian
+                  </th>
+                  {visibleSummaryMaterialTypes.map((mt) => (
+                    <th
+                      key={mt}
+                      className="px-2.5 py-2.5 text-right font-semibold"
+                    >
+                      {mt}
+                    </th>
+                  ))}
+                  <th className="px-3.5 py-2.5 text-right font-semibold text-emerald-800">
+                    Total (zak)
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {visibleVariantSummaryRows.map((row) => (
+                  <tr key={row.key} className="hover:bg-slate-50/70">
+                    <td className="px-3.5 py-2 font-medium text-slate-800">
+                      {row.label}
+                    </td>
+                    {visibleSummaryMaterialTypes.map((mt) => (
+                      <td
+                        key={mt}
+                        className="tabular px-2.5 py-2 text-right text-slate-700"
+                      >
+                        {row.byMat[mt] > 0
+                          ? row.byMat[mt].toLocaleString("id-ID")
+                          : "—"}
+                      </td>
+                    ))}
+                    <td className="tabular px-3.5 py-2 text-right font-semibold text-emerald-800">
+                      {row.total > 0 ? row.total.toLocaleString("id-ID") : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="border-t border-slate-200 bg-emerald-50/95 font-semibold text-emerald-900">
+                <tr>
+                  <td className="px-3.5 py-2.5 text-left">Total Keseluruhan</td>
+                  {visibleSummaryMaterialTypes.map((mt) => (
+                    <td
+                      key={`grand-${mt}`}
+                      className="tabular px-2.5 py-2.5 text-right"
+                    >
+                      {variantColTotals[mt] > 0
+                        ? variantColTotals[mt].toLocaleString("id-ID")
+                        : "—"}
+                    </td>
+                  ))}
+                  <td className="tabular px-3.5 py-2.5 text-right">
+                    {variantGrandTotal > 0
+                      ? variantGrandTotal.toLocaleString("id-ID")
+                      : "—"}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function ReportDetail({
   report,
   onClose,
@@ -1011,7 +1553,9 @@ export default function ReportDetail({
       title={report.reportName}
       subtitle={`${report.reportNumber} · ${report.department}`}
       size={modalSize}
-      headerExtra={<ReportStatusBadge status={report.status} />}
+      headerExtra={
+        <ReportStatusBadge status={report.status} approvals={report.approvals} />
+      }
       closeLabel="Tutup detail laporan"
       footer={
         <div className="space-y-3">
@@ -1095,6 +1639,62 @@ export default function ReportDetail({
             </div>
           )}
         </dl>
+
+        {(report.approvals?.admin || report.approvals?.manager) && (
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {(
+              [
+                {
+                  key: "admin",
+                  label: "Approval Staff Admin",
+                  record: report.approvals.admin,
+                },
+                {
+                  key: "manager",
+                  label: "Approval Owner / Manajer",
+                  record: report.approvals.manager,
+                },
+              ] as const
+            ).map((slot) => (
+              <div
+                key={slot.key}
+                className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs ${
+                  slot.record
+                    ? "border-emerald-200 bg-emerald-50/70 text-emerald-950"
+                    : "border-amber-200 bg-amber-50/60 text-amber-950"
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  {slot.record ? (
+                    <CheckCircle2
+                      size={15}
+                      className="shrink-0 text-emerald-600"
+                    />
+                  ) : (
+                    <Clock3 size={15} className="shrink-0 text-amber-600" />
+                  )}
+                  <div>
+                    <p className="font-semibold">{slot.label}</p>
+                    <p className="text-[11px] opacity-80">
+                      {slot.record
+                        ? `Disetujui · ${new Date(slot.record.approvedAt).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}`
+                        : "Menunggu persetujuan"}
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                    slot.record
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-amber-100 text-amber-800"
+                  }`}
+                >
+                  {slot.record ? "Disetujui" : "Menunggu"}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
 
         {report.notes && (
           <Alert
@@ -2815,313 +3415,10 @@ export default function ReportDetail({
 
         {/* Production Material Usage */}
         {productionMaterialUsage && (
-          <section className="space-y-4">
-            <h3 className="text-sm font-semibold text-slate-900">
-              Catatan Pemakaian Bahan Baku Produksi (zak)
-            </h3>
-            {productionMaterialUsage.materials.map((material) => (
-              <div key={material.materialType} className="space-y-2">
-                <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  {material.materialType}
-                </h4>
-                <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full min-w-[1160px] border-collapse text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-                        <th className="sticky left-0 z-10 min-w-32 bg-slate-50 px-3 py-2 text-left font-semibold">
-                          Keterangan
-                        </th>
-                        {material.machines.map((machine) => (
-                          <th
-                            key={machine.machineNumber}
-                            className="min-w-20 px-2 py-2 text-right font-semibold"
-                          >
-                            M{machine.machineNumber}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {material.machines.some((m) => m.productVariant) && (
-                        <tr className="bg-brand-50/30">
-                          <th className="sticky left-0 z-10 bg-brand-50/60 px-3 py-2 text-left font-medium text-brand-900">
-                            Varian
-                          </th>
-                          {material.machines.map((machine) => (
-                            <td
-                              key={machine.machineNumber}
-                              className="px-2 py-2 text-right text-xs font-medium text-brand-800"
-                            >
-                              {machine.productVariant || "—"}
-                            </td>
-                          ))}
-                        </tr>
-                      )}
-                      <tr>
-                        <th className="sticky left-0 z-10 bg-white px-3 py-2 text-left font-medium text-slate-700">
-                          Stok awal
-                        </th>
-                        {material.machines.map((machine) => (
-                          <td
-                            key={machine.machineNumber}
-                            className="tabular px-2 py-2 text-right"
-                          >
-                            {machine.openingStock.toLocaleString("id-ID")}
-                          </td>
-                        ))}
-                      </tr>
-                      {Array.from({ length: 20 }, (_, palletIndex) => (
-                        <tr key={`pallet-${palletIndex + 1}`}>
-                          <th className="sticky left-0 z-10 bg-white px-3 py-1.5 text-left font-normal text-slate-600">
-                            Palet {palletIndex + 1}
-                          </th>
-                          {material.machines.map((machine) => (
-                            <td
-                              key={machine.machineNumber}
-                              className="tabular px-2 py-1.5 text-right text-slate-600"
-                            >
-                              {machine.palletQuantities[palletIndex].toLocaleString("id-ID")}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                      <tr>
-                        <th className="sticky left-0 z-10 bg-white px-3 py-2 text-left font-medium text-slate-700">
-                          Terpakai
-                        </th>
-                        {material.machines.map((machine) => (
-                          <td
-                            key={machine.machineNumber}
-                            className="tabular px-2 py-2 text-right"
-                          >
-                            {machine.used.toLocaleString("id-ID")}
-                          </td>
-                        ))}
-                      </tr>
-                      <tr className="bg-emerald-50/80">
-                        <th className="sticky left-0 z-10 bg-emerald-50 px-3 py-2 text-left font-semibold text-emerald-900">
-                          Sisa
-                        </th>
-                        {material.machines.map((machine) => (
-                          <td
-                            key={machine.machineNumber}
-                            className="tabular px-2 py-2 text-right font-semibold text-emerald-800"
-                          >
-                            {machine.remaining.toLocaleString("id-ID")}
-                          </td>
-                        ))}
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            ))}
-
-            {(Boolean(productionMaterialUsage.variantEntries?.length) ||
-              productionMaterialUsage.materials.some((material) =>
-                material.machines.some((m) => m.productVariant),
-              )) && (
-              <div className="space-y-2 pt-2">
-                <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-700">
-                  Total Bahan Baku Terpakai per Varian (zak)
-                </h4>
-                <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full min-w-[620px] border-collapse text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-                        <th className="px-3.5 py-2.5 text-left font-semibold">
-                          Varian
-                        </th>
-                        {productionMaterialTypes.map((mt) => (
-                          <th
-                            key={mt}
-                            className="px-2.5 py-2.5 text-right font-semibold"
-                          >
-                            {mt}
-                          </th>
-                        ))}
-                        <th className="px-3.5 py-2.5 text-right font-semibold text-emerald-800">
-                          Total (zak)
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {(() => {
-                        const entries = productionMaterialUsage.variantEntries;
-                        if (entries && entries.length > 0) {
-                          return productionMaterialVariantOptions.map((opt) => {
-                            const entry = entries.find(
-                              (e) => e.variant === opt.value,
-                            );
-                            const byMat: Record<ProductionMaterialType, number> = {
-                              SPM: 0,
-                              CAM: 0,
-                              "Mekar Mas": 0,
-                              Sagu: 0,
-                              Tereos: 0,
-                              Terong: 0,
-                              Mayora: 0,
-                              BMN: 0,
-                            };
-                            let total = 0;
-                            if (entry) {
-                              for (const mat of entry.materials) {
-                                const sumUsed = mat.machines.reduce(
-                                  (s, m) => s + m.used,
-                                  0,
-                                );
-                                byMat[mat.materialType] = sumUsed;
-                                total += sumUsed;
-                              }
-                            }
-                            return (
-                              <tr key={opt.value}>
-                                <td className="px-3.5 py-2 font-medium text-slate-800">
-                                  {opt.label}
-                                </td>
-                                {productionMaterialTypes.map((mt) => (
-                                  <td
-                                    key={mt}
-                                    className="tabular px-2.5 py-2 text-right text-slate-700"
-                                  >
-                                    {byMat[mt] > 0
-                                      ? byMat[mt].toLocaleString("id-ID")
-                                      : "—"}
-                                  </td>
-                                ))}
-                                <td className="tabular px-3.5 py-2 text-right font-semibold text-emerald-800">
-                                  {total > 0
-                                    ? total.toLocaleString("id-ID")
-                                    : "—"}
-                                </td>
-                              </tr>
-                            );
-                          });
-                        }
-
-                        const rows = [
-                          ...productionMaterialVariantOptions.map((opt) => ({
-                            key: opt.value,
-                            label: opt.label,
-                          })),
-                          { key: "__unassigned__", label: "Belum pilih varian" },
-                        ]
-                          .map((item) => {
-                            const byMat: Record<ProductionMaterialType, number> = {
-                              SPM: 0,
-                              CAM: 0,
-                              "Mekar Mas": 0,
-                              Sagu: 0,
-                              Tereos: 0,
-                              Terong: 0,
-                              Mayora: 0,
-                              BMN: 0,
-                            };
-                            let total = 0;
-                            for (const mat of productionMaterialUsage.materials) {
-                              for (const m of mat.machines) {
-                                const key = m.productVariant || "__unassigned__";
-                                if (key === item.key && m.used > 0) {
-                                  byMat[mat.materialType] += m.used;
-                                  total += m.used;
-                                }
-                              }
-                            }
-                            return { ...item, byMat, total };
-                          })
-                          .filter(
-                            (row) =>
-                              row.key !== "__unassigned__" || row.total > 0,
-                          );
-
-                        return rows.map((row) => (
-                          <tr key={row.key}>
-                            <td className="px-3.5 py-2 font-medium text-slate-800">
-                              {row.label}
-                            </td>
-                            {productionMaterialTypes.map((mt) => (
-                              <td
-                                key={mt}
-                                className="tabular px-2.5 py-2 text-right text-slate-700"
-                              >
-                                {row.byMat[mt] > 0
-                                  ? row.byMat[mt].toLocaleString("id-ID")
-                                  : "—"}
-                              </td>
-                            ))}
-                            <td className="tabular px-3.5 py-2 text-right font-semibold text-emerald-800">
-                              {row.total > 0
-                                ? row.total.toLocaleString("id-ID")
-                                : "—"}
-                            </td>
-                          </tr>
-                        ));
-                      })()}
-                    </tbody>
-                    {(() => {
-                      const colTotals: Record<ProductionMaterialType, number> = {
-                        SPM: 0,
-                        CAM: 0,
-                        "Mekar Mas": 0,
-                        Sagu: 0,
-                        Tereos: 0,
-                        Terong: 0,
-                        Mayora: 0,
-                        BMN: 0,
-                      };
-                      let grandTotal = 0;
-                      const entries = productionMaterialUsage.variantEntries;
-                      if (entries && entries.length > 0) {
-                        for (const entry of entries) {
-                          for (const mat of entry.materials) {
-                            const sumUsed = mat.machines.reduce(
-                              (s, m) => s + m.used,
-                              0,
-                            );
-                            colTotals[mat.materialType] += sumUsed;
-                            grandTotal += sumUsed;
-                          }
-                        }
-                      } else {
-                        for (const mat of productionMaterialUsage.materials) {
-                          const sumUsed = mat.machines.reduce(
-                            (s, m) => s + m.used,
-                            0,
-                          );
-                          colTotals[mat.materialType] += sumUsed;
-                          grandTotal += sumUsed;
-                        }
-                      }
-                      return (
-                        <tfoot className="border-t border-slate-200 bg-emerald-50/95 font-semibold text-emerald-900">
-                          <tr>
-                            <td className="px-3.5 py-2.5 text-left">
-                              Total Keseluruhan
-                            </td>
-                            {productionMaterialTypes.map((mt) => (
-                              <td
-                                key={`grand-${mt}`}
-                                className="tabular px-2.5 py-2.5 text-right"
-                              >
-                                {colTotals[mt] > 0
-                                  ? colTotals[mt].toLocaleString("id-ID")
-                                  : "—"}
-                              </td>
-                            ))}
-                            <td className="tabular px-3.5 py-2.5 text-right">
-                              {grandTotal > 0
-                                ? grandTotal.toLocaleString("id-ID")
-                                : "—"}
-                            </td>
-                          </tr>
-                        </tfoot>
-                      );
-                    })()}
-                  </table>
-                </div>
-              </div>
-            )}
-          </section>
+          <ProductionMaterialUsagePreview
+            key={report.id}
+            usage={productionMaterialUsage}
+          />
         )}
 
         {/* Production Weighing */}

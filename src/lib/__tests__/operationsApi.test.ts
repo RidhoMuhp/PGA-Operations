@@ -346,6 +346,153 @@ describe("PATCH /api/operations/reports/[id] CRUD validation", () => {
     expect(response.status).toBe(400);
     expect(mockQuery).not.toHaveBeenCalled();
   });
+
+  it("supports independent per-account approval for admin_staff and manager before finalizing approved status", async () => {
+    const { PATCH } = await import("@/app/api/operations/reports/[id]/route");
+    const reportId = "44444444-4444-4444-8444-444444444444";
+    const baseRow: OperationsReportRow = {
+      id: reportId,
+      report_number: "PRD-20261231-DUAL",
+      report_name: "Laporan Harian Sagu",
+      department: "Produksi",
+      division_id: "production",
+      report_type_slug: "sagu",
+      production_type_id: "sagu",
+      report_date: "2026-12-31",
+      submitted_by: "SPV Produksi",
+      status: "submitted",
+      created_at: "2026-12-31T08:00:00.000Z",
+      notes: null,
+      payload: {},
+    };
+
+    // 1. Admin approves first -> status becomes under_review, approvals.admin set
+    mockCurrentRole = "admin_staff";
+    mockQuery.mockResolvedValueOnce({ rows: [baseRow] });
+    mockQuery.mockImplementationOnce(async (_sql, params) => {
+      const nextStatus = params[0] as OperationsReportRow["status"];
+      const nextPayload = JSON.parse(String(params[3]));
+      return {
+        rows: [
+          {
+            ...baseRow,
+            status: nextStatus,
+            payload: nextPayload,
+          },
+        ],
+      };
+    });
+
+    const adminRes = await PATCH(
+      new Request(`http://localhost/api/operations/reports/${reportId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "approve" }),
+      }),
+      { params: Promise.resolve({ id: reportId }) },
+    );
+    expect(adminRes.status).toBe(200);
+    const adminBody = (await adminRes.json()) as {
+      report: {
+        status: string;
+        approvals?: { admin?: { approvedBy: string }; manager?: { approvedBy: string } };
+      };
+    };
+    expect(adminBody.report.status).toBe("under_review");
+    expect(adminBody.report.approvals?.admin?.approvedBy).toBe("Staff Admin");
+    expect(adminBody.report.approvals?.manager).toBeUndefined();
+
+    // 2. Admin tries to approve the same report again -> 409 Conflict
+    const afterAdminRow: OperationsReportRow = {
+      ...baseRow,
+      status: "under_review",
+      payload: {
+        approvals: adminBody.report.approvals,
+      },
+    };
+    mockQuery.mockResolvedValueOnce({ rows: [afterAdminRow] });
+    const adminDuplicateRes = await PATCH(
+      new Request(`http://localhost/api/operations/reports/${reportId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "approve" }),
+      }),
+      { params: Promise.resolve({ id: reportId }) },
+    );
+    expect(adminDuplicateRes.status).toBe(409);
+
+    // 3. Manager approves the same report -> succeeds & finalizes status to approved with both approvals
+    mockCurrentRole = "manager";
+    mockQuery.mockResolvedValueOnce({ rows: [afterAdminRow] });
+    mockQuery.mockImplementationOnce(async (_sql, params) => {
+      const nextStatus = params[0] as OperationsReportRow["status"];
+      const nextPayload = JSON.parse(String(params[3]));
+      return {
+        rows: [
+          {
+            ...afterAdminRow,
+            status: nextStatus,
+            payload: nextPayload,
+          },
+        ],
+      };
+    });
+
+    const managerRes = await PATCH(
+      new Request(`http://localhost/api/operations/reports/${reportId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "approve" }),
+      }),
+      { params: Promise.resolve({ id: reportId }) },
+    );
+    expect(managerRes.status).toBe(200);
+    const managerBody = (await managerRes.json()) as {
+      report: {
+        status: string;
+        approvals?: { admin?: { approvedBy: string }; manager?: { approvedBy: string } };
+      };
+    };
+    expect(managerBody.report.status).toBe("approved");
+    expect(managerBody.report.approvals?.admin?.approvedBy).toBe("Staff Admin");
+    expect(managerBody.report.approvals?.manager?.approvedBy).toBe(
+      "Owner / Manajer",
+    );
+
+    // 4. Roles outside admin_staff & manager (e.g. hrd, developer) cannot approve -> 403
+    mockCurrentRole = "hrd";
+    mockQuery.mockResolvedValueOnce({ rows: [baseRow] });
+    const hrdRes = await PATCH(
+      new Request(`http://localhost/api/operations/reports/${reportId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "approve" }),
+      }),
+      { params: Promise.resolve({ id: reportId }) },
+    );
+    expect(hrdRes.status).toBe(403);
+  });
+
+  it("preserves clean user notes while round-tripping legacy waste report approvals", async () => {
+    const { attachLegacyApprovalsToNotes, extractLegacyApprovalsFromNotes } =
+      await import("@/lib/reportApprovals");
+
+    const encoded = attachLegacyApprovalsToNotes("Catatan barang bekas", {
+      admin: {
+        approvedAt: "2026-12-31T04:00:00.000Z",
+        approvedBy: "Staff Admin",
+      },
+      manager: {
+        approvedAt: "2026-12-31T04:10:00.000Z",
+        approvedBy: "Owner / Manajer",
+      },
+    });
+    expect(encoded).toContain("Catatan barang bekas");
+    const decoded = extractLegacyApprovalsFromNotes(encoded);
+    expect(decoded.notes).toBe("Catatan barang bekas");
+    expect(decoded.approvals?.admin?.approvedBy).toBe("Staff Admin");
+    expect(decoded.approvals?.manager?.approvedBy).toBe("Owner / Manajer");
+  });
 });
 
 describe("Account-based submittedBy derivation on report creation", () => {

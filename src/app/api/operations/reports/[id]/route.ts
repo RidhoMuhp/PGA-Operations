@@ -2,15 +2,28 @@ import {
   ALL_STAFF_ROLES,
   OPERATIONAL_ROLES,
   REVIEW_ARCHIVE_ROLES,
+  type AuthRole,
 } from "@/lib/authRoles";
 import { getOperationsApiUnavailableResponse } from "@/lib/operationsApiAccess";
-import { getOperationsReporterNameFromRequest } from "@/lib/operationsAuth";
+import {
+  getOperationsEffectiveRoleFromRequest,
+  getOperationsReporterNameFromRequest,
+} from "@/lib/operationsAuth";
 import { mapOperationsReportRow, reportPayload } from "@/lib/operationsMappers";
 import { getDatabasePool, isPostgresErrorCode, query } from "@/lib/postgres/db";
 import type { OperationsReportRow } from "@/lib/postgres/database.types";
 import { isRecord, validateReportSubmission } from "@/lib/operationsValidation";
+import {
+  attachLegacyApprovalsToNotes,
+  getApprovalSlotForRole,
+  getApprovalSlotLabel,
+  hasDualApprovals,
+  parseReportApprovals,
+  serializeReportApprovals,
+} from "@/lib/reportApprovals";
 import { getWasteReport } from "@/lib/wasteReports";
-import type { ReportStatusAction } from "@/types/operations";
+import type { OperationsReport, ReportStatusAction } from "@/types/operations";
+import type { ReportApprovals } from "@/types/report";
 
 export const runtime = "nodejs";
 
@@ -195,10 +208,24 @@ async function deleteOperationsReport(id: string) {
   }
 }
 
+function buildApprovalSuccessMessage(approvals: ReportApprovals): string {
+  if (hasDualApprovals(approvals)) {
+    return "Laporan telah disetujui lengkap oleh Staff Admin & Owner / Manajer.";
+  }
+  if (approvals.admin && !approvals.manager) {
+    return "Laporan disetujui oleh Staff Admin. Menunggu persetujuan Owner / Manajer.";
+  }
+  if (approvals.manager && !approvals.admin) {
+    return "Laporan disetujui oleh Owner / Manajer. Menunggu persetujuan Staff Admin.";
+  }
+  return "Status laporan berhasil diperbarui.";
+}
+
 async function updateLegacyWasteReportStatus(
   reportId: number,
   action: ReportStatusAction,
   notes: string,
+  callerRole: AuthRole | null,
 ) {
   const existing = await getWasteReport(reportId);
   if (existing.error) {
@@ -218,18 +245,68 @@ async function updateLegacyWasteReportStatus(
     return Response.json({ error: "Status laporan tidak memungkinkan untuk aksi ini." }, { status: 409 });
   }
 
-  const status =
-    action === "approve"
-      ? "approved"
-      : action === "request-revision"
-        ? "revision_requested"
-        : "collected";
+  let nextStatus: OperationsReport["status"];
+  let nextNotes: string | null = attachLegacyApprovalsToNotes(
+    existing.report.notes,
+    existing.report.approvals,
+  );
+  let successMessage = "Status laporan berhasil diperbarui.";
+
+  if (action === "approve") {
+    const slot = getApprovalSlotForRole(callerRole);
+    if (!slot) {
+      return Response.json(
+        {
+          error:
+            "Approval laporan hanya dapat dilakukan oleh akun Staff Admin atau Owner / Manajer.",
+        },
+        { status: 403 },
+      );
+    }
+    const existingApprovals = existing.report.approvals ?? {};
+    if (existingApprovals[slot]) {
+      return Response.json(
+        {
+          error: `Laporan ini sudah Anda setujui sebagai ${getApprovalSlotLabel(slot)}.`,
+        },
+        { status: 409 },
+      );
+    }
+    const nextApprovals: ReportApprovals = {
+      ...existingApprovals,
+      [slot]: {
+        approvedAt: new Date().toISOString(),
+        approvedBy: getApprovalSlotLabel(slot),
+      },
+    };
+    nextStatus = hasDualApprovals(nextApprovals) ? "approved" : "under_review";
+    nextNotes = attachLegacyApprovalsToNotes(existing.report.notes, nextApprovals);
+    successMessage = buildApprovalSuccessMessage(nextApprovals);
+  } else if (action === "request-revision") {
+    const slot = getApprovalSlotForRole(callerRole);
+    if (!slot) {
+      return Response.json(
+        {
+          error:
+            "Permintaan revisi hanya dapat dilakukan oleh akun Staff Admin atau Owner / Manajer.",
+        },
+        { status: 403 },
+      );
+    }
+    nextStatus = "revision_requested";
+    nextNotes = notes;
+    successMessage = "Permintaan revisi laporan telah dikirim.";
+  } else {
+    nextStatus = "collected";
+    successMessage = "Laporan telah ditandai diterima.";
+  }
+
   const { rows } = await query<{ id: number }>(
     `update public.reports
-     set status = $1, updated_at = now(), notes = case when $2 then $3 else notes end
-     where id = $4 and report_type = 'laporan-plastik-kardus-bekas' and status = $5
+     set status = $1, updated_at = now(), notes = $2
+     where id = $3 and report_type = 'laporan-plastik-kardus-bekas' and status = $4
      returning id`,
-    [status, action === "request-revision", notes, reportId, currentStatus],
+    [nextStatus, nextNotes, reportId, currentStatus],
   );
   if (!rows[0]) {
     return Response.json({ error: "Laporan berubah di perangkat lain. Muat ulang sebelum mencoba lagi." }, { status: 409 });
@@ -243,7 +320,7 @@ async function updateLegacyWasteReportStatus(
 
   return Response.json({
     success: true,
-    message: "Status laporan berhasil diperbarui.",
+    message: successMessage,
     report: result.report,
   });
 }
@@ -288,6 +365,7 @@ export async function PATCH(
   }
 
   const action = body.action as ReportStatusAction;
+  const callerRole = getOperationsEffectiveRoleFromRequest(request);
   const notes = typeof body.notes === "string" ? body.notes.trim() : "";
   if (action === "request-revision" && notes.length < 3) {
     return Response.json({ error: "Catatan revisi minimal 3 karakter." }, { status: 400 });
@@ -303,7 +381,7 @@ export async function PATCH(
       return Response.json({ error: "ID laporan tidak valid." }, { status: 400 });
     }
     try {
-      return await updateLegacyWasteReportStatus(reportId, action, notes);
+      return await updateLegacyWasteReportStatus(reportId, action, notes, callerRole);
     } catch (error) {
       console.error("PostgreSQL waste report status request failed", error);
       return Response.json({ error: "Koneksi database laporan gagal." }, { status: 503 });
@@ -330,18 +408,79 @@ export async function PATCH(
       return Response.json({ error: "Status laporan tidak memungkinkan untuk aksi ini." }, { status: 409 });
     }
 
-    const status =
-      action === "approve"
-        ? "approved"
-        : action === "request-revision"
-          ? "revision_requested"
-          : "collected";
+    const basePayload: Record<string, unknown> = isRecord(current.payload)
+      ? { ...current.payload }
+      : {};
+    let nextStatus: OperationsReport["status"];
+    let successMessage = "Status laporan berhasil diperbarui.";
+
+    if (action === "approve") {
+      const slot = getApprovalSlotForRole(callerRole);
+      if (!slot) {
+        return Response.json(
+          {
+            error:
+              "Approval laporan hanya dapat dilakukan oleh akun Staff Admin atau Owner / Manajer.",
+          },
+          { status: 403 },
+        );
+      }
+      const existingApprovals = parseReportApprovals(basePayload.approvals) ?? {};
+      if (existingApprovals[slot]) {
+        return Response.json(
+          {
+            error: `Laporan ini sudah Anda setujui sebagai ${getApprovalSlotLabel(slot)}.`,
+          },
+          { status: 409 },
+        );
+      }
+      const nextApprovals: ReportApprovals = {
+        ...existingApprovals,
+        [slot]: {
+          approvedAt: new Date().toISOString(),
+          approvedBy: getApprovalSlotLabel(slot),
+        },
+      };
+      const serialized = serializeReportApprovals(nextApprovals);
+      if (serialized) {
+        basePayload.approvals = serialized;
+      }
+      nextStatus = hasDualApprovals(nextApprovals) ? "approved" : "under_review";
+      successMessage = buildApprovalSuccessMessage(nextApprovals);
+    } else if (action === "request-revision") {
+      const slot = getApprovalSlotForRole(callerRole);
+      if (!slot) {
+        return Response.json(
+          {
+            error:
+              "Permintaan revisi hanya dapat dilakukan oleh akun Staff Admin atau Owner / Manajer.",
+          },
+          { status: 403 },
+        );
+      }
+      delete basePayload.approvals;
+      nextStatus = "revision_requested";
+      successMessage = "Permintaan revisi laporan telah dikirim.";
+    } else {
+      nextStatus = "collected";
+      successMessage = "Laporan telah ditandai diterima.";
+    }
+
     const { rows: updatedRows } = await query<OperationsReportRow>(
       `update public.operations_reports
-       set status = $1, notes = case when $2 then $3 else notes end
-       where id = $4 and status = $5
+       set status = $1,
+           notes = case when $2 then $3 else notes end,
+           payload = $4::jsonb
+       where id = $5 and status = $6
        returning *`,
-      [status, action === "request-revision", notes, id, current.status],
+      [
+        nextStatus,
+        action === "request-revision",
+        notes,
+        JSON.stringify(basePayload),
+        id,
+        current.status,
+      ],
     );
     const updated = updatedRows[0];
     if (!updated) {
@@ -350,7 +489,7 @@ export async function PATCH(
 
     return Response.json({
       success: true,
-      message: "Status laporan berhasil diperbarui.",
+      message: successMessage,
       report: mapOperationsReportRow(updated),
     });
   } catch (error) {

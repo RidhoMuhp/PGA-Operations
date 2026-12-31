@@ -10,12 +10,14 @@ import {
   Inbox,
   RotateCcw,
 } from "lucide-react";
+import { useAuthSession } from "@/components/auth/AuthSessionProvider";
 import ExportActionBar from "@/components/operations/ExportActionBar";
 import ReportDetail from "@/components/reports/ReportDetail";
 import ReportStatusBadge from "@/components/reports/ReportStatusBadge";
 import { useOperations } from "@/components/operations/OperationsProvider";
 import {
   Alert,
+  Badge,
   Button,
   Card,
   CardHeader,
@@ -30,6 +32,10 @@ import {
   TableLoadingRow,
 } from "@/components/ui";
 import { divisions } from "@/data/mockOperations";
+import {
+  getApprovalSlotForRole,
+  hasRoleApprovedReport,
+} from "@/lib/reportApprovals";
 import type { OperationsReport } from "@/types/operations";
 
 type ApprovalFilter = "all" | "pending" | "approved" | "revision_requested";
@@ -37,7 +43,9 @@ type ApprovalFilter = "all" | "pending" | "approved" | "revision_requested";
 const PAGE_SIZE = 12;
 
 export default function ApprovalsPage() {
+  const { role } = useAuthSession();
   const { data, ready, updateReportStatus } = useOperations();
+  const currentApprovalSlot = getApprovalSlotForRole(role);
   const [selected, setSelected] = useState<OperationsReport | null>(null);
   const [revisionFor, setRevisionFor] = useState<OperationsReport | null>(null);
   const [revisionNotes, setRevisionNotes] = useState("");
@@ -68,11 +76,18 @@ export default function ApprovalsPage() {
       pending: eligible.filter(
         (r) => r.status === "submitted" || r.status === "under_review",
       ).length,
+      pendingMyApproval: currentApprovalSlot
+        ? eligible.filter(
+            (r) =>
+              (r.status === "submitted" || r.status === "under_review") &&
+              !hasRoleApprovedReport(r.approvals, role),
+          ).length
+        : 0,
       approved: eligible.filter((r) => r.status === "approved").length,
       revision_requested: eligible.filter((r) => r.status === "revision_requested")
         .length,
     }),
-    [eligible],
+    [currentApprovalSlot, eligible, role],
   );
 
   const filtered = useMemo(() => {
@@ -134,11 +149,12 @@ export default function ApprovalsPage() {
       }
       setError("");
       setNotice(
-        action === "approve"
-          ? `Laporan ${report.reportNumber} telah disetujui.`
-          : action === "collect"
-            ? `Laporan ${report.reportNumber} telah ditandai diterima.`
-            : `Permintaan revisi untuk ${report.reportNumber} telah dikirim.`,
+        result.message ||
+          (action === "approve"
+            ? `Laporan ${report.reportNumber} telah disetujui.`
+            : action === "collect"
+              ? `Laporan ${report.reportNumber} telah ditandai diterima.`
+              : `Permintaan revisi untuk ${report.reportNumber} telah dikirim.`),
       );
       setRevisionFor(null);
       setRevisionNotes("");
@@ -179,14 +195,18 @@ export default function ApprovalsPage() {
         <StatCard
           label="Menunggu tinjauan"
           value={ready ? counts.pending : "—"}
-          note="Status disubmit / dalam tinjauan"
+          note={
+            currentApprovalSlot
+              ? `${ready ? counts.pendingMyApproval : "—"} menunggu persetujuan Anda`
+              : "Status disubmit / menunggu persetujuan Admin & Manajer"
+          }
           icon={<Clock3 size={18} />}
           tone="warning"
         />
         <StatCard
           label="Siap diterima"
           value={ready ? counts.approved : "—"}
-          note="Sudah disetujui penanggung jawab"
+          note="Sudah disetujui Staff Admin & Manajer"
           icon={<CheckCircle2 size={18} />}
           tone="success"
         />
@@ -324,7 +344,10 @@ export default function ApprovalsPage() {
                         {report.reportDate}
                       </td>
                       <td className="px-4 py-3.5">
-                        <ReportStatusBadge status={report.status} />
+                        <ReportStatusBadge
+                          status={report.status}
+                          approvals={report.approvals}
+                        />
                       </td>
                       <td className="px-5 py-3.5">
                         <div className="flex items-center justify-end gap-2">
@@ -347,30 +370,37 @@ export default function ApprovalsPage() {
                               <Inbox size={14} />
                               {isSaving ? "Menyimpan..." : "Tandai diterima"}
                             </Button>
-                          ) : report.status === "revision_requested" ? null : (
-                            <>
-                              <Button
-                                variant="success"
-                                size="xs"
-                                disabled={isSaving}
-                                onClick={() => void handleAction(report, "approve")}
-                              >
-                                <Check size={14} />
-                                {isSaving ? "Menyimpan..." : "Approve"}
-                              </Button>
-                              <Button
-                                variant="danger-outline"
-                                size="xs"
-                                disabled={isSaving}
-                                onClick={() => {
-                                  setRevisionFor(report);
-                                  setRevisionNotes("");
-                                }}
-                              >
-                                Minta revisi
-                              </Button>
-                            </>
-                          )}
+                          ) : report.status === "revision_requested" ? null : currentApprovalSlot ? (
+                            hasRoleApprovedReport(report.approvals, role) ? (
+                              <Badge tone="success">
+                                <CheckCircle2 size={12} aria-hidden="true" />
+                                Sudah Anda approve
+                              </Badge>
+                            ) : (
+                              <>
+                                <Button
+                                  variant="success"
+                                  size="xs"
+                                  disabled={isSaving}
+                                  onClick={() => void handleAction(report, "approve")}
+                                >
+                                  <Check size={14} />
+                                  {isSaving ? "Menyimpan..." : "Approve"}
+                                </Button>
+                                <Button
+                                  variant="danger-outline"
+                                  size="xs"
+                                  disabled={isSaving}
+                                  onClick={() => {
+                                    setRevisionFor(report);
+                                    setRevisionNotes("");
+                                  }}
+                                >
+                                  Minta revisi
+                                </Button>
+                              </>
+                            )
+                          ) : null}
                         </div>
                       </td>
                     </tr>

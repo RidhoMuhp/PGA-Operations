@@ -846,7 +846,10 @@ export default function HomeLauncher({
 
                           <div className="shrink-0">
                             {item.kind === "report" ? (
-                              <ReportStatusBadge status={item.report.status} />
+                              <ReportStatusBadge
+                                status={item.report.status}
+                                approvals={item.report.approvals}
+                              />
                             ) : !item.allowed ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-medium text-slate-500">
                                 <Lock size={10} /> Terkunci

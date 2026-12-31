@@ -32,6 +32,11 @@ import {
   TerminalRow,
   WasteMaterialItemRow,
 } from "@/lib/postgres/database.types";
+import {
+  extractLegacyApprovalsFromNotes,
+  parseReportApprovals,
+  serializeReportApprovals,
+} from "@/lib/reportApprovals";
 
 export function mapEmployeeRow(row: EmployeeRow): Employee {
   return {
@@ -270,6 +275,7 @@ export function mapOperationsReportRow(row: OperationsReportRow): OperationsRepo
     throw new Error("Payload siftingReport laporan tidak valid.");
   }
   const materials = parseMaterials(payload.materials);
+  const approvals = parseReportApprovals(payload.approvals);
 
   return {
     id: row.id,
@@ -286,6 +292,7 @@ export function mapOperationsReportRow(row: OperationsReportRow): OperationsRepo
     status: row.status as OperationsReport["status"],
     createdAt: row.created_at,
     ...(row.notes ? { notes: row.notes } : {}),
+    ...(approvals ? { approvals } : {}),
     ...(machineUsage ? { machineUsage } : {}),
     ...(bagUsage ? { bagUsage } : {}),
     ...(productionHandover ? { productionHandover } : {}),
@@ -319,6 +326,7 @@ export function mapLegacyWasteReportRow(
   row: LegacyReportRow,
   items: WasteMaterialItemRow[],
 ): OperationsReport {
+  const { notes, approvals } = extractLegacyApprovalsFromNotes(row.notes);
   return {
     id: `legacy-waste-${row.id}`,
     reportNumber: row.report_number,
@@ -330,7 +338,8 @@ export function mapLegacyWasteReportRow(
     submittedBy: row.submitted_by,
     status: row.status,
     createdAt: row.created_at,
-    ...(row.notes ? { notes: row.notes } : {}),
+    ...(notes ? { notes } : {}),
+    ...(approvals ? { approvals } : {}),
     materials: items.map(mapWasteMaterialItemRow),
   };
 }
@@ -654,6 +663,10 @@ export function reportPayload(report: Partial<OperationsReport>): Json {
       quantity: material.quantity,
       quantityUnit: material.quantityUnit,
     }));
+  }
+  const serializedApprovals = serializeReportApprovals(report.approvals);
+  if (serializedApprovals) {
+    payload.approvals = serializedApprovals;
   }
   return payload;
 }

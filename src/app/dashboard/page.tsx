@@ -554,7 +554,10 @@ export default function DashboardPage() {
                         {formatDate(report.reportDate)}
                       </td>
                       <td className="px-4 py-3">
-                        <ReportStatusBadge status={report.status} />
+                        <ReportStatusBadge
+                          status={report.status}
+                          approvals={report.approvals}
+                        />
                       </td>
                       <td className="px-4 py-3 text-right">
                         <button
