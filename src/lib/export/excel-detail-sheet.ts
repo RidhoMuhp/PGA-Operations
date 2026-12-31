@@ -862,6 +862,140 @@ export function renderDetailLaporanSheet(
     }
   };
 
+  const addRollSubTable = (
+    sectionTitle: string,
+    rollRows: Array<{
+      rollType?: string | null;
+      variant?: string | null;
+      rollCount: number | null;
+      kilograms: number | null;
+    }>,
+    fallbackTotalRolls?: number | null,
+    fallbackTotalKg?: number | null,
+  ) => {
+    const hasLegacySummaryOnly =
+      rollRows.length === 0 &&
+      ((fallbackTotalRolls !== null && fallbackTotalRolls !== undefined) ||
+        (fallbackTotalKg !== null && fallbackTotalKg !== undefined));
+    if (rollRows.length === 0 && !hasLegacySummaryOnly) return;
+
+    addSectionTitle(sectionTitle);
+
+    const hasRollType = rollRows.some((row) => Boolean(row.rollType?.trim()));
+    const hasVariant = rollRows.some((row) => Boolean(row.variant?.trim()));
+    const hasRowWeights = rollRows.some(
+      (row) => row.kilograms !== null && row.kilograms !== undefined,
+    );
+    const hasAnyWeight =
+      hasRowWeights ||
+      (fallbackTotalKg !== null && fallbackTotalKg !== undefined);
+
+    if (hasLegacySummaryOnly) {
+      const cols: SubTableColumn[] = [
+        { header: "No", align: "center" },
+        { header: "Keterangan", align: "left" },
+        { header: "Qty (roll)", align: "right", numFmt: "#,##0" },
+        ...(hasAnyWeight
+          ? [{ header: "Berat (kg)", align: "right" as const, numFmt: "#,##0.##" }]
+          : []),
+      ];
+      addSubTable(cols, [
+        {
+          cells: hasAnyWeight
+            ? [1, "Total Pemakaian Roll", fallbackTotalRolls ?? null, fallbackTotalKg ?? null]
+            : [1, "Total Pemakaian Roll", fallbackTotalRolls ?? null],
+          isTotal: true,
+        },
+      ]);
+      return;
+    }
+
+    const totalRolls = rollRows.reduce(
+      (sum, row) => sum + (row.rollCount ?? 1),
+      0,
+    );
+    const totalKg = hasRowWeights
+      ? rollRows.reduce((sum, row) => sum + (row.kilograms ?? 0), 0)
+      : (fallbackTotalKg ?? null);
+
+    const cols: SubTableColumn[] = [
+      { header: "No", align: "center" },
+      ...(hasRollType ? [{ header: "Jenis Roll", align: "left" as const }] : []),
+      ...(hasVariant ? [{ header: "Varian", align: "left" as const }] : []),
+      { header: "Qty (roll)", align: "right", numFmt: "#,##0" },
+      ...(hasAnyWeight
+        ? [
+            {
+              header: "Berat (kg)",
+              align: "right" as const,
+              numFmt: "#,##0.##",
+              highlightEmerald: true,
+            },
+          ]
+        : []),
+    ];
+
+    const bodyRows: SubTableRow[] = rollRows.map((row, idx) => ({
+      cells: [
+        idx + 1,
+        ...(hasRollType ? [row.rollType?.trim() || "—"] : []),
+        ...(hasVariant ? [row.variant?.trim() || "—"] : []),
+        row.rollCount ?? 1,
+        ...(hasAnyWeight ? [row.kilograms] : []),
+      ],
+    }));
+
+    const totalCells: Array<string | number | null> = [
+      "TOTAL",
+      ...(hasRollType ? [""] : []),
+      ...(hasVariant ? [""] : []),
+      totalRolls,
+      ...(hasAnyWeight ? [totalKg] : []),
+    ];
+
+    addSubTable(cols, [...bodyRows, { cells: totalCells, isTotal: true }]);
+  };
+
+  const addMachineCounterSubTable = (
+    sectionTitle: string,
+    counterRows: Array<{
+      machineNumber: number | null;
+      counter: number | null;
+      isError?: boolean;
+    }>,
+  ) => {
+    if (counterRows.length === 0) return;
+    addSectionTitle(sectionTitle);
+    const totalCounter = counterRows.reduce(
+      (sum, row) => sum + (row.counter ?? 0),
+      0,
+    );
+    const hasAnyCounter = counterRows.some(
+      (row) => row.counter !== null && row.counter !== undefined,
+    );
+    addSubTable(
+      [
+        { header: "No", align: "center" },
+        { header: "Mesin", align: "left" },
+        { header: "Counter", align: "right", numFmt: "#,##0" },
+        { header: "Status", align: "left" },
+      ],
+      [
+        ...counterRows.map((row, idx) => ({
+          cells: [
+            idx + 1,
+            row.machineNumber === null ? "Belum dipilih" : `M${row.machineNumber}`,
+            row.counter ?? (row.isError ? "Error" : null),
+            row.isError ? "Error" : "Normal",
+          ],
+        })),
+        ...(hasAnyCounter
+          ? [{ cells: ["TOTAL", "", totalCounter, ""], isTotal: true }]
+          : []),
+      ],
+    );
+  };
+
   // Render each report card in exact ReportDetail.tsx structure
   reports.forEach((report, reportIdx) => {
     // Report Header Banner
@@ -1245,30 +1379,17 @@ export function renderDetailLaporanSheet(
       const mz = report.maizenaProduction;
       addSectionTitle("Data Produksi Maizena RK");
 
-      const countersText = mz.machineCounters?.length
-        ? mz.machineCounters
-            .map((row) => {
-              const machineLabel =
-                row.machineNumber === null
-                  ? "Mesin belum dipilih"
-                  : `M${row.machineNumber}`;
-              const valLabel = row.isError
-                ? row.counter !== null
-                  ? `${row.counter.toLocaleString("id-ID")} (Error)`
-                  : "Error"
-                : row.counter !== null
-                  ? row.counter.toLocaleString("id-ID")
-                  : "—";
-              return `${machineLabel}: ${valLabel}`;
-            })
-            .join("  ·  ")
-        : mz.machineCounter !== null && mz.machineCounter !== undefined
-          ? mz.machineCounter.toLocaleString("id-ID")
-          : "—";
-
       const staffText = mz.productionStaffNames?.length
         ? mz.productionStaffNames.join(", ")
         : mz.productionStaffName || "—";
+
+      const rollSummary =
+        mz.maizenaRoll !== null && mz.maizenaRoll !== undefined
+          ? mz.maizenaRollKilograms !== null &&
+            mz.maizenaRollKilograms !== undefined
+            ? `${mz.maizenaRoll.toLocaleString("id-ID")} roll · ${mz.maizenaRollKilograms.toLocaleString("id-ID")} kg`
+            : `${mz.maizenaRoll.toLocaleString("id-ID")} roll`
+          : "—";
 
       addKeyValueRows([
         ...(mz.selectedProductTypes?.length
@@ -1281,35 +1402,32 @@ export function renderDetailLaporanSheet(
             ]
           : []),
         { label: "Operator mesin", value: mz.operatorName || "—" },
-        { label: "Teknisi", value: mz.technicianName || "—" },
-        {
-          label: "Roll Maizena",
-          value: (() => {
-            const summary =
-              mz.maizenaRoll !== null && mz.maizenaRoll !== undefined
-                ? mz.maizenaRollKilograms !== null &&
-                  mz.maizenaRollKilograms !== undefined
-                  ? `${mz.maizenaRoll.toLocaleString("id-ID")} roll · ${mz.maizenaRollKilograms.toLocaleString("id-ID")} kg`
-                  : `${mz.maizenaRoll.toLocaleString("id-ID")} roll`
-                : "—";
-            if (mz.rollEntries && mz.rollEntries.length > 0) {
-              const detail = mz.rollEntries
-                .map((e, i) => {
-                  const prefix = e.variant || `#${i + 1}`;
-                  const weightText = `${e.kilograms?.toLocaleString("id-ID") ?? "—"} kg`;
-                  return e.rollCount !== null && e.rollCount !== undefined
-                    ? `${prefix}: ${e.rollCount.toLocaleString("id-ID")} roll (${weightText})`
-                    : `${prefix}: ${weightText}`;
-                })
-                .join(" · ");
-              return `${summary} (${detail})`;
-            }
-            return summary;
-          })(),
-        },
-        { label: "Staf produksi", value: staffText },
-        { label: "Counter mesin terpakai", value: countersText, fullWidth: true },
+        ...(mz.technicianName
+          ? [{ label: "Teknisi", value: mz.technicianName }]
+          : []),
+        { label: "Total Roll Maizena", value: rollSummary },
+        { label: "Staf produksi", value: staffText, fullWidth: true },
       ]);
+
+      addRollSubTable(
+        "Pencatatan Roll Maizena",
+        (mz.rollEntries ?? []).map((entry) => ({
+          variant: entry.variant ?? null,
+          rollCount: entry.rollCount ?? 1,
+          kilograms: entry.kilograms ?? null,
+        })),
+        mz.maizenaRoll,
+        mz.maizenaRollKilograms ?? null,
+      );
+
+      addMachineCounterSubTable(
+        "Counter Mesin Terpakai",
+        mz.machineCounters?.length
+          ? mz.machineCounters
+          : mz.machineCounter !== null && mz.machineCounter !== undefined
+            ? [{ machineNumber: null, counter: mz.machineCounter }]
+            : [],
+      );
 
       addSectionTitle("Hasil Produksi");
       const visibleMzProducts =
@@ -1375,25 +1493,6 @@ export function renderDetailLaporanSheet(
       const sg = report.saguProduction;
       addSectionTitle("Data Produksi Tepung Sagu");
 
-      const countersText = sg.machineCounters.length
-        ? sg.machineCounters
-            .map((row) => {
-              const machineLabel =
-                row.machineNumber === null
-                  ? "Belum dipilih"
-                  : `M${row.machineNumber}`;
-              const valLabel = row.isError
-                ? row.counter !== null
-                  ? `${row.counter.toLocaleString("id-ID")} (Error)`
-                  : "Error"
-                : row.counter !== null
-                  ? row.counter.toLocaleString("id-ID")
-                  : "—";
-              return `${machineLabel}: ${valLabel}`;
-            })
-            .join("  ·  ")
-        : "—";
-
       const rollTotal = sg.rollCounts.reduce((s, c) => s + c, 0);
       const rollWeightTotal = (sg.rollWeightsKg ?? []).reduce<number>(
         (s, w) => s + (w ?? 0),
@@ -1402,35 +1501,41 @@ export function renderDetailLaporanSheet(
       const hasRollWeights = Boolean(
         sg.rollWeightsKg?.some((w) => w !== null && w !== undefined),
       );
-      const rollText = sg.rollEntries?.length
-        ? `${sg.rollEntries
-            .map((e, i) => {
-              const label = e.variant
-                ? e.variant.replace(/^Sagu Merpati /, "")
-                : `Baris ${i + 1}`;
-              return `${label}: ${(e.rollCount ?? 1).toLocaleString("id-ID")} roll${e.kilograms !== null && e.kilograms !== undefined ? ` (${e.kilograms.toLocaleString("id-ID")} kg)` : ""}`;
-            })
-            .join(" · ")}  (Total: ${rollTotal.toLocaleString("id-ID")} roll${hasRollWeights ? ` · ${rollWeightTotal.toLocaleString("id-ID", { maximumFractionDigits: 2 })} kg` : ""})`
-        : sg.rollCounts.length
-          ? `${sg.rollCounts
-              .map((c, i) => {
-                const w = sg.rollWeightsKg?.[i];
-                return `Baris ${i + 1}: ${c.toLocaleString("id-ID")} roll${w !== null && w !== undefined ? ` (${w.toLocaleString("id-ID")} kg)` : ""}`;
-              })
-              .join(" · ")}  (Total: ${rollTotal.toLocaleString("id-ID")} roll${hasRollWeights ? ` · ${rollWeightTotal.toLocaleString("id-ID", { maximumFractionDigits: 2 })} kg` : ""})`
+      const rollSummary =
+        sg.rollEntries?.length || sg.rollCounts.length
+          ? `${rollTotal.toLocaleString("id-ID")} roll${hasRollWeights ? ` · ${rollWeightTotal.toLocaleString("id-ID", { maximumFractionDigits: 2 })} kg` : ""}`
           : "—";
 
       addKeyValueRows([
         { label: "Operator mesin", value: sg.operatorNames.join(", ") || "—" },
-        { label: "Teknisi", value: sg.technicianNames.join(", ") || "—" },
+        ...(sg.technicianNames.length > 0
+          ? [{ label: "Teknisi", value: sg.technicianNames.join(", ") }]
+          : []),
         {
           label: "Staf produksi",
           value: sg.productionStaffNames.join(", ") || "—",
         },
         { label: "Penanggung jawab", value: sg.responsibleName || "—" },
-        { label: "Counter mesin terpakai", value: countersText },
-        { label: "Pencatatan roll tepung sagu", value: rollText },
+        { label: "Total roll tepung sagu", value: rollSummary },
       ]);
+
+      addRollSubTable(
+        "Pencatatan Roll Tepung Sagu",
+        sg.rollEntries?.length
+          ? sg.rollEntries.map((entry) => ({
+              variant: entry.variant
+                ? entry.variant.replace(/^Sagu Merpati /, "")
+                : null,
+              rollCount: entry.rollCount ?? 1,
+              kilograms: entry.kilograms ?? null,
+            }))
+          : sg.rollCounts.map((count, index) => ({
+              rollCount: count,
+              kilograms: sg.rollWeightsKg?.[index] ?? null,
+            })),
+      );
+
+      addMachineCounterSubTable("Counter Mesin Terpakai", sg.machineCounters);
 
       addSectionTitle("Hasil Produksi");
       const totalDus = sg.products.reduce((s, p) => s + (p.dus ?? 0), 0);
@@ -1470,25 +1575,6 @@ export function renderDetailLaporanSheet(
       const cm = report.cinnamonProduction;
       addSectionTitle("Data Produksi Kayu Manis");
 
-      const countersText = cm.machineCounters.length
-        ? cm.machineCounters
-            .map((row) => {
-              const machineLabel =
-                row.machineNumber === null
-                  ? "Belum dipilih"
-                  : `M${row.machineNumber}`;
-              const valLabel = row.isError
-                ? row.counter !== null
-                  ? `${row.counter.toLocaleString("id-ID")} (Error)`
-                  : "Error"
-                : row.counter !== null
-                  ? row.counter.toLocaleString("id-ID")
-                  : "—";
-              return `${machineLabel}: ${valLabel}`;
-            })
-            .join("  ·  ")
-        : "—";
-
       const rollTotal = cm.rollCounts.reduce((s, c) => s + c, 0);
       const rollWeightTotal = (cm.rollWeightsKg ?? []).reduce<number>(
         (s, w) => s + (w ?? 0),
@@ -1497,18 +1583,15 @@ export function renderDetailLaporanSheet(
       const hasRollWeights = Boolean(
         cm.rollWeightsKg?.some((w) => w !== null && w !== undefined),
       );
-      const rollText = cm.rollCounts.length
-        ? `${cm.rollCounts
-            .map((c, i) => {
-              const w = cm.rollWeightsKg?.[i];
-              return `Baris ${i + 1}: ${c.toLocaleString("id-ID")} roll${w !== null && w !== undefined ? ` (${w.toLocaleString("id-ID")} kg)` : ""}`;
-            })
-            .join(" · ")}  (Total: ${rollTotal.toLocaleString("id-ID")} roll${hasRollWeights ? ` · ${rollWeightTotal.toLocaleString("id-ID", { maximumFractionDigits: 2 })} kg` : ""})`
+      const rollSummary = cm.rollCounts.length
+        ? `${rollTotal.toLocaleString("id-ID")} roll${hasRollWeights ? ` · ${rollWeightTotal.toLocaleString("id-ID", { maximumFractionDigits: 2 })} kg` : ""}`
         : "—";
 
       addKeyValueRows([
         { label: "Operator mesin", value: cm.operatorNames.join(", ") || "—" },
-        { label: "Teknisi", value: cm.technicianNames.join(", ") || "—" },
+        ...(cm.technicianNames.length > 0
+          ? [{ label: "Teknisi", value: cm.technicianNames.join(", ") }]
+          : []),
         {
           label: "Staf produksi",
           value: cm.productionStaffNames.join(", ") || "—",
@@ -1516,9 +1599,18 @@ export function renderDetailLaporanSheet(
         ...(cm.responsibleName
           ? [{ label: "Penanggung jawab", value: cm.responsibleName }]
           : []),
-        { label: "Counter mesin terpakai", value: countersText },
-        { label: "Pencatatan roll", value: rollText },
+        { label: "Total roll kayu manis", value: rollSummary },
       ]);
+
+      addRollSubTable(
+        "Pencatatan Roll Kayu Manis",
+        cm.rollCounts.map((count, index) => ({
+          rollCount: count,
+          kilograms: cm.rollWeightsKg?.[index] ?? null,
+        })),
+      );
+
+      addMachineCounterSubTable("Counter Mesin Terpakai", cm.machineCounters);
 
       addSectionTitle("Hasil Produksi");
       const totalDus = cm.products.reduce((s, p) => s + (p.dus ?? 0), 0);
@@ -1555,9 +1647,31 @@ export function renderDetailLaporanSheet(
     if (report.tapiocaProduction) {
       const tp = report.tapiocaProduction;
       addSectionTitle("Data Produksi Tepung Tapioka");
+      const rollSummary =
+        tp.plasticRollKilograms !== null &&
+        tp.plasticRollKilograms !== undefined
+          ? tp.plasticRollCount !== null &&
+            tp.plasticRollCount !== undefined
+            ? `${tp.plasticRollCount.toLocaleString("id-ID")} roll · ${tp.plasticRollKilograms.toLocaleString("id-ID")} kg`
+            : `${tp.plasticRollKilograms.toLocaleString("id-ID")} kg`
+          : tp.plasticRollCount !== null && tp.plasticRollCount !== undefined
+            ? `${tp.plasticRollCount.toLocaleString("id-ID")} roll`
+            : "—";
       addKeyValueRows([
+        ...(tp.selectedProductTypes?.length
+          ? [
+              {
+                label: "Varian produksi",
+                value: tp.selectedProductTypes.join(", "),
+                fullWidth: true,
+              },
+            ]
+          : []),
         { label: "Operator mesin", value: tp.operatorNames.join(", ") || "—" },
-        { label: "Teknisi", value: tp.technicianNames.join(", ") || "—" },
+        ...(tp.technicianNames.length > 0
+          ? [{ label: "Teknisi", value: tp.technicianNames.join(", ") }]
+          : []),
+        { label: "Total plastik roll", value: rollSummary },
         ...(tp.conveyorCounter !== null && tp.conveyorCounter !== undefined
           ? [
               {
@@ -1584,45 +1698,19 @@ export function renderDetailLaporanSheet(
               },
             ]
           : []),
-        {
-          label: "Plastik roll (varian & berat)",
-          value: (() => {
-            const summary =
-              tp.plasticRollKilograms !== null &&
-              tp.plasticRollKilograms !== undefined
-                ? tp.plasticRollCount !== null &&
-                  tp.plasticRollCount !== undefined
-                  ? `${tp.plasticRollCount.toLocaleString("id-ID")} roll · ${tp.plasticRollKilograms.toLocaleString("id-ID")} kg`
-                  : `${tp.plasticRollKilograms.toLocaleString("id-ID")} kg`
-                : tp.plasticRollCount !== null &&
-                    tp.plasticRollCount !== undefined
-                  ? `${tp.plasticRollCount.toLocaleString("id-ID")} roll`
-                  : "—";
-            if (
-              tp.plasticRollEntries &&
-              (tp.plasticRollEntries.length > 1 ||
-                tp.plasticRollEntries.some((e) =>
-                  Boolean(e.rollType || e.variant),
-                ))
-            ) {
-              const detail = tp.plasticRollEntries
-                .map((e, i) => {
-                  const labelParts = [e.rollType, e.variant].filter(Boolean);
-                  const prefix =
-                    labelParts.length > 0 ? labelParts.join(" · ") : `#${i + 1}`;
-                  const weightText = `${e.kilograms?.toLocaleString("id-ID") ?? "—"} kg`;
-                  return e.rollCount !== null && e.rollCount !== undefined
-                    ? `${prefix}: ${e.rollCount.toLocaleString("id-ID")} roll (${weightText})`
-                    : `${prefix}: ${weightText}`;
-                })
-                .join(" · ");
-              return `${summary} (${detail})`;
-            }
-            return summary;
-          })(),
-          fullWidth: true,
-        },
       ]);
+
+      addRollSubTable(
+        "Pencatatan Plastik Roll",
+        (tp.plasticRollEntries ?? []).map((entry) => ({
+          rollType: entry.rollType ?? null,
+          variant: entry.variant ?? null,
+          rollCount: entry.rollCount ?? 1,
+          kilograms: entry.kilograms ?? null,
+        })),
+        tp.plasticRollCount ?? null,
+        tp.plasticRollKilograms ?? null,
+      );
 
       addSectionTitle("Counter Mesin per Varian");
       const totalCounter = tp.machineCounters.reduce(

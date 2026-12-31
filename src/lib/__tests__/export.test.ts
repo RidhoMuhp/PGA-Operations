@@ -322,6 +322,8 @@ describe("Centralized Export Engine (CSV & ExcelJS)", () => {
 
     expect(allValues).toContain("PT PANCARAN GEMILANG ABADI");
     expect(allValues).toContain("Data Produksi Tepung Sagu");
+    expect(allValues).toContain("Pencatatan Roll Tepung Sagu");
+    expect(allValues).toContain("Counter Mesin Terpakai");
     expect(allValues).toContain("Hasil Produksi");
     expect(allValues).toContain("Bahan Baku Terpakai");
     expect(allValues).toContain("Catatan Pemakaian Bahan Baku Produksi (zak)");
@@ -334,6 +336,103 @@ describe("Centralized Export Engine (CSV & ExcelJS)", () => {
     expect(summarySheet.getCell(8, 1).value).toBe("TOTAL");
     expect(summarySheet.getCell(8, 2).value).toBe(225);
     expect(summarySheet.pageSetup.fitToWidth).toBe(1);
+  });
+
+  it("renders Tapioka Plastik Roll entries as a dedicated sub-table with jenis roll, varian, qty, and berat", async () => {
+    const sampleTapiocaReport = {
+      id: "33333333-3333-4333-8333-333333333333",
+      reportNumber: "PRD-TP-20261207-001",
+      reportName: "Laporan Produksi Tepung Tapioka",
+      reportTypeSlug: "laporan-produksi-tepung-tapioka",
+      divisionId: "production" as const,
+      productionTypeId: "tapioka-1kg" as const,
+      department: "Produksi" as const,
+      submittedBy: "SPV Produksi",
+      reportDate: "2026-12-07",
+      status: "draft" as const,
+      createdAt: "2026-12-07T08:00:00.000Z",
+      tapiocaProduction: {
+        selectedProductTypes: ["Tepung Tapioka 1 kg" as const],
+        operatorNames: ["Budi"],
+        technicianNames: [],
+        machineCounters: [
+          {
+            productType: "Tepung Tapioka 1 kg" as const,
+            machineNumber: 1,
+            counter: 450,
+            isError: false,
+          },
+        ],
+        staffAssignments: [],
+        conveyorCounter: null,
+        counterDifference: null,
+        plasticRollCount: 2,
+        plasticRollKilograms: 23.5,
+        plasticRollEntries: [
+          {
+            rollType: "Single" as const,
+            variant: "1 kg" as const,
+            rollCount: 1,
+            kilograms: 12.5,
+          },
+          {
+            rollType: "Multi" as const,
+            variant: "500 gr" as const,
+            rollCount: 1,
+            kilograms: 11,
+          },
+        ],
+        wasteTotals: {
+          rejectSheets: 10,
+          wastePeKg: 2.5,
+          wasteCoverRollKg: 1,
+          wasteCardboardRollKg: 1.5,
+        },
+        wasteRecords: [],
+        products: [{ productType: "Tepung Tapioka 1 kg" as const, sacks: 80 }],
+        rawMaterials: [
+          { materialType: "Tapioka" as const, kilograms: 2000, sacks: 40 },
+        ],
+      },
+    };
+
+    const buffer = await buildExcelBuffer({
+      title: "Laporan Produksi Tepung Tapioka",
+      moduleName: "PRD-TP-20261207-001",
+      periodLabel: "07 Des 2026",
+      filterSummary: "Detail Laporan",
+      exportedAt: new Date("2026-12-07T10:00:00.000Z"),
+      exportedByLabel: "SPV Produksi",
+      detailFirst: true,
+      detailReports: [sampleTapiocaReport],
+      sheets: [
+        {
+          name: "Ringkasan",
+          columns: [{ key: "reportNumber", header: "No. Laporan" }],
+          rows: [{ reportNumber: "PRD-TP-20261207-001" }],
+        },
+      ],
+    });
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer as unknown as ExcelJS.Buffer);
+    const detailSheet = wb.getWorksheet("Detail Laporan")!;
+    const allValues: string[] = [];
+    detailSheet.eachRow((row) => {
+      row.eachCell((cell) => {
+        if (cell.value !== null && cell.value !== undefined) {
+          allValues.push(String(cell.value));
+        }
+      });
+    });
+
+    expect(allValues).toContain("Pencatatan Plastik Roll");
+    expect(allValues).toContain("Jenis Roll");
+    expect(allValues).toContain("Single");
+    expect(allValues).toContain("Multi");
+    expect(allValues).toContain("1 kg");
+    expect(allValues).toContain("500 gr");
+    expect(allValues).toContain("23.5");
   });
 });
 

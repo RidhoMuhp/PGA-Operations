@@ -72,6 +72,406 @@ function hasSiftingReport(
   );
 }
 
+function formatIdNumber(
+  value: number | null | undefined,
+  maxFractionDigits = 2,
+): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "—";
+  return new Intl.NumberFormat("id-ID", {
+    maximumFractionDigits: maxFractionDigits,
+  }).format(value);
+}
+
+interface NormalizedRollRow {
+  rollType?: string | null;
+  variant?: string | null;
+  rollCount: number | null;
+  kilograms: number | null;
+}
+
+function RollEntriesTable({
+  title,
+  rows,
+  fallbackTotalRolls,
+  fallbackTotalKg,
+  emptyLabel = "Belum ada pencatatan roll.",
+}: {
+  title: string;
+  rows: NormalizedRollRow[];
+  fallbackTotalRolls?: number | null;
+  fallbackTotalKg?: number | null;
+  emptyLabel?: string;
+}) {
+  const hasRollType = rows.some((row) => Boolean(row.rollType?.trim()));
+  const hasVariant = rows.some((row) => Boolean(row.variant?.trim()));
+  const hasRowWeights = rows.some(
+    (row) => row.kilograms !== null && row.kilograms !== undefined,
+  );
+  const hasAnyWeight =
+    hasRowWeights ||
+    (fallbackTotalKg !== null && fallbackTotalKg !== undefined);
+
+  const totalRolls =
+    rows.length > 0
+      ? rows.reduce((sum, row) => sum + (row.rollCount ?? 1), 0)
+      : (fallbackTotalRolls ?? 0);
+  const totalKg = hasRowWeights
+    ? rows.reduce((sum, row) => sum + (row.kilograms ?? 0), 0)
+    : (fallbackTotalKg ?? null);
+
+  const hasLegacySummaryOnly =
+    rows.length === 0 &&
+    ((fallbackTotalRolls !== null && fallbackTotalRolls !== undefined) ||
+      (fallbackTotalKg !== null && fallbackTotalKg !== undefined));
+
+  const groupedSummaries =
+    rows.length > 1 && (hasRollType || hasVariant)
+      ? Array.from(
+          rows
+            .reduce(
+              (map, row) => {
+                const rollType = row.rollType?.trim() || "";
+                const variant = row.variant?.trim() || "";
+                const key = `${rollType}||${variant}`;
+                const existing = map.get(key) ?? {
+                  key,
+                  rollType,
+                  variant,
+                  rollCount: 0,
+                  kilograms: 0,
+                  hasWeight: false,
+                };
+                existing.rollCount += row.rollCount ?? 1;
+                if (row.kilograms !== null && row.kilograms !== undefined) {
+                  existing.kilograms += row.kilograms;
+                  existing.hasWeight = true;
+                }
+                map.set(key, existing);
+                return map;
+              },
+              new Map<
+                string,
+                {
+                  key: string;
+                  rollType: string;
+                  variant: string;
+                  rollCount: number;
+                  kilograms: number;
+                  hasWeight: boolean;
+                }
+              >(),
+            )
+            .values(),
+        )
+      : [];
+
+  const labelColSpan = 1 + (hasRollType ? 1 : 0) + (hasVariant ? 1 : 0);
+
+  return (
+    <section className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+        {(rows.length > 0 || hasLegacySummaryOnly) && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="tabular rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-800">
+              {formatIdNumber(totalRolls, 0)} roll
+              {hasAnyWeight && totalKg !== null
+                ? ` · ${formatIdNumber(totalKg)} kg`
+                : ""}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {groupedSummaries.length > 0 && (
+        <div className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs">
+          <span className="self-center font-medium text-slate-500">
+            Rekap:
+          </span>
+          {groupedSummaries.map((group) => {
+            const label =
+              [group.rollType, group.variant].filter(Boolean).join(" · ") ||
+              "Umum";
+            return (
+              <span
+                key={group.key}
+                className="tabular inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-700"
+              >
+                <span className="font-semibold text-slate-900">{label}</span>
+                <span className="text-slate-400">·</span>
+                <span>{formatIdNumber(group.rollCount, 0)} roll</span>
+                {group.hasWeight && (
+                  <>
+                    <span className="text-slate-400">·</span>
+                    <span className="font-medium text-emerald-700">
+                      {formatIdNumber(group.kilograms)} kg
+                    </span>
+                  </>
+                )}
+              </span>
+            );
+          })}
+        </div>
+      )}
+
+      <div
+        className={`overflow-x-auto rounded-xl border border-slate-200 ${
+          rows.length > 10 ? "max-h-80 overflow-y-auto" : ""
+        }`}
+      >
+        <table className="w-full min-w-[400px] text-sm">
+          <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+            <tr>
+              <th className="w-12 px-3 py-2.5 text-center font-semibold">No</th>
+              {hasRollType && (
+                <th className="px-3.5 py-2.5 text-left font-semibold">
+                  Jenis Roll
+                </th>
+              )}
+              {hasVariant && (
+                <th className="px-3.5 py-2.5 text-left font-semibold">
+                  Varian
+                </th>
+              )}
+              {hasLegacySummaryOnly && (
+                <th className="px-3.5 py-2.5 text-left font-semibold">
+                  Keterangan
+                </th>
+              )}
+              <th className="px-3.5 py-2.5 text-right font-semibold">
+                Qty (roll)
+              </th>
+              {hasAnyWeight && (
+                <th className="px-3.5 py-2.5 text-right font-semibold">
+                  Berat (kg)
+                </th>
+              )}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 bg-white">
+            {rows.length > 0 ? (
+              rows.map((row, index) => {
+                const rollType = row.rollType?.trim();
+                const isMulti = rollType?.toLowerCase() === "multi";
+                return (
+                  <tr
+                    key={`${row.rollType ?? ""}-${row.variant ?? ""}-${index}`}
+                    className="hover:bg-slate-50/70"
+                  >
+                    <td className="tabular px-3 py-2 text-center text-xs text-slate-500">
+                      {index + 1}
+                    </td>
+                    {hasRollType && (
+                      <td className="px-3.5 py-2">
+                        {rollType ? (
+                          <span
+                            className={`inline-flex rounded-md border px-2 py-0.5 text-xs font-medium ${
+                              isMulti
+                                ? "border-amber-200 bg-amber-50 text-amber-800"
+                                : "border-brand-200 bg-brand-50 text-brand-800"
+                            }`}
+                          >
+                            {rollType}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                    )}
+                    {hasVariant && (
+                      <td className="px-3.5 py-2 font-medium text-slate-800">
+                        {row.variant?.trim() || "—"}
+                      </td>
+                    )}
+                    <td className="tabular px-3.5 py-2 text-right text-slate-700">
+                      {formatIdNumber(row.rollCount ?? 1, 0)}
+                    </td>
+                    {hasAnyWeight && (
+                      <td className="tabular px-3.5 py-2 text-right font-medium text-slate-900">
+                        {formatIdNumber(row.kilograms)}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })
+            ) : hasLegacySummaryOnly ? (
+              <tr className="hover:bg-slate-50/70">
+                <td className="tabular px-3 py-2 text-center text-xs text-slate-500">
+                  1
+                </td>
+                <td className="px-3.5 py-2 font-medium text-slate-800">
+                  Total Pemakaian Roll
+                </td>
+                <td className="tabular px-3.5 py-2 text-right text-slate-700">
+                  {formatIdNumber(fallbackTotalRolls, 0)}
+                </td>
+                {hasAnyWeight && (
+                  <td className="tabular px-3.5 py-2 text-right font-medium text-slate-900">
+                    {formatIdNumber(fallbackTotalKg)}
+                  </td>
+                )}
+              </tr>
+            ) : (
+              <tr>
+                <td
+                  colSpan={labelColSpan + 1 + (hasAnyWeight ? 1 : 0)}
+                  className="px-3.5 py-4 text-center text-xs text-slate-400"
+                >
+                  {emptyLabel}
+                </td>
+              </tr>
+            )}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot className="sticky bottom-0 border-t border-slate-200 bg-emerald-50/95 font-semibold text-emerald-900">
+              <tr>
+                <td colSpan={labelColSpan} className="px-3.5 py-2.5 text-left">
+                  Total ({rows.length} baris)
+                </td>
+                <td className="tabular px-3.5 py-2.5 text-right">
+                  {formatIdNumber(totalRolls, 0)} roll
+                </td>
+                {hasAnyWeight && (
+                  <td className="tabular px-3.5 py-2.5 text-right">
+                    {formatIdNumber(totalKg)} kg
+                  </td>
+                )}
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
+    </section>
+  );
+}
+
+interface NormalizedMachineCounterRow {
+  variant?: string | null;
+  machineNumber: number | null;
+  counter: number | null;
+  isError?: boolean;
+}
+
+function MachineCountersTable({
+  title,
+  rows,
+  showVariant = false,
+}: {
+  title: string;
+  rows: NormalizedMachineCounterRow[];
+  showVariant?: boolean;
+}) {
+  const errorCount = rows.filter((row) => row.isError).length;
+  const totalCounter = rows.reduce((sum, row) => sum + (row.counter ?? 0), 0);
+  const hasAnyCounter = rows.some(
+    (row) => row.counter !== null && row.counter !== undefined,
+  );
+  const labelColSpan = 2 + (showVariant ? 1 : 0);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+        {rows.length > 0 && (
+          <div className="flex items-center gap-1.5 text-xs">
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 font-medium text-slate-600">
+              {rows.length} mesin
+            </span>
+            {errorCount > 0 && (
+              <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 font-semibold text-red-700">
+                {errorCount} error
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-slate-200">
+        <table className="w-full text-sm">
+          <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+            <tr>
+              <th className="w-12 px-3 py-2.5 text-center font-semibold">No</th>
+              {showVariant && (
+                <th className="px-3.5 py-2.5 text-left font-semibold">
+                  Varian
+                </th>
+              )}
+              <th className="px-3.5 py-2.5 text-left font-semibold">Mesin</th>
+              <th className="px-3.5 py-2.5 text-right font-semibold">
+                Counter
+              </th>
+              <th className="px-3.5 py-2.5 text-right font-semibold">Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 bg-white">
+            {rows.length > 0 ? (
+              rows.map((row, index) => (
+                <tr
+                  key={`${row.variant ?? ""}-${row.machineNumber ?? "x"}-${index}`}
+                  className={
+                    row.isError ? "bg-red-50/60" : "hover:bg-slate-50/70"
+                  }
+                >
+                  <td className="tabular px-3 py-2 text-center text-xs text-slate-500">
+                    {index + 1}
+                  </td>
+                  {showVariant && (
+                    <td className="px-3.5 py-2 text-slate-800">
+                      {row.variant || "—"}
+                    </td>
+                  )}
+                  <td className="px-3.5 py-2 font-medium text-slate-800">
+                    {row.machineNumber === null
+                      ? "Belum dipilih"
+                      : `M${row.machineNumber}`}
+                  </td>
+                  <td className="tabular px-3.5 py-2 text-right font-medium text-slate-900">
+                    {row.counter !== null && row.counter !== undefined
+                      ? row.counter.toLocaleString("id-ID")
+                      : "—"}
+                  </td>
+                  <td className="px-3.5 py-2 text-right">
+                    {row.isError ? (
+                      <span className="inline-flex rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-700">
+                        Error
+                      </span>
+                    ) : (
+                      <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                        Normal
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td
+                  colSpan={labelColSpan + 2}
+                  className="px-3.5 py-4 text-center text-xs text-slate-400"
+                >
+                  Belum ada data counter mesin.
+                </td>
+              </tr>
+            )}
+          </tbody>
+          {rows.length > 0 && hasAnyCounter && (
+            <tfoot className="border-t border-slate-200 bg-slate-50/90 font-semibold text-slate-800">
+              <tr>
+                <td colSpan={labelColSpan} className="px-3.5 py-2.5 text-left">
+                  Total Counter
+                </td>
+                <td className="tabular px-3.5 py-2.5 text-right text-slate-900">
+                  {totalCounter.toLocaleString("id-ID")}
+                </td>
+                <td className="px-3.5 py-2.5" />
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export default function ReportDetail({
   report,
   onClose,
@@ -412,30 +812,45 @@ export default function ReportDetail({
                         );
                       },
                     )}
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Total
+                    </th>
                     <th className="px-3.5 py-2.5 text-left font-semibold">
                       Keterangan
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {productionHandover.items.map((item) => (
-                    <tr key={item.productType} className="hover:bg-slate-50/70">
-                      <td className="px-3.5 py-2.5 font-medium text-slate-800">
-                        {item.productType}
-                      </td>
-                      {item.quantities.map((quantity, index) => (
-                        <td
-                          key={index}
-                          className="tabular px-3.5 py-2.5 text-right text-slate-700"
-                        >
-                          {quantity?.toLocaleString("id-ID") ?? "—"}
+                  {productionHandover.items.map((item) => {
+                    const rowTotal = item.quantities.reduce<number>(
+                      (sum, quantity) => sum + (quantity ?? 0),
+                      0,
+                    );
+                    const hasRowQty = item.quantities.some(
+                      (quantity) => quantity !== null && quantity !== undefined,
+                    );
+                    return (
+                      <tr key={item.productType} className="hover:bg-slate-50/70">
+                        <td className="px-3.5 py-2.5 font-medium text-slate-800">
+                          {item.productType}
                         </td>
-                      ))}
-                      <td className="px-3.5 py-2.5 text-slate-600">
-                        {item.notes || "—"}
-                      </td>
-                    </tr>
-                  ))}
+                        {item.quantities.map((quantity, index) => (
+                          <td
+                            key={index}
+                            className="tabular px-3.5 py-2.5 text-right text-slate-700"
+                          >
+                            {quantity?.toLocaleString("id-ID") ?? "—"}
+                          </td>
+                        ))}
+                        <td className="tabular px-3.5 py-2.5 text-right font-semibold text-emerald-700">
+                          {hasRowQty ? rowTotal.toLocaleString("id-ID") : "—"}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-slate-600">
+                          {item.notes || "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -920,46 +1335,21 @@ export default function ReportDetail({
                     {maizenaProduction.operatorName || "—"}
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Teknisi</dt>
-                  <dd className="mt-1 font-medium text-slate-900">
-                    {maizenaProduction.technicianName || "—"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Roll Maizena</dt>
-                  <dd className="tabular mt-1 font-medium text-slate-900">
-                    {maizenaProduction.maizenaRoll?.toLocaleString("id-ID") ?? "—"}{" "}
-                    roll
-                    {maizenaProduction.maizenaRollKilograms !== null &&
-                      maizenaProduction.maizenaRollKilograms !== undefined && (
-                        <span className="text-slate-600">
-                          {" "}
-                          ·{" "}
-                          {maizenaProduction.maizenaRollKilograms.toLocaleString(
-                            "id-ID",
-                          )}{" "}
-                          kg
-                        </span>
-                      )}
-                    {maizenaProduction.rollEntries &&
-                      maizenaProduction.rollEntries.length > 0 && (
-                        <p className="mt-0.5 text-[11px] font-normal text-slate-500">
-                          {maizenaProduction.rollEntries
-                            .map((entry, idx) => {
-                              const prefix = entry.variant || `#${idx + 1}`;
-                              const weightText = `${entry.kilograms?.toLocaleString("id-ID") ?? "—"} kg`;
-                              return entry.rollCount !== null &&
-                                entry.rollCount !== undefined
-                                ? `${prefix}: ${entry.rollCount.toLocaleString("id-ID")} roll (${weightText})`
-                                : `${prefix}: ${weightText}`;
-                            })
-                            .join(" · ")}
-                        </p>
-                      )}
-                  </dd>
-                </div>
-                <div className="sm:col-span-2 lg:col-span-3">
+                {maizenaProduction.technicianName && (
+                  <div>
+                    <dt className="text-xs text-slate-500">Teknisi</dt>
+                    <dd className="mt-1 font-medium text-slate-900">
+                      {maizenaProduction.technicianName}
+                    </dd>
+                  </div>
+                )}
+                <div
+                  className={
+                    maizenaProduction.technicianName
+                      ? "sm:col-span-2 lg:col-span-1"
+                      : "sm:col-span-1 lg:col-span-2"
+                  }
+                >
                   <dt className="text-xs text-slate-500">Staf produksi</dt>
                   <dd className="mt-1 font-medium text-slate-900">
                     {maizenaProduction.productionStaffNames?.length
@@ -967,54 +1357,40 @@ export default function ReportDetail({
                       : maizenaProduction.productionStaffName || "—"}
                   </dd>
                 </div>
-                <div className="sm:col-span-2 lg:col-span-3">
-                  <dt className="text-xs text-slate-500">Counter mesin terpakai</dt>
-                  <dd className="tabular mt-1 font-medium text-slate-900">
-                    {maizenaProduction.machineCounters?.length ? (
-                      <div className="flex flex-wrap gap-2">
-                        {maizenaProduction.machineCounters.map((row, index) => (
-                          <span
-                            key={`${row.machineNumber ?? "unknown"}-${index}`}
-                            className={`rounded-md border px-2.5 py-1 text-xs ${
-                              row.isError
-                                ? "border-red-300 bg-red-50 text-red-900"
-                                : "border-slate-200 bg-white"
-                            }`}
-                          >
-                            {row.machineNumber === null
-                              ? "Mesin belum dipilih"
-                              : `M${row.machineNumber}`}
-                            :{" "}
-                            {row.isError ? (
-                              <>
-                                {row.counter !== null ? (
-                                  <>
-                                    <strong>
-                                      {row.counter.toLocaleString("id-ID")}
-                                    </strong>{" "}
-                                    ·{" "}
-                                  </>
-                                ) : null}
-                                <strong className="text-red-700">Error</strong>
-                              </>
-                            ) : (
-                              <strong>
-                                {row.counter?.toLocaleString("id-ID") ?? "—"}
-                              </strong>
-                            )}
-                          </span>
-                        ))}
-                      </div>
-                    ) : maizenaProduction.machineCounter !== null &&
-                      maizenaProduction.machineCounter !== undefined ? (
-                      maizenaProduction.machineCounter.toLocaleString("id-ID")
-                    ) : (
-                      "—"
-                    )}
-                  </dd>
-                </div>
               </dl>
             </section>
+
+            <RollEntriesTable
+              title="Pencatatan Roll Maizena"
+              rows={(maizenaProduction.rollEntries ?? []).map((entry) => ({
+                variant: entry.variant ?? null,
+                rollCount: entry.rollCount ?? 1,
+                kilograms: entry.kilograms ?? null,
+              }))}
+              fallbackTotalRolls={maizenaProduction.maizenaRoll}
+              fallbackTotalKg={maizenaProduction.maizenaRollKilograms ?? null}
+            />
+
+            <MachineCountersTable
+              title="Counter Mesin Terpakai"
+              rows={
+                maizenaProduction.machineCounters?.length
+                  ? maizenaProduction.machineCounters.map((row) => ({
+                      machineNumber: row.machineNumber,
+                      counter: row.counter,
+                      isError: row.isError,
+                    }))
+                  : maizenaProduction.machineCounter !== null &&
+                      maizenaProduction.machineCounter !== undefined
+                    ? [
+                        {
+                          machineNumber: null,
+                          counter: maizenaProduction.machineCounter,
+                        },
+                      ]
+                    : []
+              }
+            />
 
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="space-y-2">
@@ -1032,6 +1408,14 @@ export default function ReportDetail({
                       (product) =>
                         product.kilograms !== null &&
                         product.kilograms !== undefined,
+                    );
+                    const totalKg = visibleProducts.reduce(
+                      (sum, product) => sum + (product.kilograms ?? 0),
+                      0,
+                    );
+                    const totalDus = visibleProducts.reduce(
+                      (sum, product) => sum + (product.dus ?? 0),
+                      0,
                     );
                     return (
                       <table className="w-full text-sm">
@@ -1068,6 +1452,21 @@ export default function ReportDetail({
                             </tr>
                           ))}
                         </tbody>
+                        {visibleProducts.length > 0 && (
+                          <tfoot className="border-t border-slate-200 bg-slate-50/90 font-semibold text-slate-800">
+                            <tr>
+                              <td className="px-3.5 py-2.5">Total</td>
+                              {hasLegacyKg && (
+                                <td className="tabular px-3.5 py-2.5 text-right">
+                                  {formatIdNumber(totalKg)}
+                                </td>
+                              )}
+                              <td className="tabular px-3.5 py-2.5 text-right text-emerald-800">
+                                {totalDus.toLocaleString("id-ID")}
+                              </td>
+                            </tr>
+                          </tfoot>
+                        )}
                       </table>
                     );
                   })()}
@@ -1108,6 +1507,30 @@ export default function ReportDetail({
                         </tr>
                       ))}
                     </tbody>
+                    {maizenaProduction.rawMaterials.length > 0 && (
+                      <tfoot className="border-t border-slate-200 bg-slate-50/90 font-semibold text-slate-800">
+                        <tr>
+                          <td className="px-3.5 py-2.5">Total</td>
+                          <td className="tabular px-3.5 py-2.5 text-right">
+                            {formatIdNumber(
+                              maizenaProduction.rawMaterials.reduce(
+                                (sum, material) =>
+                                  sum + (material.kilograms ?? 0),
+                                0,
+                              ),
+                            )}
+                          </td>
+                          <td className="tabular px-3.5 py-2.5 text-right text-emerald-800">
+                            {maizenaProduction.rawMaterials
+                              .reduce(
+                                (sum, material) => sum + (material.sacks ?? 0),
+                                0,
+                              )
+                              .toLocaleString("id-ID")}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               </div>
@@ -1122,19 +1545,21 @@ export default function ReportDetail({
               <h3 className="text-sm font-semibold text-slate-900">
                 Data Produksi Tepung Sagu
               </h3>
-              <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-2">
+              <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 <div>
                   <dt className="text-xs text-slate-500">Operator mesin</dt>
                   <dd className="mt-1 font-medium text-slate-900">
                     {saguProduction.operatorNames.join(", ") || "—"}
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Teknisi</dt>
-                  <dd className="mt-1 font-medium text-slate-900">
-                    {saguProduction.technicianNames.join(", ") || "—"}
-                  </dd>
-                </div>
+                {saguProduction.technicianNames.length > 0 && (
+                  <div>
+                    <dt className="text-xs text-slate-500">Teknisi</dt>
+                    <dd className="mt-1 font-medium text-slate-900">
+                      {saguProduction.technicianNames.join(", ")}
+                    </dd>
+                  </div>
+                )}
                 <div>
                   <dt className="text-xs text-slate-500">Staf produksi</dt>
                   <dd className="mt-1 font-medium text-slate-900">
@@ -1147,139 +1572,35 @@ export default function ReportDetail({
                     {saguProduction.responsibleName || "—"}
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Counter mesin terpakai</dt>
-                  <dd className="tabular mt-1 font-medium text-slate-900">
-                    {saguProduction.machineCounters.length ? (
-                      <div className="flex flex-wrap gap-1.5">
-                        {saguProduction.machineCounters.map((row, index) => (
-                          <span
-                            key={`${row.machineNumber ?? "unknown"}-${index}`}
-                            className={`rounded-md border px-2 py-0.5 text-xs ${
-                              row.isError
-                                ? "border-red-300 bg-red-50 text-red-900"
-                                : "border-slate-200 bg-white"
-                            }`}
-                          >
-                            {row.machineNumber === null
-                              ? "Belum dipilih"
-                              : `M${row.machineNumber}`}
-                            :{" "}
-                            {row.isError ? (
-                              <>
-                                {row.counter !== null ? (
-                                  <>
-                                    <strong>
-                                      {row.counter.toLocaleString("id-ID")}
-                                    </strong>{" "}
-                                    ·{" "}
-                                  </>
-                                ) : null}
-                                <strong className="text-red-700">Error</strong>
-                              </>
-                            ) : (
-                              <strong>
-                                {row.counter?.toLocaleString("id-ID") ?? "—"}
-                              </strong>
-                            )}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      "—"
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">
-                    Pencatatan roll tepung sagu
-                  </dt>
-                  <dd className="tabular mt-1 font-medium text-slate-900">
-                    {saguProduction.rollEntries?.length ? (
-                      <div className="space-y-1">
-                        <p className="text-xs text-slate-600">
-                          {saguProduction.rollEntries
-                            .map((entry, i) => {
-                              const label = entry.variant
-                                ? entry.variant.replace(/^Sagu Merpati /, "")
-                                : `Baris ${i + 1}`;
-                              const countText = `${(entry.rollCount ?? 1).toLocaleString("id-ID")} roll`;
-                              const weightText =
-                                entry.kilograms !== null &&
-                                entry.kilograms !== undefined
-                                  ? ` (${entry.kilograms.toLocaleString("id-ID")} kg)`
-                                  : "";
-                              return `${label}: ${countText}${weightText}`;
-                            })
-                            .join(" · ")}
-                        </p>
-                        <p className="text-sm font-semibold text-emerald-700">
-                          Total:{" "}
-                          {saguProduction.rollCounts
-                            .reduce((total, count) => total + count, 0)
-                            .toLocaleString("id-ID")}{" "}
-                          roll
-                          {saguProduction.rollWeightsKg?.some(
-                            (w) => w !== null && w !== undefined,
-                          ) && (
-                            <>
-                              {" "}
-                              ·{" "}
-                              {saguProduction.rollWeightsKg
-                                .reduce<number>(
-                                  (total, w) => total + (w ?? 0),
-                                  0,
-                                )
-                                .toLocaleString("id-ID", {
-                                  maximumFractionDigits: 2,
-                                })}{" "}
-                              kg
-                            </>
-                          )}
-                        </p>
-                      </div>
-                    ) : saguProduction.rollCounts.length ? (
-                      <div className="space-y-1">
-                        <p className="text-xs text-slate-600">
-                          {saguProduction.rollCounts
-                            .map((count, i) => {
-                              const weight = saguProduction.rollWeightsKg?.[i];
-                              return `Baris ${i + 1}: ${count.toLocaleString("id-ID")} roll${weight !== null && weight !== undefined ? ` (${weight.toLocaleString("id-ID")} kg)` : ""}`;
-                            })
-                            .join(" · ")}
-                        </p>
-                        <p className="text-sm font-semibold text-emerald-700">
-                          Total:{" "}
-                          {saguProduction.rollCounts
-                            .reduce((total, count) => total + count, 0)
-                            .toLocaleString("id-ID")}{" "}
-                          roll
-                          {saguProduction.rollWeightsKg?.some(
-                            (w) => w !== null && w !== undefined,
-                          ) && (
-                            <>
-                              {" "}
-                              ·{" "}
-                              {saguProduction.rollWeightsKg
-                                .reduce<number>(
-                                  (total, w) => total + (w ?? 0),
-                                  0,
-                                )
-                                .toLocaleString("id-ID", {
-                                  maximumFractionDigits: 2,
-                                })}{" "}
-                              kg
-                            </>
-                          )}
-                        </p>
-                      </div>
-                    ) : (
-                      "—"
-                    )}
-                  </dd>
-                </div>
               </dl>
             </section>
+
+            <RollEntriesTable
+              title="Pencatatan Roll Tepung Sagu"
+              rows={
+                saguProduction.rollEntries?.length
+                  ? saguProduction.rollEntries.map((entry) => ({
+                      variant: entry.variant
+                        ? entry.variant.replace(/^Sagu Merpati /, "")
+                        : null,
+                      rollCount: entry.rollCount ?? 1,
+                      kilograms: entry.kilograms ?? null,
+                    }))
+                  : saguProduction.rollCounts.map((count, index) => ({
+                      rollCount: count,
+                      kilograms: saguProduction.rollWeightsKg?.[index] ?? null,
+                    }))
+              }
+            />
+
+            <MachineCountersTable
+              title="Counter Mesin Terpakai"
+              rows={saguProduction.machineCounters.map((row) => ({
+                machineNumber: row.machineNumber,
+                counter: row.counter,
+                isError: row.isError,
+              }))}
+            />
 
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="space-y-2">
@@ -1308,6 +1629,21 @@ export default function ReportDetail({
                         </tr>
                       ))}
                     </tbody>
+                    {saguProduction.products.length > 0 && (
+                      <tfoot className="border-t border-slate-200 bg-slate-50/90 font-semibold text-slate-800">
+                        <tr>
+                          <td className="px-3.5 py-2.5">Total</td>
+                          <td className="tabular px-3.5 py-2.5 text-right text-emerald-800">
+                            {saguProduction.products
+                              .reduce(
+                                (sum, product) => sum + (product.dus ?? 0),
+                                0,
+                              )
+                              .toLocaleString("id-ID")}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               </div>
@@ -1346,6 +1682,30 @@ export default function ReportDetail({
                         </tr>
                       ))}
                     </tbody>
+                    {saguProduction.rawMaterials.length > 0 && (
+                      <tfoot className="border-t border-slate-200 bg-slate-50/90 font-semibold text-slate-800">
+                        <tr>
+                          <td className="px-3.5 py-2.5">Total</td>
+                          <td className="tabular px-3.5 py-2.5 text-right">
+                            {formatIdNumber(
+                              saguProduction.rawMaterials.reduce(
+                                (sum, material) =>
+                                  sum + (material.kilograms ?? 0),
+                                0,
+                              ),
+                            )}
+                          </td>
+                          <td className="tabular px-3.5 py-2.5 text-right text-emerald-800">
+                            {saguProduction.rawMaterials
+                              .reduce(
+                                (sum, material) => sum + (material.sacks ?? 0),
+                                0,
+                              )
+                              .toLocaleString("id-ID")}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               </div>
@@ -1360,19 +1720,21 @@ export default function ReportDetail({
               <h3 className="text-sm font-semibold text-slate-900">
                 Data Produksi Kayu Manis
               </h3>
-              <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-2">
+              <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 <div>
                   <dt className="text-xs text-slate-500">Operator mesin</dt>
                   <dd className="mt-1 font-medium text-slate-900">
                     {cinnamonProduction.operatorNames.join(", ") || "—"}
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Teknisi</dt>
-                  <dd className="mt-1 font-medium text-slate-900">
-                    {cinnamonProduction.technicianNames.join(", ") || "—"}
-                  </dd>
-                </div>
+                {cinnamonProduction.technicianNames.length > 0 && (
+                  <div>
+                    <dt className="text-xs text-slate-500">Teknisi</dt>
+                    <dd className="mt-1 font-medium text-slate-900">
+                      {cinnamonProduction.technicianNames.join(", ")}
+                    </dd>
+                  </div>
+                )}
                 <div>
                   <dt className="text-xs text-slate-500">Staf produksi</dt>
                   <dd className="mt-1 font-medium text-slate-900">
@@ -1387,96 +1749,25 @@ export default function ReportDetail({
                     </dd>
                   </div>
                 )}
-                <div>
-                  <dt className="text-xs text-slate-500">Counter mesin terpakai</dt>
-                  <dd className="tabular mt-1 font-medium text-slate-900">
-                    {cinnamonProduction.machineCounters.length ? (
-                      <div className="flex flex-wrap gap-1.5">
-                        {cinnamonProduction.machineCounters.map((row, index) => (
-                          <span
-                            key={`${row.machineNumber ?? "unknown"}-${index}`}
-                            className={`rounded-md border px-2 py-0.5 text-xs ${
-                              row.isError
-                                ? "border-red-300 bg-red-50 text-red-900"
-                                : "border-slate-200 bg-white"
-                            }`}
-                          >
-                            {row.machineNumber === null
-                              ? "Belum dipilih"
-                              : `M${row.machineNumber}`}
-                            :{" "}
-                            {row.isError ? (
-                              <>
-                                {row.counter !== null ? (
-                                  <>
-                                    <strong>
-                                      {row.counter.toLocaleString("id-ID")}
-                                    </strong>{" "}
-                                    ·{" "}
-                                  </>
-                                ) : null}
-                                <strong className="text-red-700">Error</strong>
-                              </>
-                            ) : (
-                              <strong>
-                                {row.counter?.toLocaleString("id-ID") ?? "—"}
-                              </strong>
-                            )}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      "—"
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">
-                    Pencatatan roll (Qty &amp; Berat kg)
-                  </dt>
-                  <dd className="tabular mt-1 font-medium text-slate-900">
-                    {cinnamonProduction.rollCounts.length ? (
-                      <div className="space-y-1">
-                        <p className="text-xs text-slate-600">
-                          {cinnamonProduction.rollCounts
-                            .map((count, i) => {
-                              const weight = cinnamonProduction.rollWeightsKg?.[i];
-                              return `Baris ${i + 1}: ${count.toLocaleString("id-ID")} roll${weight !== null && weight !== undefined ? ` (${weight.toLocaleString("id-ID")} kg)` : ""}`;
-                            })
-                            .join(" · ")}
-                        </p>
-                        <p className="text-sm font-semibold text-emerald-700">
-                          Total:{" "}
-                          {cinnamonProduction.rollCounts
-                            .reduce((total, count) => total + count, 0)
-                            .toLocaleString("id-ID")}{" "}
-                          roll
-                          {cinnamonProduction.rollWeightsKg?.some(
-                            (w) => w !== null && w !== undefined,
-                          ) && (
-                            <>
-                              {" "}
-                              ·{" "}
-                              {cinnamonProduction.rollWeightsKg
-                                .reduce<number>(
-                                  (total, w) => total + (w ?? 0),
-                                  0,
-                                )
-                                .toLocaleString("id-ID", {
-                                  maximumFractionDigits: 2,
-                                })}{" "}
-                              kg
-                            </>
-                          )}
-                        </p>
-                      </div>
-                    ) : (
-                      "—"
-                    )}
-                  </dd>
-                </div>
               </dl>
             </section>
+
+            <RollEntriesTable
+              title="Pencatatan Roll Kayu Manis"
+              rows={cinnamonProduction.rollCounts.map((count, index) => ({
+                rollCount: count,
+                kilograms: cinnamonProduction.rollWeightsKg?.[index] ?? null,
+              }))}
+            />
+
+            <MachineCountersTable
+              title="Counter Mesin Terpakai"
+              rows={cinnamonProduction.machineCounters.map((row) => ({
+                machineNumber: row.machineNumber,
+                counter: row.counter,
+                isError: row.isError,
+              }))}
+            />
 
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="space-y-2">
@@ -1505,6 +1796,21 @@ export default function ReportDetail({
                         </tr>
                       ))}
                     </tbody>
+                    {cinnamonProduction.products.length > 0 && (
+                      <tfoot className="border-t border-slate-200 bg-slate-50/90 font-semibold text-slate-800">
+                        <tr>
+                          <td className="px-3.5 py-2.5">Total</td>
+                          <td className="tabular px-3.5 py-2.5 text-right text-emerald-800">
+                            {cinnamonProduction.products
+                              .reduce(
+                                (sum, product) => sum + (product.dus ?? 0),
+                                0,
+                              )
+                              .toLocaleString("id-ID")}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               </div>
@@ -1537,6 +1843,22 @@ export default function ReportDetail({
                         </tr>
                       ))}
                     </tbody>
+                    {cinnamonProduction.rawMaterials.length > 0 && (
+                      <tfoot className="border-t border-slate-200 bg-slate-50/90 font-semibold text-slate-800">
+                        <tr>
+                          <td className="px-3.5 py-2.5">Total</td>
+                          <td className="tabular px-3.5 py-2.5 text-right text-emerald-800">
+                            {formatIdNumber(
+                              cinnamonProduction.rawMaterials.reduce(
+                                (sum, material) =>
+                                  sum + (material.kilograms ?? 0),
+                                0,
+                              ),
+                            )}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               </div>
@@ -1552,18 +1874,35 @@ export default function ReportDetail({
                 Data Produksi Tepung Tapioka
               </h3>
               <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                {tapiocaProduction.selectedProductTypes?.length ? (
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <dt className="text-xs text-slate-500">Varian produksi</dt>
+                    <dd className="mt-1 flex flex-wrap gap-1.5">
+                      {tapiocaProduction.selectedProductTypes.map((variant) => (
+                        <span
+                          key={variant}
+                          className="rounded-md border border-brand-200 bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-800"
+                        >
+                          {variant}
+                        </span>
+                      ))}
+                    </dd>
+                  </div>
+                ) : null}
                 <div>
                   <dt className="text-xs text-slate-500">Operator mesin</dt>
                   <dd className="mt-1 font-medium text-slate-900">
                     {tapiocaProduction.operatorNames.join(", ") || "—"}
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Teknisi</dt>
-                  <dd className="mt-1 font-medium text-slate-900">
-                    {tapiocaProduction.technicianNames.join(", ") || "—"}
-                  </dd>
-                </div>
+                {tapiocaProduction.technicianNames.length > 0 && (
+                  <div>
+                    <dt className="text-xs text-slate-500">Teknisi</dt>
+                    <dd className="mt-1 font-medium text-slate-900">
+                      {tapiocaProduction.technicianNames.join(", ")}
+                    </dd>
+                  </div>
+                )}
                 {tapiocaProduction.conveyorCounter !== null &&
                   tapiocaProduction.conveyorCounter !== undefined && (
                     <div>
@@ -1595,99 +1934,32 @@ export default function ReportDetail({
                       </dd>
                     </div>
                   )}
-                <div className="sm:col-span-2">
-                  <dt className="text-xs text-slate-500">
-                    Plastik roll (varian &amp; berat)
-                  </dt>
-                  <dd className="tabular mt-1 font-medium text-slate-900">
-                    {tapiocaProduction.plasticRollCount !== null &&
-                      tapiocaProduction.plasticRollCount !== undefined && (
-                        <>
-                          {tapiocaProduction.plasticRollCount.toLocaleString(
-                            "id-ID",
-                          )}{" "}
-                          roll ·{" "}
-                        </>
-                      )}
-                    {tapiocaProduction.plasticRollKilograms?.toLocaleString("id-ID") ??
-                      "—"}{" "}
-                    kg
-                    {tapiocaProduction.plasticRollEntries &&
-                      (tapiocaProduction.plasticRollEntries.length > 1 ||
-                        tapiocaProduction.plasticRollEntries.some(
-                          (entry) => Boolean(entry.rollType || entry.variant),
-                        )) && (
-                        <p className="mt-0.5 text-[11px] font-normal text-slate-500">
-                          {tapiocaProduction.plasticRollEntries
-                            .map((entry, i) => {
-                              const labelParts = [
-                                entry.rollType,
-                                entry.variant,
-                              ].filter(Boolean);
-                              const prefix =
-                                labelParts.length > 0
-                                  ? labelParts.join(" · ")
-                                  : `#${i + 1}`;
-                              const weightText = `${entry.kilograms?.toLocaleString("id-ID") ?? "—"} kg`;
-                              return entry.rollCount !== null &&
-                                entry.rollCount !== undefined
-                                ? `${prefix}: ${entry.rollCount.toLocaleString("id-ID")} roll (${weightText})`
-                                : `${prefix}: ${weightText}`;
-                            })
-                            .join(" · ")}
-                        </p>
-                      )}
-                  </dd>
-                </div>
               </dl>
             </section>
 
+            <RollEntriesTable
+              title="Pencatatan Plastik Roll"
+              rows={(tapiocaProduction.plasticRollEntries ?? []).map((entry) => ({
+                rollType: entry.rollType ?? null,
+                variant: entry.variant ?? null,
+                rollCount: entry.rollCount ?? 1,
+                kilograms: entry.kilograms ?? null,
+              }))}
+              fallbackTotalRolls={tapiocaProduction.plasticRollCount ?? null}
+              fallbackTotalKg={tapiocaProduction.plasticRollKilograms ?? null}
+            />
+
             <div className="grid gap-4 lg:grid-cols-2">
-              <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Counter Mesin per Varian
-                </h3>
-                <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full text-sm">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-                      <tr>
-                        <th className="px-3.5 py-2.5 text-left font-semibold">Varian</th>
-                        <th className="px-3.5 py-2.5 text-left font-semibold">Mesin</th>
-                        <th className="px-3.5 py-2.5 text-right font-semibold">Counter</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {tapiocaProduction.machineCounters.map((row, index) => (
-                        <tr
-                          key={`${row.productType}-${row.machineNumber}-${index}`}
-                          className={row.isError ? "bg-red-50/60" : undefined}
-                        >
-                          <td className="px-3.5 py-2">{row.productType}</td>
-                          <td className="px-3.5 py-2">
-                            {row.machineNumber === null ? "—" : `M${row.machineNumber}`}
-                          </td>
-                          <td className="tabular px-3.5 py-2 text-right">
-                            {row.isError ? (
-                              <span className="inline-flex items-center gap-1.5">
-                                {row.counter !== null && (
-                                  <span>
-                                    {row.counter.toLocaleString("id-ID")}
-                                  </span>
-                                )}
-                                <span className="rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-700">
-                                  Error
-                                </span>
-                              </span>
-                            ) : (
-                              row.counter?.toLocaleString("id-ID") ?? "—"
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              <MachineCountersTable
+                title="Counter Mesin per Varian"
+                showVariant
+                rows={tapiocaProduction.machineCounters.map((row) => ({
+                  variant: row.productType,
+                  machineNumber: row.machineNumber,
+                  counter: row.counter,
+                  isError: row.isError,
+                }))}
+              />
 
               <div className="space-y-2">
                 <h3 className="text-sm font-semibold text-slate-900">
@@ -1763,6 +2035,26 @@ export default function ReportDetail({
                         </tr>
                       ))}
                     </tbody>
+                    {tapiocaProduction.wasteRecords.length > 0 && (
+                      <tfoot className="border-t border-slate-200 bg-slate-50/90 font-semibold text-slate-800">
+                        <tr>
+                          <td className="px-3.5 py-2.5">Total</td>
+                          <td className="tabular px-3.5 py-2.5 text-right">
+                            {formatIdNumber(
+                              tapiocaProduction.wasteRecords.reduce(
+                                (sum, row) => sum + (row.usedLeavesKg ?? 0),
+                                0,
+                              ),
+                            )}
+                          </td>
+                          <td className="tabular px-3.5 py-2.5 text-right">
+                            {tapiocaProduction.wasteRecords
+                              .reduce((sum, row) => sum + (row.peSheets ?? 0), 0)
+                              .toLocaleString("id-ID")}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               </div>
@@ -1771,38 +2063,66 @@ export default function ReportDetail({
                 <h3 className="text-sm font-semibold text-slate-900">
                   Total Waste Laporan
                 </h3>
-                <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
-                  <div>
-                    <dt className="text-xs text-slate-500">Reject (lembar)</dt>
-                    <dd className="tabular mt-1 font-semibold text-slate-900">
-                      {tapiocaProduction.wasteTotals.rejectSheets?.toLocaleString("id-ID") ??
-                        "—"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-slate-500">Waste PE (kg)</dt>
-                    <dd className="tabular mt-1 font-semibold text-slate-900">
-                      {tapiocaProduction.wasteTotals.wastePeKg?.toLocaleString("id-ID") ??
-                        "—"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-slate-500">Waste cover roll (kg)</dt>
-                    <dd className="tabular mt-1 font-semibold text-slate-900">
-                      {tapiocaProduction.wasteTotals.wasteCoverRollKg?.toLocaleString(
-                        "id-ID",
-                      ) ?? "—"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-slate-500">Waste kardus roll (kg)</dt>
-                    <dd className="tabular mt-1 font-semibold text-slate-900">
-                      {tapiocaProduction.wasteTotals.wasteCardboardRollKg?.toLocaleString(
-                        "id-ID",
-                      ) ?? "—"}
-                    </dd>
-                  </div>
-                </dl>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                      <tr>
+                        <th className="w-12 px-3 py-2.5 text-center font-semibold">
+                          No
+                        </th>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">
+                          Jenis Waste
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-semibold">
+                          Jumlah
+                        </th>
+                        <th className="px-3.5 py-2.5 text-left font-semibold">
+                          Satuan
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white">
+                      {[
+                        {
+                          label: "Reject",
+                          value: tapiocaProduction.wasteTotals.rejectSheets,
+                          unit: "lembar",
+                        },
+                        {
+                          label: "Waste PE",
+                          value: tapiocaProduction.wasteTotals.wastePeKg,
+                          unit: "kg",
+                        },
+                        {
+                          label: "Waste cover roll",
+                          value: tapiocaProduction.wasteTotals.wasteCoverRollKg,
+                          unit: "kg",
+                        },
+                        {
+                          label: "Waste kardus roll",
+                          value:
+                            tapiocaProduction.wasteTotals.wasteCardboardRollKg,
+                          unit: "kg",
+                        },
+                      ].map((item, index) => (
+                        <tr key={item.label} className="hover:bg-slate-50/70">
+                          <td className="tabular px-3 py-2 text-center text-xs text-slate-500">
+                            {index + 1}
+                          </td>
+                          <td className="px-3.5 py-2 font-medium text-slate-800">
+                            {item.label}
+                          </td>
+                          <td className="tabular px-3.5 py-2 text-right font-semibold text-slate-900">
+                            {formatIdNumber(item.value)}
+                          </td>
+                          <td className="px-3.5 py-2 text-slate-500">
+                            {item.unit}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
 
@@ -1831,6 +2151,18 @@ export default function ReportDetail({
                         </tr>
                       ))}
                     </tbody>
+                    {tapiocaProduction.products.length > 0 && (
+                      <tfoot className="border-t border-slate-200 bg-slate-50/90 font-semibold text-slate-800">
+                        <tr>
+                          <td className="px-3.5 py-2.5">Total</td>
+                          <td className="tabular px-3.5 py-2.5 text-right text-emerald-800">
+                            {tapiocaProduction.products
+                              .reduce((sum, row) => sum + (row.sacks ?? 0), 0)
+                              .toLocaleString("id-ID")}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
 
@@ -1863,6 +2195,19 @@ export default function ReportDetail({
                             </tr>
                           ))}
                         </tbody>
+                        <tfoot className="border-t border-slate-200 bg-slate-50/90 font-semibold text-slate-800">
+                          <tr>
+                            <td className="px-3.5 py-2.5">Total</td>
+                            <td className="tabular px-3.5 py-2.5 text-right text-emerald-800">
+                              {tapiocaProduction.kanjiReworkProducts
+                                .reduce(
+                                  (sum, row) => sum + (row.totalResult ?? 0),
+                                  0,
+                                )
+                                .toLocaleString("id-ID")}
+                            </td>
+                          </tr>
+                        </tfoot>
                       </table>
                     </div>
                   </div>
@@ -2265,6 +2610,27 @@ export default function ReportDetail({
                     ),
                   )}
                 </tbody>
+                <tfoot className="border-t border-slate-200 bg-slate-50/90 font-semibold text-slate-800">
+                  <tr>
+                    <td colSpan={2} className="px-3.5 py-2.5">
+                      Total Timbangan
+                    </td>
+                    <td className="tabular px-3.5 py-2.5 text-right text-emerald-800">
+                      {productionWeighing.products
+                        .reduce(
+                          (total, product) =>
+                            total +
+                            product.palletRecords.reduce(
+                              (sum, record) => sum + record.quantityZak,
+                              0,
+                            ),
+                          0,
+                        )
+                        .toLocaleString("id-ID")}{" "}
+                      zak
+                    </td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </section>
@@ -2276,23 +2642,83 @@ export default function ReportDetail({
             <h3 className="text-sm font-semibold text-slate-900">
               Daftar Plastik/Kardus Bekas
             </h3>
-            <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
-              {(report.materials ?? []).map((material, index) => (
-                <div
-                  key={`${material.itemName}-${index}`}
-                  className="flex items-center justify-between bg-white px-4 py-2.5 text-sm"
-                >
-                  <span className="text-slate-700">{material.itemName}</span>
-                  <span className="tabular font-semibold text-slate-900">
-                    {new Intl.NumberFormat("id-ID", {
-                      maximumFractionDigits: 2,
-                    }).format(material.quantity)}{" "}
-                    <span className="font-normal text-slate-500">
-                      {material.quantityUnit}
-                    </span>
-                  </span>
-                </div>
-              ))}
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full min-w-[440px] text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                  <tr>
+                    <th className="w-12 px-3 py-2.5 text-center font-semibold">
+                      No
+                    </th>
+                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                      Nama Barang
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">
+                      Jumlah
+                    </th>
+                    <th className="px-3.5 py-2.5 text-left font-semibold">
+                      Satuan
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {(report.materials ?? []).length > 0 ? (
+                    (report.materials ?? []).map((material, index) => (
+                      <tr
+                        key={`${material.itemName}-${index}`}
+                        className="hover:bg-slate-50/70"
+                      >
+                        <td className="tabular px-3 py-2.5 text-center text-xs text-slate-500">
+                          {index + 1}
+                        </td>
+                        <td className="px-3.5 py-2.5 font-medium text-slate-800">
+                          {material.itemName}
+                        </td>
+                        <td className="tabular px-3.5 py-2.5 text-right font-semibold text-slate-900">
+                          {formatIdNumber(material.quantity)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-slate-600">
+                          {material.quantityUnit}
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="px-3.5 py-4 text-center text-xs text-slate-400"
+                      >
+                        Belum ada daftar barang bekas.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+                {(report.materials ?? []).length > 0 && (
+                  <tfoot className="border-t border-slate-200 bg-slate-50/90 font-semibold text-slate-800">
+                    <tr>
+                      <td colSpan={2} className="px-3.5 py-2.5">
+                        Total ({(report.materials ?? []).length} item)
+                      </td>
+                      <td
+                        colSpan={2}
+                        className="tabular px-3.5 py-2.5 text-right text-emerald-800"
+                      >
+                        {Array.from(
+                          (report.materials ?? []).reduce((map, item) => {
+                            const unit = item.quantityUnit.trim() || "unit";
+                            map.set(unit, (map.get(unit) ?? 0) + item.quantity);
+                            return map;
+                          }, new Map<string, number>()),
+                        )
+                          .map(
+                            ([unit, total]) =>
+                              `${formatIdNumber(total)} ${unit}`,
+                          )
+                          .join(" · ")}
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
             </div>
           </section>
         )}
